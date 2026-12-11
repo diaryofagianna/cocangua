@@ -1,7 +1,7 @@
 {
-  "name": "react-example",
+  "name": "cocangua",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsc --noEmit -p tsconfig.json && node --test src/game/rules.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
