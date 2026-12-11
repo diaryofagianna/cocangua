@@ -11,6 +11,7 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -204,16 +205,12 @@ export async function saveCloudProfilePreferences(
   const userPath = `users/${user.uid}`;
 
   try {
-    await setDoc(
-      doc(db, 'users', user.uid),
-      {
-        displayName: cleanName,
-        botDifficulty: profile.botDifficulty,
-        favoriteCharacter,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
+    await updateDoc(doc(db, 'users', user.uid), {
+      displayName: cleanName,
+      botDifficulty: profile.botDifficulty,
+      favoriteCharacter,
+      updatedAt: serverTimestamp(),
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, userPath);
   }
