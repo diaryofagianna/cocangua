@@ -21,3 +21,18 @@
 10. Updating an immutable `matches/{id}` document -> `PERMISSION_DENIED`
 11. Unbounded or invalid `participantNames` array (`size() > 4` or `size() < 2`) -> `PERMISSION_DENIED`
 12. Querying `matches` without `where('ownerUid', '==', uid)` -> `PERMISSION_DENIED`
+
+
+## 2. Multiplayer Session Security
+
+- A room code is an invitation identifier, not proof of an existing player's identity.
+- `clientId` remains visible in room snapshots for UI state, but it is never sufficient to resume an occupied seat.
+- Each occupied seat has a 256-bit cryptographically random bearer token. The server returns it only in the direct `room:joined` response, does not include it in room snapshots, and compares it in constant time when a client attempts to resume that seat.
+- On successful recovery, the server rotates the token and invalidates the previously supplied value to reduce token replay.
+- A successful resume closes the previous WebSocket for that client ID. Messages from superseded sockets and their later close events cannot mutate the active seat connection.
+- Explicitly leaving a room invalidates that seat's resume token. Unexpected disconnects retain it for the reconnect grace period.
+- Set `WEBSOCKET_ALLOWED_ORIGINS` to a comma-separated exact-origin allowlist in production. The current `main` Origin parsing normalizes URLs; missing Origin headers are rejected when an allowlist is active.
+- Per-connection WebSocket messages are limited to 40 per second; the in-memory server refuses creation after 500 active rooms. The existing 16 KiB WebSocket payload limit remains in effect.
+
+## 3. The "Dirty Dozen" Adversarial Payloads
+
