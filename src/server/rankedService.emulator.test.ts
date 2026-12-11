@@ -1,23 +1,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { initializeApp, deleteApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
-import type { AppCheck } from 'firebase-admin/app-check';
-import type { Auth } from 'firebase-admin/auth';
+import { Firestore } from '@google-cloud/firestore';
 import { createInitialGameState, applyMove, getLegalMoves } from '../game/rules.ts';
 import { createRankedBackend } from './rankedService.ts';
+import type { Auth } from 'firebase-admin/auth';
+import type { AppCheck } from 'firebase-admin/app-check';
 
-test('Admin service persists, replays and rates a verified match exactly once', async (t) => {
+const projectId = 'demo-cocangua';
+const databaseId = 'ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a';
+
+test('Admin service persists, replays and rates a verified match exactly once in the app database', async (t) => {
   if (!process.env.FIRESTORE_EMULATOR_HOST) {
     t.skip('Run through npm run test:emulator.');
     return;
   }
 
-  const app = initializeApp({ projectId: 'demo-cocangua' }, `ranked-emulator-${Date.now()}`);
+  const firestore = new Firestore({ projectId, databaseId });
   try {
-    const firestore = getFirestore(app);
-    const auth = { verifyIdToken: async () => ({ uid: 'player-a', email_verified: true }) } as unknown as Auth;
-    const appCheck = { verifyToken: async () => ({ appId: 'test-app' }) } as unknown as AppCheck;
+    const auth = {
+      verifyIdToken: async () => ({ uid: 'player-a', email_verified: true }),
+    } as unknown as Auth;
+    const appCheck = {
+      verifyToken: async () => ({ appId: 'test-app' }),
+    } as unknown as AppCheck;
     const backend = createRankedBackend({ auth, appCheck, firestore });
 
     const state = createInitialGameState({
@@ -29,6 +34,8 @@ test('Admin service persists, replays and rates a verified match exactly once', 
       },
       startingSeat: 3,
     });
+
+    // Deterministic endgame fixture: the final legal move wins through the actual rules engine.
     state.phase = 'MOVE';
     state.remainingDice = [6];
     state.lastDice = [6];
@@ -36,7 +43,9 @@ test('Admin service persists, replays and rates a verified match exactly once', 
     state.horses[3][1] = { id: 1, seat: 3, zone: 'FINISH', progress: 4 };
     state.horses[3][2] = { id: 2, seat: 3, zone: 'FINISH', progress: 5 };
     state.horses[3][3] = { id: 3, seat: 3, zone: 'TRACK', progress: 51 };
-    const winningMove = getLegalMoves(state).find((move) => move.horseId === 3 && move.kind === 'ENTER_FINISH');
+    const winningMove = getLegalMoves(state).find(
+      (move) => move.horseId === 3 && move.kind === 'ENTER_FINISH',
+    );
     assert.ok(winningMove);
     const finalState = applyMove(state, winningMove);
     assert.equal(finalState.phase, 'GAME_OVER');
@@ -44,35 +53,50 @@ test('Admin service persists, replays and rates a verified match exactly once', 
 
     const matchId = `ranked-test-${Date.now()}`;
     await backend.createMatch({
-      matchId, seasonId: 'season-emulator',
+      matchId,
+      seasonId: 'season-emulator',
       participants: [
         { uid: 'player-a', seat: 3, displayName: 'A' },
         { uid: 'player-b', seat: 0, displayName: 'B' },
       ],
-      diceMode: 'two', initialState: state, serverVersion: 'emulator',
+      diceMode: 'two',
+      initialState: state,
+      serverVersion: 'emulator',
     });
 
     const appended = await backend.appendEvent({
-      matchId, commandId: 'command-final-move-001',
-      actorUid: 'player-a', actorSeat: 3, expectedSeq: 0,
-      event: { kind: 'move', move: winningMove }, resultingState: finalState,
+      matchId,
+      commandId: 'command-final-move-001',
+      actorUid: 'player-a',
+      actorSeat: 3,
+      expectedSeq: 0,
+      event: { kind: 'move', move: winningMove },
+      resultingState: finalState,
     });
     assert.equal(appended.seq, 1);
     assert.equal(appended.duplicate, false);
     assert.equal(appended.status, 'verification_pending');
 
     const duplicate = await backend.appendEvent({
-      matchId, commandId: 'command-final-move-001',
-      actorUid: 'player-a', actorSeat: 3, expectedSeq: 0,
-      event: { kind: 'move', move: winningMove }, resultingState: finalState,
+      matchId,
+      commandId: 'command-final-move-001',
+      actorUid: 'player-a',
+      actorSeat: 3,
+      expectedSeq: 0,
+      event: { kind: 'move', move: winningMove },
+      resultingState: finalState,
     });
     assert.equal(duplicate.duplicate, true);
     assert.equal(duplicate.seq, 1);
 
     await assert.rejects(() => backend.appendEvent({
-      matchId, commandId: 'command-final-move-001',
-      actorUid: 'player-a', actorSeat: 3, expectedSeq: 0,
-      event: { kind: 'resolve_no_moves' }, resultingState: finalState,
+      matchId,
+      commandId: 'command-final-move-001',
+      actorUid: 'player-a',
+      actorSeat: 3,
+      expectedSeq: 0,
+      event: { kind: 'resolve_no_moves' },
+      resultingState: finalState,
     }), /reused with a different action/i);
 
     const first = await backend.verifyAndRateMatch(matchId);
@@ -96,6 +120,6 @@ test('Admin service persists, replays and rates a verified match exactly once', 
     assert.equal(loser.data()?.losses, 1);
     assert.equal((await firestore.collection('rankedMatches').doc(matchId).get()).data()?.status, 'rated');
   } finally {
-    await deleteApp(app);
+    await firestore.terminate();
   }
 });
