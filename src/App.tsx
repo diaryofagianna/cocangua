@@ -322,7 +322,12 @@ export default function App() {
     if (recordedWinRef.current === matchSig) return;
     recordedWinRef.current = matchSig;
 
-    const myActiveSeat: SeatIndex = isOnline && mySeat !== null ? mySeat : 3;
+    const myActiveSeat: SeatIndex =
+      isOnline && mySeat !== null
+        ? mySeat
+        : activeGameState.players[3].control === 'human'
+          ? 3
+          : CLOCKWISE_SEATS.find((s) => activeGameState.players[s].control === 'human') ?? 3;
     const myPlayer = activeGameState.players[myActiveSeat];
     if (myPlayer && myPlayer.control === 'human') {
       const won = activeGameState.winner === myActiveSeat;

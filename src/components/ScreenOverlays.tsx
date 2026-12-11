@@ -354,7 +354,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
             ) : (
               <div className="flex-1 h-12 sm:h-14 px-3 sm:px-5 rounded-2xl bg-[#321E14]/80 text-[#FAF0DC]/85 font-display font-bold text-xs sm:text-base flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap">
                 <Users className="w-4 h-4 shrink-0" />
-                Chơi Online · Sắp ra mắt
+                {t.onlineComingSoon}
               </div>
             )}
           </div>

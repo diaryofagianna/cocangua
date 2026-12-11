@@ -46,6 +46,7 @@ export interface Translations {
   bootImageAlt: string;
   startPlaying: string;
   playWithFriends: string;
+  onlineComingSoon: string;
   homeHint: string;
   backLabel: string;
   modeTitle: string;
@@ -222,6 +223,7 @@ const VN: Translations = {
   bootImageAlt: 'Trái Đất đồ chơi và bốn quân cá ngựa sắc màu bay giữa vũ trụ',
   startPlaying: 'Bắt đầu chơi',
   playWithFriends: 'Chơi cùng bạn bè',
+  onlineComingSoon: 'Chơi Online · Sắp ra mắt',
   homeHint: 'Kéo để xoay bàn cờ 3D · Chạm Dê Ngủ hoặc nhấn Space để vào bàn',
   backLabel: 'Quay lại',
   modeTitle: 'Chọn chế độ chơi',
@@ -460,6 +462,7 @@ const RU: Translations = {
   bootImageAlt: 'Игрушечная Земля и четыре фигурки коней в звёздном космосе',
   startPlaying: 'Начать игру',
   playWithFriends: 'Играть с друзьями',
+  onlineComingSoon: 'Онлайн · Скоро',
   homeHint: 'Тяните, чтобы вращать 3D-доску · Коснитесь козочки или нажмите Space',
   backLabel: 'Назад',
   modeTitle: 'Выбор режима',
@@ -698,6 +701,7 @@ const EN: Translations = {
   bootImageAlt: 'Toy planet Earth and four colorful horse pieces floating in starry space',
   startPlaying: 'Start Playing',
   playWithFriends: 'Play With Friends',
+  onlineComingSoon: 'Online · Coming soon',
   homeHint: 'Drag to orbit 3D board · Tap Sleepy Goat or press Space to start',
   backLabel: 'Back',
   modeTitle: 'Choose Game Mode',

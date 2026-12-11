@@ -110,10 +110,11 @@ export async function syncUserProfileOnLogin(
     const resolvedChar: CharacterId =
       (data.favoriteCharacter as CharacterId | undefined) ?? favoriteCharacter;
 
+    const syncedPhotoUrl = clampPhotoUrl(user.photoURL ?? data.photoUrl);
     const synced: CloudUserProfile = {
       uid: user.uid,
       displayName: resolvedName,
-      photoUrl: clampPhotoUrl(user.photoURL ?? data.photoUrl),
+      ...(syncedPhotoUrl ? { photoUrl: syncedPhotoUrl } : {}),
       botDifficulty: resolvedDiff,
       favoriteCharacter: resolvedChar,
       gamesPlayed: mergedGames,
@@ -128,15 +129,16 @@ export async function syncUserProfileOnLogin(
       mergedKicks > (data.kicks ?? 0)
     ) {
       const batch = writeBatch(db);
-      batch.set(
-        doc(db, 'users', user.uid),
-        {
-          ...synced,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      batch.update(doc(db, 'users', user.uid), {
+        displayName: synced.displayName,
+        ...(syncedPhotoUrl ? { photoUrl: syncedPhotoUrl } : {}),
+        botDifficulty: synced.botDifficulty,
+        favoriteCharacter: synced.favoriteCharacter,
+        gamesPlayed: synced.gamesPlayed,
+        wins: synced.wins,
+        kicks: synced.kicks,
+        updatedAt: serverTimestamp(),
+      });
       batch.set(
         doc(db, 'leaderboard', user.uid),
         {
@@ -230,19 +232,37 @@ export async function saveCloudProfilePreferences(
   favoriteCharacter: CharacterId
 ): Promise<void> {
   const cleanName = clampDisplayName(profile.displayName || user.displayName, 'Người chơi');
+  const photoUrl = clampPhotoUrl(user.photoURL);
   const gamesPlayed = Math.max(0, Math.min(1000000, Math.floor(profile.gamesPlayed)));
   const wins = Math.max(0, Math.min(gamesPlayed, Math.floor(profile.wins)));
   const kicks = Math.max(0, Math.min(10000000, Math.floor(profile.kicks)));
 
+  const userRef = doc(db, 'users', user.uid);
   const userPath = `users/${user.uid}`;
   try {
+    const existingSnap = await getDoc(userRef);
     const batch = writeBatch(db);
-    batch.update(doc(db, 'users', user.uid), {
-      displayName: cleanName,
-      botDifficulty: profile.botDifficulty,
-      favoriteCharacter,
-      updatedAt: serverTimestamp(),
-    });
+    if (existingSnap.exists()) {
+      batch.update(userRef, {
+        displayName: cleanName,
+        botDifficulty: profile.botDifficulty,
+        favoriteCharacter,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(userRef, {
+        uid: user.uid,
+        displayName: cleanName,
+        ...(photoUrl ? { photoUrl } : {}),
+        botDifficulty: profile.botDifficulty,
+        favoriteCharacter,
+        gamesPlayed,
+        wins,
+        kicks,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
     batch.set(
       doc(db, 'leaderboard', user.uid),
       {
@@ -319,18 +339,37 @@ export async function recordCompletedCloudMatch(params: {
     playedAt: serverTimestamp(),
   };
 
+  const photoUrl = clampPhotoUrl(user.photoURL);
+  const userRef = doc(db, 'users', user.uid);
+
   try {
+    const existingSnap = await getDoc(userRef);
     const batch = writeBatch(db);
     batch.set(matchRef, matchPayload);
-    batch.update(doc(db, 'users', user.uid), {
-      displayName: cleanName,
-      botDifficulty: nextProfile.botDifficulty,
-      favoriteCharacter,
-      gamesPlayed,
-      wins,
-      kicks: totalKicks,
-      updatedAt: serverTimestamp(),
-    });
+    if (existingSnap.exists()) {
+      batch.update(userRef, {
+        displayName: cleanName,
+        botDifficulty: nextProfile.botDifficulty,
+        favoriteCharacter,
+        gamesPlayed,
+        wins,
+        kicks: totalKicks,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(userRef, {
+        uid: user.uid,
+        displayName: cleanName,
+        ...(photoUrl ? { photoUrl } : {}),
+        botDifficulty: nextProfile.botDifficulty,
+        favoriteCharacter,
+        gamesPlayed,
+        wins,
+        kicks: totalKicks,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
     batch.set(
       doc(db, 'leaderboard', user.uid),
       {
@@ -416,6 +455,7 @@ export async function fetchGlobalLeaderboard(): Promise<LeaderboardEntryRecord[]
   try {
     const q = query(
       collection(db, 'leaderboard'),
+      where('wins', '>=', 0),
       orderBy('wins', 'desc'),
       limit(25)
     );

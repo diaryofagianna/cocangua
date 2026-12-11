@@ -277,6 +277,7 @@ const roomCleanupInterval = setInterval(() => {
     }
   }
 }, 5 * 60 * 1000);
+roomCleanupInterval.unref?.();
 
 function normalizeOrigin(raw: string | string[] | undefined): string {
   const first = Array.isArray(raw) ? raw[0] : raw;
@@ -848,6 +849,7 @@ export async function startServer(options: StartServerOptions = {}) {
       }
       wss.close(() => {
         server.close(() => resolve());
+        server.closeAllConnections?.();
       });
     });
 

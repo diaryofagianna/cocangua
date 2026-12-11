@@ -64,6 +64,11 @@ export const BootScreen: React.FC<BootScreenProps> = ({
   const [imgFailed, setImgFailed] = useState(false);
   const [iconFailed, setIconFailed] = useState(false);
   const dismissedRef = useRef(false);
+  const completeTimerRef = useRef<number | null>(null);
+  const onStartLeaveRef = useRef(onStartLeave);
+  onStartLeaveRef.current = onStartLeave;
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
   const internalParallaxRef = useRef<HTMLDivElement | null>(null);
   const parallaxRef = externalParallaxRef ?? internalParallaxRef;
 
@@ -74,11 +79,20 @@ export const BootScreen: React.FC<BootScreenProps> = ({
     dismissedRef.current = true;
     soundFx.unlock();
     setLeaving(true);
-    onStartLeave?.();
-    window.setTimeout(() => {
-      onComplete();
+    onStartLeaveRef.current?.();
+    completeTimerRef.current = window.setTimeout(() => {
+      completeTimerRef.current = null;
+      onCompleteRef.current();
     }, 480);
-  }, [onComplete, onStartLeave]);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (completeTimerRef.current !== null) {
+        window.clearTimeout(completeTimerRef.current);
+      }
+    };
+  }, []);
 
   // Dwell briefly once 3D scene reports ready, with safety floor for restricted WebGL contexts
   useEffect(() => {

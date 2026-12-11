@@ -67,6 +67,7 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
 
   const [cloudHistory, setCloudHistory] = useState<CloudMatchRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntryRecord[]>([]);
   const [boardLoading, setBoardLoading] = useState(false);
   const [boardError, setBoardError] = useState(false);
@@ -77,6 +78,7 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
       setDraftName(playerProfile.displayName);
       setDraftDiff(playerProfile.botDifficulty);
       setAuthError(null);
+      setHistoryError(false);
     }
   }, [open, initialTab, playerProfile.displayName, playerProfile.botDifficulty]);
 
@@ -328,10 +330,13 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   setSaving(true);
+                  setAuthError(null);
                   try {
                     await onSaveProfile(draftName, draftDiff);
                     setSavedNotice(true);
                     setTimeout(() => setSavedNotice(false), 1800);
+                  } catch {
+                    setAuthError(t.recordsAuthFailed);
                   } finally {
                     setSaving(false);
                   }
@@ -407,6 +412,15 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
                 )}
               </div>
 
+              {historyError && (
+                <div
+                  role="alert"
+                  className="px-3.5 py-2.5 rounded-2xl bg-[#F15F57]/12 border border-[#F15F57]/55 text-xs font-bold text-[#9B221D]"
+                >
+                  {t.recordsLeaderboardError}
+                </div>
+              )}
+
               {historyLoading ? (
                 <div className="py-10 text-center text-sm font-semibold text-[#5B4435]">
                   {t.recordsLeaderboardLoading}
@@ -465,8 +479,13 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
                           aria-label={t.recordsDeleteMatch}
                           title={t.recordsDeleteMatch}
                           onClick={async () => {
-                            await deleteCloudMatchRecord(m.id);
-                            setCloudHistory((prev) => prev.filter((item) => item.id !== m.id));
+                            setHistoryError(false);
+                            try {
+                              await deleteCloudMatchRecord(m.id);
+                              setCloudHistory((prev) => prev.filter((item) => item.id !== m.id));
+                            } catch {
+                              setHistoryError(t.recordsLeaderboardError !== '');
+                            }
                           }}
                           className="w-9 h-9 rounded-xl border border-[#321E14]/20 text-[#5B4435] hover:bg-[#FAB4B4]/45 hover:text-[#321E14] flex items-center justify-center shrink-0 cursor-pointer"
                         >
