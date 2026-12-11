@@ -1,38 +1,49 @@
-# Firestore Security Specification (v0.5.0)
+# Firestore Security Specification (ranked-readiness)
 
-## 1. Data Invariants
+## 1. Identity and profile invariants
 
-1. **Identity Isolation**: A `users/{userId}` document is private to the verified owner (`request.auth.uid == userId`). No other user may read or list another user's private profile.
-2. **PII Separation**: Public leaderboard entries live in `leaderboard/{userId}` and contain zero PII (no email, no photoUrl, no auth tokens). Only the verified owner can write their own `leaderboard/{userId}` document, and `wins <= gamesPlayed` must always hold.
-3. **Immutable Match History**: A `matches/{matchId}` document can only be created by its verified owner (`ownerUid == request.auth.uid`) with `playedAt == request.time`, bounded `participantNames` (2 to 4 strings), valid `mode` and `diceMode`, and cannot be modified after creation (`update` denied). Owners may delete only their own records if needed.
-4. **Strict Keys & Types**: Every write enforces `keys().hasAll(...)` and `keys().hasOnly(...)` on create, `affectedKeys().hasOnly(...)` on update, string `.size()` limits, and `isValidId()` on path variables.
+1. `users/{userId}` is private to its authenticated owner. Client-writable fields are profile preferences and explicitly non-competitive casual counters only.
+2. Public leaderboard reads are allowed for backward compatibility, but clients cannot create, update, or delete `leaderboard/{userId}`. These legacy values are unverified and cannot seed ranked ratings.
+3. Personal `matches/{matchId}` history remains owner-scoped, client-reported, and immutable after create. Every new record must set `integrity: 'client_reported'` and `rankedEligible: false`. It is not evidence for ranked result verification.
+4. Ranked collections are server-owned: `rankedMatches`, `rankedMatches/{matchId}/events`, `matchResults`, `ratingLedger`, and `rankedSeasons/{seasonId}/entries`. Client writes are denied. The rating ledger is not client-readable.
+5. Admin SDK bypasses Firestore Security Rules. Backend IAM, verified Firebase identity, App Check policy, server validation, and secrets management are required independently.
+6. Documents enforce strict keys, types, bounded strings/arrays, ownership, and timestamp invariants where applicable.
 
-## 2. The "Dirty Dozen" Adversarial Payloads
+## 2. Ranked data access matrix
 
-1. Unauthenticated read/write to `users/{uid}` -> `PERMISSION_DENIED`
-2. Cross-user read (`get`) on `users/other_uid` -> `PERMISSION_DENIED`
-3. Shadow field injection (`isAdmin: true`) on `users/{uid}` create -> `PERMISSION_DENIED`
-4. Identity spoofing (`uid: "victim"`) when writing `users/attacker` -> `PERMISSION_DENIED`
-5. `wins > gamesPlayed` or negative stats in `leaderboard/{uid}` -> `PERMISSION_DENIED`
-6. Forged client timestamp (`updatedAt` != `request.time`) -> `PERMISSION_DENIED`
-7. Oversized `displayName` (> 24 chars) or `photoUrl` (> 500 chars) -> `PERMISSION_DENIED`
-8. Unauthenticated or non-owner write to `leaderboard/{other_uid}` -> `PERMISSION_DENIED`
-9. Creating `matches/{id}` with `ownerUid != request.auth.uid` -> `PERMISSION_DENIED`
-10. Updating an immutable `matches/{id}` document -> `PERMISSION_DENIED`
-11. Unbounded or invalid `participantNames` array (`size() > 4` or `size() < 2`) -> `PERMISSION_DENIED`
-12. Querying `matches` without `where('ownerUid', '==', uid)` -> `PERMISSION_DENIED`
+| Data path | Client read | Client write | Trust classification |
+|---|---|---|---|
+| `users/{uid}` | Owner only | Owner, constrained | Private profile + casual counters; not ranked input |
+| `leaderboard/{uid}` | Public | Denied | Legacy, unverified |
+| `matches/{matchId}` | Owner only | Create client-reported only; update denied | Personal history, not verified |
+| `rankedSeasons/{seasonId}/entries/{uid}` | Public | Denied | Server-owned ranked rating |
+| `rankedMatches/{matchId}` | Participant get | Denied | Server authoritative lifecycle |
+| `rankedMatches/{matchId}/events/{seq}` | Denied | Denied | Private server event stream |
+| `matchResults/{matchId}` | Participant get | Denied | Verified immutable result |
+| `ratingLedger/{matchId}` | Denied | Denied | Private immutable idempotency ledger |
 
+## 3. Rules and trust boundaries
 
-## 2. Multiplayer Session Security
+- A verified email proves account control, not that a player won a match.
+- Client-supplied UIDs, room codes, client IDs, names, winner values, counters, and timestamps are not authoritative.
+- `leaderboard/{uid}` is client-read-only. No login, preference, or match-completion client service may write this collection.
+- Client-created `matches/{matchId}` documents are constrained to `client_reported` / `rankedEligible: false`. Legacy records without these markers remain unverified by definition.
+- Ranked results and ratings can only be written by the trusted Admin SDK service after deterministic event replay and the idempotent rating transaction described in `RANKED_MATCH_VERIFICATION.md`.
+
+## 4. Multiplayer session security
 
 - A room code is an invitation identifier, not proof of an existing player's identity.
-- `clientId` remains visible in room snapshots for UI state, but it is never sufficient to resume an occupied seat.
-- Each occupied seat has a 256-bit cryptographically random bearer token. The server returns it only in the direct `room:joined` response, does not include it in room snapshots, and compares it in constant time when a client attempts to resume that seat.
-- On successful recovery, the server rotates the token and invalidates the previously supplied value to reduce token replay.
-- A successful resume closes the previous WebSocket for that client ID. Messages from superseded sockets and their later close events cannot mutate the active seat connection.
-- Explicitly leaving a room invalidates that seat's resume token. Unexpected disconnects retain it for the reconnect grace period.
-- Set `WEBSOCKET_ALLOWED_ORIGINS` to a comma-separated exact-origin allowlist in production. The current `main` Origin parsing normalizes URLs; missing Origin headers are rejected when an allowlist is active.
-- Per-connection WebSocket messages are limited to 40 per second; the in-memory server refuses creation after 500 active rooms. The existing 16 KiB WebSocket payload limit remains in effect.
+- `clientId` is visible in room snapshots and is never sufficient to resume an occupied seat.
+- Each occupied seat has a 256-bit cryptographically random bearer token. The server returns it only in the direct `room:joined` response, never in snapshots, and compares it in constant time.
+- Successful recovery rotates the token and closes the prior WebSocket. Messages and delayed close events from superseded sockets cannot mutate the active session.
+- Explicit leave revokes the resume token; unexpected disconnects preserve it for recovery.
+- Production must configure `WEBSOCKET_ALLOWED_ORIGINS` with exact allowed origins. Missing browser Origin is rejected when the allowlist is active.
+- Per-connection WebSocket messages are limited to 40/sec, active rooms are capped at 500, and payload size is capped at 16 KiB.
 
-## 3. The "Dirty Dozen" Adversarial Payloads
+## 5. Ranked release security tests
 
+- Attempt create/update/delete on `leaderboard/{uid}` with owner, another user, and unauthenticated clients: all must be denied.
+- Attempt every client write to ranked collections: all must be denied.
+- Verify public reads of ranked season entries and participant-only reads of match/result documents.
+- Verify client history writes with absent/forged integrity flags are denied; only `client_reported` and `rankedEligible: false` are accepted.
+- Emulator tests are required before live Rules deployment. Static source tests are regression guards, not a substitute for Rules runtime tests.
