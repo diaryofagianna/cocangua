@@ -125,6 +125,9 @@ Automated unit coverage is included for Firebase token/revocation verification, 
 
 Ranked beta must remain disabled until every item below passes:
 
+**Rollout order:** the currently published `main` client is older than the PR client and still attempts client-side leaderboard writes/profile-counter updates; it also omits the non-ranked markers on match history. Publish the updated frontend before deploying the stricter Rules, otherwise existing clients may receive permission-denied errors when saving cloud profile/match data.
+
+
 - [x] GitHub Actions run #90 on current PR HEAD 92df68ad passes TypeScript, production build, 35 unit/game/multiplayer/security tests, 7 Firestore Rules Emulator tests and 1 ranked Admin transaction/replay Emulator test: https://github.com/diaryofagianna/cocangua/actions/runs/48796119198.
 - [x] Firestore Rules Emulator tests pass against the (default) emulator database using the production firestore.rules source. Firestore Emulator v1.22 does not yet support named multi-database testing.
 - [x] Ranked backend Emulator transaction/replay tests pass, including concurrent finalization, duplicate command and roll retry behavior, tamper rejection and exactly-once rating updates.
