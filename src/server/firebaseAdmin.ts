@@ -1,10 +1,9 @@
 import { applicationDefault, getApps, initializeApp } from 'firebase-admin/app';
 import { getAppCheck } from 'firebase-admin/app-check';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
+import { Firestore } from '@google-cloud/firestore';
 import type { AppCheck } from 'firebase-admin/app-check';
 import type { Auth } from 'firebase-admin/auth';
-import type { Firestore } from 'firebase-admin/firestore';
 
 export interface FirebaseAdminServices {
   auth: Auth;
@@ -40,7 +39,7 @@ export function getFirebaseAdminServices(): FirebaseAdminServices {
   singleton = {
     auth: getAuth(app),
     appCheck: getAppCheck(app),
-    firestore: getFirestore(app, databaseId),
+    firestore: new Firestore({ projectId, databaseId }),
   };
 
   return singleton;
