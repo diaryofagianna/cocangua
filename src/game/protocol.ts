@@ -43,9 +43,10 @@ export type ClientToServerMessage =
   | { type: 'room:configure_seat'; seat: SeatIndex; control: SeatControl }
   | { type: 'room:set_seat_character'; seat: SeatIndex; character: CharacterId }
   | { type: 'room:set_dice_mode'; diceMode: DiceMode }
-  | { type: 'room:start' }
-  | { type: 'game:roll' }
-  | { type: 'game:move'; move: MoveOption }
+  | { type: 'room:start'; ranked?: boolean }
+  | { type: 'game:roll'; commandId?: string }
+  | { type: 'game:move'; move: MoveOption; commandId?: string }
+  | { type: 'auth:ticket'; ticket: string }
   | { type: 'game:restart'; backToLobby?: boolean }
   | { type: 'chat:send'; text: string };
 
