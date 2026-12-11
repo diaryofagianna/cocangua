@@ -257,7 +257,7 @@ Active development — currently at **`v0.5.0`** (see [`CHANGELOG.md`](CHANGELOG
 | Done | Core 3D tabletop, 12 zodiac skins, Sleepy Goat tap-to-enter, procedural audio, and traditional two-dice rules (`19` unit tests passing) |
 | Done | Express + WebSocket multiplayer backend with room codes, chat, same-origin & cross-origin support, and reconnect recovery (`2` end-to-end integration tests passing) |
 | Done | Firebase Auth (Google Sign-In) & Firestore match history, profile sync, and global leaderboard (`firestore.rules` audited) |
-| In progress | External split-host wiring (`VITE_WS_URL` on GitHub Actions, live Railway backend domain, Firebase Authorized Domain) |
+| In progress | External split-host wiring (`VITE_WS_URL` on GitHub Actions, Render Free Web Service, Firebase Authorized Domain) |
 
 ---
 
