@@ -1108,6 +1108,15 @@ export async function startServer(options: StartServerOptions = {}) {
     }
   }
 
+  if (rankedBackend) {
+    // Resolve matches that committed their final event just before a process restart.
+    const recovered = await rankedBackend.recoverPendingMatches();
+    const orphaned = await rankedBackend.abortOrphanedInProgressMatches();
+    if (recovered.processed > 0 || orphaned > 0 || recovered.failed > 0) {
+      console.info('Ranked startup recovery:', { ...recovered, orphanedAborted: orphaned });
+    }
+  }
+
   const rankedRecoveryInterval = rankedBackend
     ? setInterval(() => {
         void rankedBackend.recoverPendingMatches().then((summary) => {
@@ -1119,11 +1128,6 @@ export async function startServer(options: StartServerOptions = {}) {
         });
       }, 30_000)
     : null;
-  if (rankedBackend) {
-    void rankedBackend.recoverPendingMatches().catch((error) => {
-      console.error('Initial ranked pending-match recovery failed:', error);
-    });
-  }
 
   const requestedPort = options.port ?? Number(process.env.PORT || 3000);
   await new Promise<void>((resolve) => {
