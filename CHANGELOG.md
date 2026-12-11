@@ -3,6 +3,7 @@
 ## Unreleased — Security & Reliability Audit
 
 - Added cryptographically random per-seat resume tokens; public `clientId` values no longer grant control of an occupied seat.
+- Switched online server dice rolls to Node.js `crypto.randomInt()` while keeping local/offline dice behavior unchanged.
 - Close the previous WebSocket on valid seat recovery and ignore messages/close events from superseded sockets.
 - Added optional exact-origin allowlisting through `WEBSOCKET_ALLOWED_ORIGINS`, a per-connection message-rate limit, a 500-room in-memory cap, and cryptographically generated room codes.
 - Fixed existing-profile cloud synchronization so it no longer rewrites immutable `createdAt` during an update.
