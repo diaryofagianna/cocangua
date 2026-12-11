@@ -16,6 +16,23 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 
+async function assertSucceeds(promise) {
+  return await promise;
+}
+
+async function assertFails(promise) {
+  let error;
+  try {
+    await promise;
+  } catch (caught) {
+    error = caught;
+  }
+  assert.ok(
+    error && String(error.code ?? '').toLowerCase() === 'permission-denied',
+    `Expected permission-denied, got ${error ? String(error.code ?? error) : 'success'}`,
+  );
+}
+
 const projectId = 'demo-cocangua';
 const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080';
 const [host, rawPort] = emulatorHost.split(':');
