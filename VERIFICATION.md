@@ -1,33 +1,27 @@
-# Verification report — v0.5.0
+# Verification report — security/audit-hardening-v3
 
-## Automated test suite
+**Verified:** 2026-12-11  
+**Commit:** `986caae2d7d3eb8c5483bd1bf244fe57791139a9`  
+**GitHub Actions:** [Run #42](https://github.com/diaryofagianna/cocangua/actions/runs/48779611248)
 
-`npm test` (`node --import tsx --test src/game/rules.test.ts src/game/multiplayer.test.ts`) completed successfully: **20 tests passed, 0 failed**.
+## Automated CI
 
-### Coverage
+The latest CI run completed successfully:
 
-- **Game rules & geometry (`src/game/rules.test.ts` — 19 tests)**:
-  - 52 distinct outer track cells and symmetric finish gates.
-  - Two-dice deploy (1, 6, or doubles) and one-dice deploy (1 or 6) with bonus roll cap.
-  - No-jumping rule, gate overshoot prevention, friendly-piece protection, opponent kicks, finish-lane climbing (`3..6`), and win detection.
-  - `casual` and `smart` bot move selection and clockwise skipping of closed seats.
-  - Web Audio adapter safe fallback and mute persistence.
-  - `vn` / `en` / `ru` i18n key parity, log formatting, zodiac/classic character storage, and `PlayerProfile` persistence.
-- **WebSocket multiplayer integration (`src/game/multiplayer.test.ts` — 1 test, end-to-end)**:
-  - Health endpoint (`GET /api/health`) and CORS header (`Access-Control-Allow-Origin`) check.
-  - Two WebSocket clients connecting to `/ws`: Client A creates room, REST room lookup (`GET /api/rooms/:code`) returns active room metadata, Client B joins room.
-  - Real-time room chat broadcast from Client A to Client B.
-  - Host starts match, rolls dice, and executes a legal move with state broadcast to Client B.
-  - Client B disconnects (`connected: false` reflected on seat) and reconnects with the same `clientId`, restoring seat ownership and active `gameState`.
+- `npm install --no-audit --no-fund`: passed.
+- `npm run lint` (`tsc --noEmit`): passed.
+- `npm run build` (`vite build`): passed.
+- `npm test`: **25 passed, 0 failed**.
 
-## Type-checking, Build & Server Smoke Check
+## Coverage
 
-- `npm run lint` (`tsc --noEmit`): **passed with 0 errors**.
-- `npm run build` (`vite build`): **succeeded cleanly**.
-- Local server check (`tsx server.ts` on `0.0.0.0:3000`):
-  - `GET /api/health` returned `200 OK` with `{"ok":true,"activeRooms":0}` and CORS headers.
-  - `GET /` returned `200 OK`.
+- Game rules and geometry: deploy conditions, no-jumping, gate/finish movement, kicks, win detection, bot move selection, bonus-roll limits, i18n parity, and local profile persistence.
+- WebSocket integration: health/CORS, room creation and join, chat broadcast, server-side roll/move, disconnect recovery, Origin allowlist, seat impersonation denial, private resume token validation/rotation/replay denial, and stale socket replacement.
+- Leaderboard trust-boundary regression guards (3 tests): no client Firestore document write to the legacy leaderboard, client-created match history is tagged `client_reported` and `rankedEligible: false`, and all ranked result/ledger collection rules deny client writes.
 
-## External deployment scope
+## Verification limits
 
-- Live Railway service provisioning, `VITE_WS_URL` GitHub repository variable setup, and physical two-phone playtesting over the public internet remain external operational steps outside the local container.
+- The leaderboard regression tests are static source checks. They do **not** compile or execute Firestore Security Rules against the Firebase Emulator.
+- Firebase Emulator adversarial Rules tests and deployment of the updated `firestore.rules` to the live Firebase project have not been completed.
+- Live Railway Origin configuration and cross-device production reconnect tests have not been completed.
+- Firebase Admin SDK authentication, durable ranked event persistence, deterministic replay verification, match finalization, and atomic rating-ledger updates are specified but not implemented. Ranked mode must remain disabled until those items pass the release gates in `RANKED_MATCH_VERIFICATION.md`.
