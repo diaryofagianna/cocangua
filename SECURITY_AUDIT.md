@@ -45,10 +45,10 @@ Personal `/matches/{matchId}` history remains client-created for backward compat
 - Static client-write guards assert there is no `doc(db, 'leaderboard', ...)` write path, Firestore Rules deny client writes, and client-reported history is explicitly non-ranked.
 - GitHub Actions run #75 passed on final PR HEAD 634a7074: dependency installation, TypeScript check, production build, unit/game/multiplayer/security suite (33/33), Firestore Rules Emulator suite (5/5) and ranked backend Emulator integration test (1/1). See https://github.com/diaryofagianna/cocangua/actions/runs/48787494151.
 - Firestore Emulator v1.22 does not support multiple databases. CI runs Rules tests against the (default) emulator database using the production firestore.rules source. `firebase.deploy.json` separately targets the named production database; live deployment is not performed by CI.
-- Live Firebase Rules deployment, Railway ADC/Origin configuration and cross-device production smoke tests have not been run.
-- Set `WEBSOCKET_ALLOWED_ORIGINS=https://diaryofagianna.github.io` in Railway for the production GitHub Pages origin. The latest `main` implementation also rejects missing browser Origin when the allowlist is active.
+- Live Firebase Rules deployment and cross-device production smoke tests have not been run.
+- GitHub Pages does not host the WebSocket server. A future self-hosted Node.js backend must enforce `WEBSOCKET_ALLOWED_ORIGINS=https://diaryofagianna.github.io` for the production origin; the current static deployment keeps online rooms hidden because no WebSocket endpoint is configured.
 
 
 ## Ranked release gate
 
-Ranked beta remains disabled. The backend implementation now includes Firebase UID verification, one-use WebSocket tickets, event persistence, replay validation, Elo-multi-v1 and an atomic rating ledger. Remaining blockers are production Rules deployment, Railway ADC/App Check configuration, one-replica staging and live two-device validation. The ticket registry and room state are in process memory, so ranked is not safe for multiple server replicas.
+Ranked beta remains disabled. The backend implementation includes Firebase UID verification, one-use WebSocket tickets, event persistence, replay validation, Elo-multi-v1 and an atomic rating ledger. Remaining blockers are production Rules deployment, secure ADC/App Check configuration, selection of a trusted Node.js host and live two-device validation. The ticket registry and room state are in process memory, so ranked is not safe for multiple server processes.
