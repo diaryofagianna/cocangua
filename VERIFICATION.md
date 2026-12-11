@@ -1,13 +1,13 @@
 # Verification report — security/audit-hardening-v3
 
 Branch: security/audit-hardening-v3
-Verified HEAD: 92df68ade1dae56468e94ac2aaa4fdf505e290ca
-GitHub Actions: https://github.com/diaryofagianna/cocangua/actions/runs/48796119198
+Verified code HEAD: c708c57f2dbe4e1959ecd930c97a77e29c776481
+GitHub Actions: https://github.com/diaryofagianna/cocangua/actions/runs/48800678792
 Release state: Ranked remains disabled.
 
 ## CI result
 
-Run #90 completed successfully on the current PR HEAD:
+Run #100 completed successfully on the current PR code HEAD:
 - npm dependency installation — passed.
 - TypeScript check — passed.
 - Production build — passed.
@@ -40,11 +40,12 @@ The Admin backend Emulator integration test creates a deterministic legal winnin
 
 ## Remaining deployment / production gates
 
-**Rollout order is required:** current `main` still contains the older client that writes leaderboard documents and updates cloud career counters in a batch. The PR client removes those writes. New clients attach optional non-ranked match-history markers; older records remain accepted without them, and no `/matches` document is ranked evidence. Merge/publish the frontend first; then deploy the named-database Rules and verify the release.
+**Rollout order is required:** current `main` still contains the older client that attempts leaderboard writes and cloud career-counter updates; the supplied production Rules already deny those operations. The PR client removes those writes, keeps casual counters local, and writes match history independently. Its new records include optional `client_reported` / `rankedEligible=false` markers; older history documents remain accepted without them. Publish the updated frontend first, verify the Pages deployment, then deploy the named-database Rules.
 
 
-- [x] Compared the Rules text supplied from the Firebase Console with the PR source. The source has been reconciled for immutable profile counters, non-ranked client history, and read-only legacy collection paths. A direct API read of the active production release/ruleset is still pending.
-- [ ] Read the active named-database release `projects/ai-studio-applet-webapp-b8f8f/releases/cloud.firestore/ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a` and confirm it still matches the text supplied from the Console before deployment. If approved, deploy rules only with: `firebase deploy --config firebase.deploy.json --project ai-studio-applet-webapp-b8f8f --only firestore:ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a:rules`. Independently verify the new release.
+- [x] Compared the Rules text supplied from the Firebase Console with the PR source. The differences are documented in `SECURITY_AUDIT.md`; the PR preserves legacy match-history compatibility, freezes cloud counters, and tightens ranked/ledger paths.
+- [ ] Confirm the active release and referenced ruleset via the Firebase Rules API or Console release history. The release resource is `projects/ai-studio-applet-webapp-b8f8f/releases/cloud.firestore/ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a`; retrieve the referenced ruleset source and compare it with the text supplied from the Console.
+- [ ] After the updated frontend is published and the current release is confirmed, deploy Rules only to the named database: `firebase deploy --config firebase.deploy.json --project ai-studio-applet-webapp-b8f8f --only firestore:ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a:rules`. Verify the new release and ruleset afterwards.
 - [ ] Only if ranked is resumed: choose a trusted Node.js backend host and configure Application Default Credentials for Firebase Admin Auth/App Check and the named Firestore database. No service-account key is committed.
 - [ ] Integrate browser App Check token retrieval before setting FIREBASE_APP_CHECK_REQUIRED=true.
 - [ ] Keep one active Node.js server process while room/ticket state remains process-local.
