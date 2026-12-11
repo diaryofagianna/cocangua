@@ -522,7 +522,9 @@ export async function startServer(options: StartServerOptions = {}) {
         let mySeat = existingSeat;
         let resumeToken: string | null = null;
         if (mySeat !== null) {
-          resumeToken = expectedResumeToken ?? null;
+          // Rotate the bearer token on every successful resume so an older token cannot be replayed.
+          resumeToken = createResumeToken();
+          room.resumeTokens.set(clientId, resumeToken);
           room.seats[mySeat].connected = true;
           room.seats[mySeat].name = cleanName;
           if (room.gameState) {
