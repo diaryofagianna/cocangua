@@ -40,6 +40,6 @@ Do not treat the current leaderboard as cheat-resistant or suitable for prizes/r
 ## Verification boundary
 
 - Regression tests cover public-ID impersonation, missing/incorrect token, valid host recovery, token rotation/replay, superseded socket closure, valid dice shape, and Origin restriction/reconnect coverage inherited from latest `main`.
-- GitHub Actions has previously passed TypeScript, build, and rules/game tests on the original audit head. This rebased branch needs its own fresh CI run before merge.
+- GitHub Actions passed on PR #3 head `71290842`: `npm run lint`, `npm run build`, and `npm test` (22/22 tests, including Origin allowlist and session takeover/replay regressions).
 - Firebase Emulator adversarial rules tests and live Railway configuration/cross-device smoke tests have not been run.
 - Set `WEBSOCKET_ALLOWED_ORIGINS=https://diaryofagianna.github.io` in Railway for the production GitHub Pages origin. The latest `main` implementation also rejects missing browser Origin when the allowlist is active.
