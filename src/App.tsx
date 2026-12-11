@@ -351,8 +351,6 @@ export default function App() {
           playerKicks: myKicks,
           turns: activeGameState.stats.turns,
           participantNames,
-          nextProfile: nextProf,
-          favoriteCharacter: seatCharacters[myActiveSeat] ?? 'classic',
         }).catch(() => {
           // Local record already persisted if offline
         });
