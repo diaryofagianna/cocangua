@@ -95,3 +95,12 @@ test('multiplayer Elo rejects duplicate identities, unknown winners and invalid 
     { uid: 'a', rating: 1000 }, { uid: 'b', rating: 1000 },
   ], 'c'));
 });
+
+test('WebSocket ticket issuance is rate-limited per verified UID', async () => {
+  const backend = makeBackend();
+  const identity = await backend.verifyIdentity('valid-id-token');
+  for (let index = 0; index < 10; index += 1) {
+    assert.match(backend.issueWsTicket(identity), /^[a-f0-9]{64}$/);
+  }
+  assert.throws(() => backend.issueWsTicket(identity), /rate limit/i);
+});
