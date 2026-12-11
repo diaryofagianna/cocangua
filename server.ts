@@ -50,6 +50,8 @@ interface ServerRoom {
   rankedMatchId: string | null;
   rankedSeq: number;
   rankedLastHash: string | null;
+  /** Prevent overlapping ranked operations across a reconnect/new socket. */
+  rankedOperationInFlight: boolean;
 }
 
 type AliveWebSocket = WebSocket & { isAlive?: boolean };
@@ -526,10 +528,13 @@ export async function startServer(options: StartServerOptions = {}) {
     let authenticatedIdentity: VerifiedIdentity | null = null;
     let firstFrameConsumed = false;
 
-    ws.on('message', async (raw) => {
-      const now = Date.now();
-      if (now - messageWindowStartedAt >= 1000) {
-        messageWindowStartedAt = now;
+    // Preserve frame order on one socket. Keep the rate limit outside the queue
+    // so an attacker cannot accumulate an unbounded backlog while a write awaits.
+    let inboundMessageQueue: Promise<void> = Promise.resolve();
+    ws.on('message', (raw) => {
+      const receivedAt = Date.now();
+      if (receivedAt - messageWindowStartedAt >= 1000) {
+        messageWindowStartedAt = receivedAt;
         messagesInWindow = 0;
       }
       messagesInWindow += 1;
@@ -538,6 +543,7 @@ export async function startServer(options: StartServerOptions = {}) {
         return;
       }
 
+      inboundMessageQueue = inboundMessageQueue.then(async () => {
       let msg: ClientToServerMessage;
       try {
         const parsed = JSON.parse(String(raw)) as unknown;
@@ -604,6 +610,7 @@ export async function startServer(options: StartServerOptions = {}) {
           rankedMatchId: null,
           rankedSeq: 0,
           rankedLastHash: null,
+          rankedOperationInFlight: false,
           timer: null,
           updatedAt: Date.now(),
         };
@@ -738,6 +745,10 @@ export async function startServer(options: StartServerOptions = {}) {
       if (room.clients.get(activeClientId) !== ws) {
         sendToSocket(ws, { type: 'room:error', message: 'Phiên kết nối này đã được thay thế.' });
         ws.close(4001, 'Session replaced');
+        return;
+      }
+      if (room.rankedOperationInFlight) {
+        sendToSocket(ws, { type: 'room:error', message: 'Máy chủ đang ghi nhận thao tác ranked trước đó. Vui lòng thử lại sau khi trạng thái được cập nhật.' });
         return;
       }
 
@@ -875,6 +886,7 @@ export async function startServer(options: StartServerOptions = {}) {
             displayName: room.seats[seat].name,
           }));
           const matchId = randomBytes(16).toString('hex');
+          room.rankedOperationInFlight = true;
           try {
             const created = await rankedBackend.createMatch({
               matchId,
@@ -887,7 +899,9 @@ export async function startServer(options: StartServerOptions = {}) {
             room.rankedMatchId = matchId;
             room.rankedSeq = 0;
             room.rankedLastHash = created.initialEventHash;
+            room.rankedOperationInFlight = false;
           } catch {
+            room.rankedOperationInFlight = false;
             sendToSocket(ws, { type: 'room:error', message: 'Không thể tạo trận ranked an toàn. Trận chưa bắt đầu.' });
             return;
           }
@@ -939,6 +953,7 @@ export async function startServer(options: StartServerOptions = {}) {
             sendToSocket(ws, { type: 'room:error', message: 'Lệnh ranked thiếu danh tính hoặc command ID.' });
             return;
           }
+          room.rankedOperationInFlight = true;
           try {
             const appended = await rankedBackend.appendEvent({
               matchId: room.rankedMatchId,
@@ -950,13 +965,15 @@ export async function startServer(options: StartServerOptions = {}) {
               intent: { kind: 'roll' },
               resultingState: nextState,
             });
+            room.rankedSeq = Math.max(room.rankedSeq, appended.seq);
+            room.rankedLastHash = appended.eventHash;
+            room.rankedOperationInFlight = false;
             if (appended.duplicate) {
               sendToSocket(ws, { type: 'room:state', room: toSnapshot(room) });
               return;
             }
-            room.rankedSeq = Math.max(room.rankedSeq, appended.seq);
-            room.rankedLastHash = appended.eventHash;
           } catch {
+            room.rankedOperationInFlight = false;
             await rankedBackend.abortMatch(room.rankedMatchId, 'ranked roll event could not be persisted').catch(() => undefined);
             room.rankedMatchId = null;
             sendToSocket(ws, { type: 'room:error', message: 'Không thể lưu sự kiện ranked; trận được hủy và không cộng điểm.' });
@@ -976,6 +993,7 @@ export async function startServer(options: StartServerOptions = {}) {
         const mySeat = findSeatByClientId(room, activeClientId);
         if (mySeat === null || gs.currentSeat !== mySeat || gs.phase !== 'MOVE') return;
 
+        let rankedOperationLocked = false;
         try {
           const hadKick = Boolean(msg.move.kicks);
           const nextState = applyMove(gs, msg.move);
@@ -985,6 +1003,8 @@ export async function startServer(options: StartServerOptions = {}) {
               sendToSocket(ws, { type: 'room:error', message: 'Lệnh ranked thiếu danh tính hoặc command ID.' });
               return;
             }
+            room.rankedOperationInFlight = true;
+            rankedOperationLocked = true;
             try {
               const appended = await rankedBackend.appendEvent({
                 matchId: room.rankedMatchId,
@@ -997,12 +1017,16 @@ export async function startServer(options: StartServerOptions = {}) {
                 resultingState: nextState,
               });
               if (appended.duplicate) {
+                room.rankedOperationInFlight = false;
+                rankedOperationLocked = false;
                 sendToSocket(ws, { type: 'room:state', room: toSnapshot(room) });
                 return;
               }
               room.rankedSeq = Math.max(room.rankedSeq, appended.seq);
               room.rankedLastHash = appended.eventHash;
             } catch {
+              room.rankedOperationInFlight = false;
+              rankedOperationLocked = false;
               await rankedBackend.abortMatch(room.rankedMatchId, 'ranked move event could not be persisted').catch(() => undefined);
               room.rankedMatchId = null;
               sendToSocket(ws, { type: 'room:error', message: 'Không thể lưu nước đi ranked; trận được hủy và không cộng điểm.' });
@@ -1019,10 +1043,17 @@ export async function startServer(options: StartServerOptions = {}) {
               await rankedBackend.abortMatch(room.rankedMatchId, 'deterministic ranked replay verification failed').catch(() => undefined);
               room.rankedMatchId = null;
               sendToSocket(ws, { type: 'room:error', message: 'Kết quả không vượt qua xác minh; không có điểm ranked nào được cộng.' });
+            } finally {
+              room.rankedOperationInFlight = false;
+              rankedOperationLocked = false;
             }
+          } else if (rankedOperationLocked) {
+            room.rankedOperationInFlight = false;
+            rankedOperationLocked = false;
           }
           scheduleServerAutomation(room, rankedBackend);
         } catch {
+          if (rankedOperationLocked) room.rankedOperationInFlight = false;
           sendToSocket(ws, { type: 'room:error', message: 'Nước đi không hợp lệ.' });
         }
         return;
@@ -1047,6 +1078,10 @@ export async function startServer(options: StartServerOptions = {}) {
         room.chat = room.chat.slice(-40);
         broadcastRoom(room, 'chat');
       }
+      }).catch((error) => {
+        console.error('WebSocket message handler failed:', error);
+        sendToSocket(ws, { type: 'room:error', message: 'Không thể xử lý yêu cầu lúc này.' });
+      });
     });
 
     ws.on('close', () => {
