@@ -50,6 +50,7 @@ test('ranked result and rating paths deny client writes', () => {
     'match /rankedMatches/{matchId}/events/{eventId}',
     'match /matchResults/{matchId}',
     'match /ratingLedger/{matchId}',
+    'match /ratingEvents/{matchId}',
   ];
   for (const path of paths) {
     const start = rules.indexOf(path);
