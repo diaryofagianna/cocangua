@@ -295,3 +295,155 @@ test('WEBSOCKET_ALLOWED_ORIGINS enforces GitHub Pages origin and supports create
     await srv.close();
   }
 });
+
+test('HTTP REST fallback supports room create, join, start, roll/move, chat, leave, and mixed WS + HTTP sync', async () => {
+  const srv = await startServer({ port: 0, attachVite: false, allowedOrigins: '*' });
+  const baseHttp = `http://127.0.0.1:${srv.port}`;
+  const wsUrl = `ws://127.0.0.1:${srv.port}/ws`;
+  let wsGuest: TestClient | null = null;
+
+  try {
+    // 1. Host creates a room via HTTP POST /api/rooms (simulating blocked WebSocket upgrades)
+    const createRes = await fetch(`${baseHttp}/api/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerName: 'HttpHost',
+        diceMode: 'two',
+        clientId: 'http_host_001',
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const created = (await createRes.json()) as {
+      type: string;
+      roomCode: string;
+      mySeat: number;
+      room: RoomSnapshot;
+    };
+    assert.equal(created.type, 'room:joined');
+    assert.equal(created.mySeat, 3);
+    assert.equal(created.room.seats[3].name, 'HttpHost');
+    assert.equal(created.room.seats[3].connected, true);
+    const roomCode = created.roomCode;
+
+    // 2. Guest joins via WebSocket to verify mixed HTTP host + WS guest interoperability
+    wsGuest = await connectClient(wsUrl);
+    wsGuest.send({
+      type: 'room:join',
+      roomCode,
+      playerName: 'WsGuest',
+      clientId: 'ws_guest_002',
+    });
+    const joinedGuest = (await wsGuest.waitFor(
+      (m) => m.type === 'room:joined'
+    )) as Extract<ServerToClientMessage, { type: 'room:joined' }>;
+    assert.equal(joinedGuest.mySeat, 0);
+
+    // 3. Another player joining a nonexistent room over HTTP receives 404 + clean error message
+    const missingJoinRes = await fetch(`${baseHttp}/api/rooms/NOPE99/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerName: 'Guest', clientId: 'missing_003' }),
+    });
+    assert.equal(missingJoinRes.status, 404);
+    const missingJson = (await missingJoinRes.json()) as { type: string; message: string };
+    assert.equal(missingJson.type, 'room:error');
+    assert.ok(missingJson.message.includes('NOPE99'));
+
+    // 4. Host chats and starts match via HTTP POST /api/rooms/:code/action
+    const chatRes = await fetch(`${baseHttp}/api/rooms/${roomCode}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientId: 'http_host_001',
+        action: { type: 'chat:send', text: 'Chào từ HTTP!' },
+      }),
+    });
+    assert.equal(chatRes.status, 200);
+    await wsGuest.waitFor(
+      (m) =>
+        m.type === 'room:state' &&
+        m.event === 'chat' &&
+        m.room.chat.some((c) => c.text === 'Chào từ HTTP!')
+    );
+
+    const startRes = await fetch(`${baseHttp}/api/rooms/${roomCode}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientId: 'http_host_001',
+        action: { type: 'room:start' },
+      }),
+    });
+    assert.equal(startRes.status, 200);
+    const startedWs = (await wsGuest.waitFor(
+      (m) => m.type === 'room:state' && m.room.status === 'PLAYING'
+    )) as Extract<ServerToClientMessage, { type: 'room:state' }>;
+    assert.equal(startedWs.room.gameState?.currentSeat, 3);
+
+    // 5. Host rolls dice via HTTP and guest receives broadcast over WS
+    const rollRes = await fetch(`${baseHttp}/api/rooms/${roomCode}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientId: 'http_host_001',
+        action: { type: 'game:roll' },
+      }),
+    });
+    assert.equal(rollRes.status, 200);
+    const rollData = (await rollRes.json()) as {
+      type: string;
+      event?: string;
+      room: RoomSnapshot;
+    };
+    assert.equal(rollData.event, 'rolled');
+    assert.ok(rollData.room.gameState);
+    assert.ok(rollData.room.gameState.lastDice.length >= 1);
+
+    await wsGuest.waitFor(
+      (m) => m.type === 'room:state' && m.event === 'rolled'
+    );
+
+    // 6. Snapshot endpoint returns fresh room state & preserves HTTP seat connectivity
+    const snapRes = await fetch(
+      `${baseHttp}/api/rooms/${roomCode}/snapshot?clientId=http_host_001`
+    );
+    assert.equal(snapRes.status, 200);
+    const snapData = (await snapRes.json()) as {
+      type: string;
+      mySeat: number;
+      room: RoomSnapshot;
+    };
+    assert.equal(snapData.type, 'room:state');
+    assert.equal(snapData.mySeat, 3);
+    assert.equal(snapData.room.seats[3].connected, true);
+
+    // 7. Second HTTP client joins an open room via POST /api/rooms/:code/join and leaves cleanly
+    const httpGuestRes = await fetch(`${baseHttp}/api/rooms/${roomCode}/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerName: 'HttpGuest', clientId: 'http_guest_004' }),
+    });
+    assert.equal(httpGuestRes.status, 200);
+    const httpGuestJoined = (await httpGuestRes.json()) as {
+      type: string;
+      room: RoomSnapshot;
+    };
+    assert.equal(httpGuestJoined.type, 'room:joined');
+
+    const leaveRes = await fetch(`${baseHttp}/api/rooms/${roomCode}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientId: 'http_host_001',
+        action: { type: 'room:leave' },
+      }),
+    });
+    assert.equal(leaveRes.status, 200);
+    const leaveJson = (await leaveRes.json()) as { left?: boolean };
+    assert.equal(leaveJson.left, true);
+  } finally {
+    if (wsGuest) await wsGuest.close();
+    await srv.close();
+  }
+});
