@@ -98,7 +98,7 @@ test('legacy leaderboard is publicly readable and all client writes are denied',
   await assertFails(setDoc(doc(anonymous, 'leaderboard/attacker'), { uid: 'attacker' }));
 });
 
-test('cloud user profile counters are zero on create and immutable afterwards', async () => {
+test('cloud profile accepts legacy initial counters but keeps them immutable afterwards', async () => {
   const user = makeClient('player-a');
   const profileRef = doc(user, 'users/player-a');
 
@@ -107,9 +107,9 @@ test('cloud user profile counters are zero on create and immutable afterwards', 
     displayName: 'Player A',
     botDifficulty: 'smart',
     favoriteCharacter: 'classic',
-    gamesPlayed: 0,
-    wins: 0,
-    kicks: 0,
+    gamesPlayed: 5,
+    wins: 3,
+    kicks: 7,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   }));
