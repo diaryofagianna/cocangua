@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — Security & Reliability Audit
+
+- Added cryptographically random per-seat resume tokens; public `clientId` values no longer grant control of an occupied seat.
+- Rotate private resume tokens after each successful recovery so a previously used token cannot be replayed.
+- Switched online server dice rolls to Node.js `crypto.randomInt()` while keeping local/offline dice behavior unchanged.
+- Close the previous WebSocket on valid seat recovery and ignore messages/close events from superseded sockets.
+- Added optional exact-origin allowlisting through `WEBSOCKET_ALLOWED_ORIGINS`, a per-connection message-rate limit, a 500-room in-memory cap, and cryptographically generated room codes.
+- Fixed existing-profile cloud synchronization so it no longer rewrites immutable `createdAt` during an update.
+- Added a dedicated TypeScript check to CI before the production build.
+- Added multiplayer session-security tests and documented the remaining leaderboard trust boundary.
+
 ## 0.5.0 — Real-time WebSocket Multiplayer, Two-Dice Rules & Split Deployment
 
 - Added authoritative Express + WebSocket multiplayer backend (`server.ts`) supporting room creation, 6-character room codes, REST room lookup (`/api/rooms/:code`), health checks (`/api/health`), seat claiming, host reassignment, room chat, and 14-second disconnect/reconnect grace handling.
