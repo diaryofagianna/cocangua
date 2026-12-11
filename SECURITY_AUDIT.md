@@ -29,6 +29,7 @@ The game rules already contained an important server-side control: `applyMove()`
 - The token is returned only in the direct `room:joined` message. It is not part of `RoomSnapshot` and is not broadcast to other players.
 - Clients keep the token in the current browser tab's `sessionStorage` and present it only when restoring the same seat.
 - The server compares token bytes with `timingSafeEqual`.
+- A successful resume rotates the token and invalidates the previous value, reducing replay risk.
 - A valid reconnect replaces and closes the old socket. Delayed events from the old socket no longer modify room state.
 - Explicit leave revokes the token; unexpected disconnect preserves it so the existing reconnect flow can work.
 
