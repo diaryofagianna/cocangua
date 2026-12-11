@@ -88,7 +88,7 @@ A crash after the final event but before rating application is handled by startu
 
 ## 3. Firestore collections and client permissions
 
-The browser client cannot modify cloud profile career counters (`gamesPlayed`, `wins`, `kicks`); new cloud profiles initialize those fields to zero and they remain immutable. Casual career totals remain device-local and are not ranking inputs. Client-reported match history is written independently with `integrity: client_reported` and `rankedEligible: false`.
+The browser client cannot modify cloud profile career counters (`gamesPlayed`, `wins`, `kicks`); new cloud profiles initialize those fields to zero and they remain immutable. Casual career totals remain device-local and are not ranking inputs. New client versions write personal match history independently with `integrity: client_reported` and `rankedEligible: false`; legacy clients may omit those optional fields for compatibility. The `/matches` collection is never a ranked input.
 
 
 | Path | Purpose | Client permissions |
