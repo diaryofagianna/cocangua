@@ -15,7 +15,7 @@ The existing rules engine validates every submitted move against `getLegalMoves(
 | Priority | Finding | Status |
 |---|---|---|
 | P0 | Public `clientId` could be replayed to reclaim another player's seat/host. | Fixed with a private resume token, constant-time comparison, and token rotation. |
-| P1 | A replaced WebSocket's delayed `close` event could mark the new session disconnected. | Fixed by closing the prior socket and checking socket ownership before handling messages and close events. |
+| P1 | A replaced WebSocket's delayed `close` event could mark the new session disconnected; concurrent frames could overlap server writes. | Fixed by closing the prior socket, checking ownership, serializing each socket's inbound frame queue, and locking ranked room mutations while persistence/finalization is in flight. |
 | P1 | A single connection could flood the message handler; room creation had no cap. | Added 40 messages/sec per connection and a 500 active-room cap. |
 | P1 | Server-authoritative online dice used the shared `Math.random()` helper. | Online human/bot rolls and room codes now use Node.js `crypto.randomInt()`; local play is unchanged. |
 | P1 | Upgrade paths other than `/ws` were not explicitly rejected. | Return 404 for other WebSocket upgrade paths while preserving latest `main` Origin normalization/allowlisting. |
@@ -43,7 +43,7 @@ Personal `/matches/{matchId}` history remains client-created for backward compat
 
 - Regression tests cover public-ID impersonation, missing/incorrect token, valid host recovery, token rotation/replay, superseded socket closure, valid dice shape, and Origin restriction/reconnect coverage inherited from latest `main`.
 - Static client-write guards assert there is no `doc(db, 'leaderboard', ...)` write path, Firestore Rules deny client writes, and client-reported history is explicitly non-ranked.
-- GitHub Actions run #69 passed dependency installation, TypeScript check, production build, the unit/game/multiplayer/security suite (33/33), the Firestore Rules Emulator suite (5/5) and the ranked backend Emulator integration test (1/1). See https://github.com/diaryofagianna/cocangua/actions/runs/48786263373.
+- GitHub Actions run #75 passed on final PR HEAD 634a7074: dependency installation, TypeScript check, production build, unit/game/multiplayer/security suite (33/33), Firestore Rules Emulator suite (5/5) and ranked backend Emulator integration test (1/1). See https://github.com/diaryofagianna/cocangua/actions/runs/48787494151.
 - Firestore Emulator v1.22 does not support multiple databases. CI runs Rules tests against the (default) emulator database using the production firestore.rules source. `firebase.deploy.json` separately targets the named production database; live deployment is not performed by CI.
 - Live Firebase Rules deployment, Railway ADC/Origin configuration and cross-device production smoke tests have not been run.
 - Set `WEBSOCKET_ALLOWED_ORIGINS=https://diaryofagianna.github.io` in Railway for the production GitHub Pages origin. The latest `main` implementation also rejects missing browser Origin when the allowlist is active.
