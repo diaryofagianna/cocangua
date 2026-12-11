@@ -37,7 +37,7 @@ export type ClientToServerMessage =
       clientId: string;
       seatCharacters?: Record<SeatIndex, CharacterId>;
     }
-  | { type: 'room:join'; roomCode: string; playerName: string; clientId: string }
+  | { type: 'room:join'; roomCode: string; playerName: string; clientId: string; resumeToken?: string }
   | { type: 'room:leave' }
   | { type: 'room:claim_seat'; targetSeat: SeatIndex }
   | { type: 'room:configure_seat'; seat: SeatIndex; control: SeatControl }
@@ -50,6 +50,6 @@ export type ClientToServerMessage =
   | { type: 'chat:send'; text: string };
 
 export type ServerToClientMessage =
-  | { type: 'room:joined'; roomCode: string; clientId: string; mySeat: SeatIndex | null; room: RoomSnapshot }
+  | { type: 'room:joined'; roomCode: string; clientId: string; mySeat: SeatIndex | null; resumeToken?: string; room: RoomSnapshot }
   | { type: 'room:state'; room: RoomSnapshot; event?: 'rolled' | 'moved' | 'kicked' | 'won' | 'chat' }
   | { type: 'room:error'; message: string };
