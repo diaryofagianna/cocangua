@@ -145,6 +145,8 @@ test('ranked season entries can be read but never written by clients', async () 
 
   const user = makeClient('player-a');
   await assertSucceeds(getDoc(doc(user, 'rankedSeasons/season-test/entries/player-a')));
+  await assertSucceeds(getDocs(query(collection(user, 'rankedSeasons/season-test/entries'), limit(25))));
+  await assertFails(getDocs(query(collection(user, 'rankedSeasons/season-test/entries'), limit(26))));
   await assertFails(setDoc(doc(user, 'rankedSeasons/season-test/entries/player-a'), {
     uid: 'player-a',
     rating: 999999,
@@ -183,8 +185,10 @@ test('ranked match and result documents are readable by participants only', asyn
   const outsider = makeClient('player-c');
 
   await assertSucceeds(getDoc(doc(participant, 'rankedMatches/match-a')));
+  await assertFails(getDocs(collection(participant, 'rankedMatches')));
   await assertFails(getDoc(doc(outsider, 'rankedMatches/match-a')));
   await assertSucceeds(getDoc(doc(participant, 'matchResults/match-a')));
+  await assertFails(getDocs(collection(participant, 'matchResults')));
   await assertFails(getDoc(doc(outsider, 'matchResults/match-a')));
   await assertFails(updateDoc(doc(participant, 'rankedMatches/match-a'), { status: 'rated' }));
   await assertFails(setDoc(doc(participant, 'matchResults/forged'), { winnerUid: 'player-a' }));
