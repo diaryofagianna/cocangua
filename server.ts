@@ -1,4 +1,5 @@
 import express from 'express';
+import { Buffer } from 'node:buffer';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
