@@ -947,6 +947,7 @@ export async function startServer(options: StartServerOptions = {}) {
               actorSeat: mySeat,
               expectedSeq: room.rankedSeq,
               event: { kind: 'roll', dice },
+              intent: { kind: 'roll' },
               resultingState: nextState,
             });
             if (appended.duplicate) {
@@ -992,6 +993,7 @@ export async function startServer(options: StartServerOptions = {}) {
                 actorSeat: mySeat,
                 expectedSeq: room.rankedSeq,
                 event: { kind: 'move', move: msg.move },
+                intent: { kind: 'move', move: msg.move },
                 resultingState: nextState,
               });
               if (appended.duplicate) {
