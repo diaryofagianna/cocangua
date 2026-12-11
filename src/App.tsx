@@ -64,6 +64,7 @@ import {
 type AppScreen = 'PREGAME' | 'PLAYING' | 'PAUSED';
 
 const ACTIVE_ROOM_KEY = 'co_ca_ngua_active_room';
+const ONLINE_ENABLED = Boolean(import.meta.env.VITE_WS_URL);
 
 function getOrCreateClientId(): string {
   const key = 'co_ca_ngua_client_id';
@@ -374,8 +375,14 @@ export default function App() {
 
       setWsConnecting(true);
       pendingActionRef.current = initialMsg;
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+      const socketUrl = import.meta.env.VITE_WS_URL as string | undefined;
+      if (!socketUrl) {
+        setWsConnecting(false);
+        setOnlineError('Chế độ chơi trực tuyến chưa được cấu hình cho bản GitHub Pages. Bạn vẫn có thể chơi với máy hoặc chơi nhiều người trên cùng thiết bị.');
+        pendingActionRef.current = null;
+        return;
+      }
+      const ws = new WebSocket(socketUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -492,6 +499,11 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const roomParam = params.get('room');
     const storedActiveRoom = window.sessionStorage.getItem(ACTIVE_ROOM_KEY);
+
+    if (!ONLINE_ENABLED && roomParam) {
+      setOnlineError('Liên kết phòng trực tuyến chỉ hoạt động khi máy chủ multiplayer được cấu hình.');
+      return;
+    }
 
     if (roomParam) {
       const cleanCode = roomParam.trim().toUpperCase();
@@ -970,6 +982,7 @@ export default function App() {
           mySeat={mySeat}
           onlineError={onlineError}
           wsConnecting={wsConnecting}
+          onlineEnabled={ONLINE_ENABLED}
           onCreateRoom={() =>
             ensureWsAndSend({
               type: 'room:create',
