@@ -971,7 +971,7 @@ export default function App() {
       </div>
 
       {/* SCREENS 01, 02, 03 — Home, Game Mode, Local Setup, Online Entry, Lobby */}
-      {screen === 'PREGAME' && (
+      {screen === 'PREGAME' && !showBootScreen && (
         <ScreenOverlays
           lang={lang}
           onChangeLang={handleChangeLang}
