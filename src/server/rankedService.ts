@@ -311,8 +311,16 @@ export function createRankedBackend(dependencies: {
         transaction.get(matchRef),
         transaction.get(commandRef),
       ]);
+      const inputHash = sha256(stableStringify({
+        actorUid: input.actorUid,
+        actorSeat: input.actorSeat,
+        event: input.event,
+      }));
       if (commandSnapshot.exists) {
         const receipt = commandSnapshot.data()!;
+        if (receipt.inputHash !== inputHash) {
+          throw new Error('Ranked command ID was reused with a different action.');
+        }
         return {
           seq: Number(receipt.seq),
           eventHash: String(receipt.eventHash),
@@ -356,6 +364,7 @@ export function createRankedBackend(dependencies: {
       transaction.create(commandRef, {
         seq,
         eventHash,
+        inputHash,
         status: nextStatus,
         acceptedAt: FieldValue.serverTimestamp(),
       });
