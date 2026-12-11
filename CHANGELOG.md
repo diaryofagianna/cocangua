@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 — Boot screen refinement
+
+- Removed the Home screen controls from the initial boot layer to prevent duplicated logos, language switchers and buttons.
+- Reworked the boot layout into a compact branded header and a high-contrast loading/action panel while keeping the 3D scene visible.
+- Replaced timer-based percentage animation with an indeterminate loading indicator until the 3D scene reports readiness.
+- Improved responsive spacing, safe-area handling, keyboard access and reduced-motion behavior.
+
 ## 0.3.0 — Audio, capture FX & expressive mascots
 
 - Added a Web Audio API sound layer with procedural dice roll/settle, selection, movement ticks, launch, capture impact, finish, victory fanfare, mascot chirp and UI feedback.
