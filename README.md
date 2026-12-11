@@ -50,7 +50,7 @@ Traditional **Cờ Cá Ngựa** thrives on tense table moments: rolling doubles 
 
 - **Authoritative rules engine & multiplayer sync:** All legal moves, no-jumping path checks, bonus-roll caps, and turn transitions run on a shared deterministic ruleset (`src/game/rules.ts`) enforced on both client and WebSocket server (`server.ts`).
 - **Procedural 3D world with zero heavy asset packs:** The 52-cell board, dice tray, Sleepy Goat mascot, classic horse, and all 12 zodiac figurines are generated procedurally in Three.js (`src/scene/`).
-- **Graceful offline-to-cloud progression:** Guest players keep stats and match history in `localStorage`, while optional Google Sign-In syncs profile preferences and personal match history. The legacy global leaderboard is read-only and unverified; ranked ratings are blocked until a trusted server-side verifier and rating ledger are deployed.
+- **Graceful offline-to-cloud progression:** Guest players keep stats and match history in `localStorage`, while optional Google Sign-In syncs profile preferences and personal match history. The legacy global leaderboard is read-only and unverified. Ranked backend code is implemented but the feature remains disabled pending named-database Emulator, production Rules and one-replica staging verification.
 
 ---
 
@@ -78,7 +78,7 @@ Customize each color team and track your career over time:
 
 - **13 playable 3D skins:** Classic toy horse plus all 12 Vietnamese zodiac figurines (`Tý` through `Hợi`), mirrored in real time across the 3D board and UI avatar snapshots.
 - **Synthesized Web Audio FX:** Procedural dice tumbles, piece hops, kick impacts, finish chimes, mascot chirps, and victory fanfare with a persistent mute toggle.
-- **Profile, Match History & Leaderboard:** Track casual stats locally and sync preferences/personal history with Google Sign-In. The legacy leaderboard is labelled unverified; it is not a competitive ranking.
+- **Profile, Match History & Leaderboard:** Track casual stats locally and sync preferences/personal history with Google Sign-In. The legacy leaderboard is labelled unverified; ranked matches remain disabled until backend deployment and staging verification.
 
 ---
 
@@ -115,7 +115,7 @@ Customize each color team and track your career over time:
 | Frontend | React 19, Three.js, Lucide Icons | Interactive 3D tabletop, HUD overlays, modals |
 | Language | TypeScript | Strict types shared across client, rules engine, and server |
 | Styling | Tailwind CSS v4 | Responsive layout, theme tokens, custom scrollbars |
-| Multiplayer Server | Node.js 22+, Express 4, `ws` | Authoritative rooms, REST lookup, WebSocket state sync |
+| Multiplayer Server | Node.js 24+, Express 4, `ws` | Authoritative rooms, Firebase UID ticket auth, ranked event replay and WebSocket state sync |
 | Cloud Data & Auth | Firebase Auth, Cloud Firestore | Optional Google Sign-In, profile preferences, personal history, read-only legacy leaderboard |
 | Testing & Tooling | `node --test`, `tsx`, ESLint, Vite 8 | Unit/integration tests, type-check, rules audit, bundling |
 | Deployment | GitHub Pages, Railway | Split static frontend + persistent WebSocket backend |
@@ -145,7 +145,7 @@ cocangua/
 └── package.json          # Scripts, dependencies, and Node >=22.18 engine requirement
 ```
 
-The browser client renders the 3D scene via Three.js and drives local/AI games directly through `src/game/rules.ts`. In online mode, player actions (`ROLL`, `MOVE`, `CHAT`) are sent over WebSocket to `server.ts`, which validates every move against the same `rules.ts` engine and broadcasts authoritative `RoomSnapshot` state back to connected clients. Completed matches record casual stats locally. Signed-in clients can save personal history marked `client_reported`; they cannot write the legacy leaderboard or any ranked collection. Verified ranked outcomes and ratings require the not-yet-implemented Admin SDK pipeline in `RANKED_MATCH_VERIFICATION.md`.
+The browser client renders the 3D scene via Three.js and drives local/AI games directly through `src/game/rules.ts`. In online mode, player actions (`ROLL`, `MOVE`, `CHAT`) are sent over WebSocket to `server.ts`, which validates every move against the same `rules.ts` engine and broadcasts authoritative `RoomSnapshot` state back to connected clients. Completed matches record casual stats locally. Signed-in clients can save personal history marked `client_reported`; they cannot write the legacy leaderboard or any ranked collection. Ranked backend code now verifies Firebase identity, persists server events, replays results and applies a transactional rating ledger. Ranked remains disabled until named-database Emulator CI, production Rules deployment and staging gates pass.
 
 ---
 
@@ -254,7 +254,7 @@ Active development — currently at **`v0.5.0`** (see [`CHANGELOG.md`](CHANGELOG
 | Done | Core 3D tabletop, 12 zodiac skins, procedural audio, and traditional two-dice rules (`19` unit tests passing) |
 | Done | Express + WebSocket multiplayer backend with room codes, chat, and reconnect recovery (`1` end-to-end integration test passing) |
 | Done | Firebase Auth (Google Sign-In), profile sync, and personal match history; legacy leaderboard is client-read-only and marked unverified |
-| In progress | Ranked backend: authenticated match events, replay verification, and idempotent rating ledger (ranked mode remains disabled) |
+| In progress | Ranked release: named-database Emulator validation, production Rules deployment, Railway ADC and one-replica staging (ranked mode remains disabled) |
 | In progress | External split-host wiring (`VITE_WS_URL` on GitHub Actions, live Railway backend domain, Firebase Authorized Domain) |
 
 ---
