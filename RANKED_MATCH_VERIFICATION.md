@@ -25,7 +25,7 @@
 - Ticket issuance is limited to 10 per UID per 60 seconds, with a 10,000 active-ticket process cap.
 - The private seat resumeToken remains a reconnect credential, not an identity token. When the seat is already bound to a UID, recovery must present a ticket for the same UID.
 
-**Operational constraint:** the ticket registry and multiplayer room state are in process memory. Run exactly one active Railway server replica for ranked play. Do not enable autoscaling or multiple instances until room ownership, ticket consumption and state coordination are moved to shared infrastructure. A restart aborts unfinished in_progress ranked matches because their room state is not persisted.
+**Operational constraint:** the ticket registry and multiplayer room state are in process memory. Run only one active Node.js server process for ranked play until room ownership, ticket consumption and state coordination are moved to shared infrastructure. A static GitHub Pages deployment cannot run this process. A restart aborts unfinished in_progress ranked matches because their room state is not persisted.
 
 ### Ranked eligibility
 
@@ -101,7 +101,7 @@ A crash after the final event but before rating application is handled by startu
 
 The app's named production database is ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a. The Firestore Emulator v1.22 used in CI does not support multiple databases; firebase.json therefore configures one (default) emulator database for Rules tests. The separate firebase.deploy.json targets the named production database for an explicit deploy command. Emulator tests exercise the exact same firestore.rules source against (default); they do not prove that the named production database has received the rules. The production backend uses the stable @google-cloud/firestore Node client with the configured databaseId; Firebase Admin Auth and App Check use Application Default Credentials.
 
-Admin/server libraries bypass Firestore Security Rules. Production service-account or workload credentials must be provided through Railway secrets/ADC and never committed to Git. Backend IAM must restrict access to the intended project/database.
+Admin/server libraries bypass Firestore Security Rules. Production service-account or workload credentials must be provided only to a trusted server runtime through its secure secret mechanism/ADC and never committed to Git. Backend IAM must restrict access to the intended project/database.
 
 ## 4. Release configuration
 
@@ -114,7 +114,7 @@ Example server configuration (keep ranked disabled until all gates pass):
     RANKED_MATCHES_ENABLED=false
     RANKED_SEASON_ID=season-2026-12
 
-On Railway, set up ADC using a mounted service credential file or supported workload credentials; set GOOGLE_APPLICATION_CREDENTIALS to that mounted file path if using a service-account file. Do not add the JSON key to the repository or frontend build variables.
+For local development or a future trusted Node.js host, configure ADC outside the repository; set GOOGLE_APPLICATION_CREDENTIALS to the secure credential-file path when using a service-account file. Never add the JSON key to the repository or frontend build variables. The current GitHub Pages deployment does not run this Admin backend.
 
 ## 5. Test coverage and remaining release gates
 
@@ -126,11 +126,11 @@ Ranked beta must remain disabled until every item below passes:
 - [x] Firestore Rules Emulator tests pass against the (default) emulator database using the production firestore.rules source. Firestore Emulator v1.22 does not yet support named multi-database testing.
 - [x] Ranked backend Emulator transaction/replay tests pass, including concurrent finalization, duplicate command and roll retry behavior, tamper rejection and exactly-once rating updates.
 - [ ] Deploy the updated Firestore Rules to the actual named production database using `firebase deploy --config firebase.deploy.json --project ai-studio-applet-webapp-b8f8f --only firestore:ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a`, then verify deployment in Firebase Console/CLI output. Do not assume editing a config file deployed anything.
-- [ ] Configure Railway ADC/service credentials and confirm backend is connected to the intended project and named database.
+- [ ] Select and configure a trusted Node.js backend host (not GitHub Pages), then verify ADC and the intended project/database binding.
 - [ ] Integrate Firebase App Check token retrieval in the browser before setting FIREBASE_APP_CHECK_REQUIRED=true.
-- [ ] Run one Railway instance only; verify WebSocket Origin allowlist, authenticated ticket exchange, two-device ranked test and disconnect/abort behavior.
+- [ ] Run one Node.js server process only; verify WebSocket Origin allowlist, authenticated ticket exchange, two-device ranked test and disconnect/abort behavior.
 - [ ] Confirm a completed staging match creates exactly one verified result, one immutable ledger, and one zero-sum rating update per participant.
 - [ ] Confirm bot/local/casual/duplicate-UID matches are rejected by the backend.
 - [ ] Add operational monitoring/review for rejected replays, aborted matches and repeated ticket failures.
 
-**Release decision:** ranked mode remains disabled. Current-head CI and both Emulator suites pass, but live named-database Rules deployment, Railway ADC, App Check client integration and one-replica staging verification are still outstanding.
+**Release decision:** ranked mode remains disabled. Current-head CI and both Emulator suites pass, but live named-database Rules deployment, secure ADC configuration, App Check client integration, a selected trusted backend host and two-device staging verification are still outstanding.
