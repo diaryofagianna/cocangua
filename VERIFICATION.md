@@ -38,7 +38,7 @@ The Admin backend Emulator integration test creates a deterministic legal winnin
 
 ## Remaining deployment / production gates
 
-- [ ] Review current production Firestore Rules and deploy to the named database with: firebase deploy --config firebase.deploy.json --project ai-studio-applet-webapp-b8f8f --only firestore:ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a. Independently verify the deployment.
+- [ ] Read the active named-database release `projects/ai-studio-applet-webapp-b8f8f/releases/cloud.firestore/ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a`, fetch its referenced ruleset source and compare it with `firestore.rules` before any deployment. If approved, deploy rules only with: `firebase deploy --config firebase.deploy.json --project ai-studio-applet-webapp-b8f8f --only firestore:ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a:rules`. Independently verify the new release.
 - [ ] Only if ranked is resumed: choose a trusted Node.js backend host and configure Application Default Credentials for Firebase Admin Auth/App Check and the named Firestore database. No service-account key is committed.
 - [ ] Integrate browser App Check token retrieval before setting FIREBASE_APP_CHECK_REQUIRED=true.
 - [ ] Keep one active Node.js server process while room/ticket state remains process-local.
