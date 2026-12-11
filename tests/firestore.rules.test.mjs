@@ -26,7 +26,8 @@ after(async () => {
 });
 
 test('legacy leaderboard is publicly readable and all client writes are denied', async () => {
-  await environment.withSecurityRulesDisabled(async ({ firestore }) => {
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const firestore = context.firestore();
     await setDoc(doc(firestore, 'leaderboard/player-a'), {
       uid: 'player-a', displayName: 'A', favoriteCharacter: 'classic',
       gamesPlayed: 5, wins: 3, kicks: 2, updatedAt: new Date(),
@@ -46,7 +47,8 @@ test('legacy leaderboard is publicly readable and all client writes are denied',
 });
 
 test('ranked season entries can be read but never written by clients', async () => {
-  await environment.withSecurityRulesDisabled(async ({ firestore }) => {
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const firestore = context.firestore();
     await setDoc(doc(firestore, 'rankedSeasons/season-test/entries/player-a'), {
       uid: 'player-a', displayName: 'A', rating: 1016, matchesPlayed: 1,
       wins: 1, losses: 0, seasonId: 'season-test', algorithmVersion: 'elo-multi-v1',
@@ -61,7 +63,8 @@ test('ranked season entries can be read but never written by clients', async () 
 });
 
 test('ranked match and result documents are readable by participants only', async () => {
-  await environment.withSecurityRulesDisabled(async ({ firestore }) => {
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const firestore = context.firestore();
     await setDoc(doc(firestore, 'rankedMatches/match-a'), {
       participantUids: ['player-a', 'player-b'], status: 'rated',
     });
