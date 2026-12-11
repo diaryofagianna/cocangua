@@ -151,7 +151,8 @@ test('P0/P1 multiplayer: two clients create/join room, chat, roll/move, disconne
     )) as Extract<ServerToClientMessage, { type: 'room:state' }>;
     let latestRoom: RoomSnapshot = rolledOnB.room;
     assert.ok(latestRoom.gameState);
-    assert.ok(latestRoom.gameState.lastDice.length >= 1);
+    assert.equal(latestRoom.gameState.lastDice.length, latestRoom.gameState.diceMode === 'one' ? 1 : 2);
+    assert.ok(latestRoom.gameState.lastDice.every((die) => Number.isInteger(die) && die >= 1 && die <= 6));
 
     if (latestRoom.gameState.phase === 'MOVE') {
       const moves = getLegalMoves(latestRoom.gameState);
