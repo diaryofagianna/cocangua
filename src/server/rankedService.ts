@@ -352,7 +352,6 @@ export function createRankedBackend(dependencies: {
       transaction.create(eventRef, {
         ...unsignedEvent,
         eventHash,
-        acceptedAt: FieldValue.serverTimestamp(),
       });
       transaction.create(commandRef, {
         seq,
