@@ -19,7 +19,7 @@ Run #100 completed successfully on the current PR code HEAD:
 
 The Rules suite tests the current firestore.rules source against the Firestore Emulator default database, using mocked authenticated and anonymous clients:
 - public legacy leaderboard queries are bounded to 25 documents and client writes are denied;
-- cloud profile counters must be zero at creation and immutable afterwards;
+- cloud profile counters may retain validated legacy values on create, but are immutable after creation;
 - the existing plural seasonal leaderboard remains read-only;
 - public ranked season-entry reads and denial of client writes;
 - participant-only reads of ranked match and result documents;
@@ -40,12 +40,13 @@ The Admin backend Emulator integration test creates a deterministic legal winnin
 
 ## Remaining deployment / production gates
 
-**Rollout order is required:** current `main` still contains the older client that attempts leaderboard writes and cloud career-counter updates; the supplied production Rules already deny those operations. The PR client removes those writes, keeps casual counters local, and writes match history independently. Its new records include optional `client_reported` / `rankedEligible=false` markers; older history documents remain accepted without them. Publish the updated frontend first, verify the Pages deployment, then deploy the named-database Rules.
+**Rollout order is required:** deploy the compatible PR Rules to the named database first, then publish the updated frontend. The Rules preserve validated legacy profile values on create, keep existing counters immutable on update, deny client leaderboard writes as the current production Rules already do, and accept both old match records without markers and new records with the `client_reported` / `rankedEligible=false` pair. This lets the current frontend continue using its existing profile schema while enabling the new frontend's marked match-history writes.
 
 
 - [x] Compared the Rules text supplied from the Firebase Console with the PR source. The differences are documented in `SECURITY_AUDIT.md`; the PR preserves legacy match-history compatibility, freezes cloud counters, and tightens ranked/ledger paths.
 - [ ] Confirm the active release and referenced ruleset via the Firebase Rules API or Console release history. The release resource is `projects/ai-studio-applet-webapp-b8f8f/releases/cloud.firestore/ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a`; retrieve the referenced ruleset source and compare it with the text supplied from the Console.
-- [ ] After the updated frontend is published and the current release is confirmed, deploy Rules only to the named database: `firebase deploy --config firebase.deploy.json --project ai-studio-applet-webapp-b8f8f --only firestore:ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a:rules`. Verify the new release and ruleset afterwards.
+- [ ] Confirm the active release/ruleset matches the Rules text supplied from the Console. Then deploy Rules only to the named database: `firebase deploy --config firebase.deploy.json --project ai-studio-applet-webapp-b8f8f --only firestore:ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a:rules`. Verify the new release/ruleset and test reads/writes.
+- [ ] After Rules deployment is verified, publish the updated frontend through the GitHub Pages workflow and smoke-test sign-in, profile preferences, and personal match history.
 - [ ] Only if ranked is resumed: choose a trusted Node.js backend host and configure Application Default Credentials for Firebase Admin Auth/App Check and the named Firestore database. No service-account key is committed.
 - [ ] Integrate browser App Check token retrieval before setting FIREBASE_APP_CHECK_REQUIRED=true.
 - [ ] Keep one active Node.js server process while room/ticket state remains process-local.
