@@ -453,7 +453,7 @@ export async function startServer(options: StartServerOptions = {}) {
       return;
     }
     const authorization = req.headers.authorization ?? '';
-    const tokenMatch = /^Bearer\\s+(.+)$/i.exec(authorization);
+    const tokenMatch = /^Bearer\s+(.+)$/i.exec(authorization);
     if (!tokenMatch) {
       res.status(401).json({ error: 'Firebase ID token required.' });
       return;
