@@ -193,7 +193,7 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`flex-1 h-10 px-3 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
+              className={`flex-1 h-10 px-2 sm:px-3 rounded-xl text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1 sm:gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
                 tab === id
                   ? 'bg-[#321E14] border-[#321E14] text-[#FAF0DC]'
                   : 'bg-[#FFF9ED] border-[#321E14]/25 text-[#321E14] hover:bg-[#FAD282]/55'

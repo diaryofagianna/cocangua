@@ -300,6 +300,29 @@ function parseOriginList(raw: string | undefined): string[] {
   return entries.map((entry) => normalizeOrigin(entry)).filter(Boolean);
 }
 
+function extractHeaderHost(raw: string | string[] | undefined): string {
+  const first = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof first !== 'string') return '';
+  return first.split(',')[0].trim().toLowerCase();
+}
+
+function isSameOriginRequest(req: http.IncomingMessage, reqOrigin: string): boolean {
+  if (!reqOrigin) return false;
+  let originHost = '';
+  try {
+    originHost = new URL(reqOrigin).host.toLowerCase();
+  } catch {
+    return false;
+  }
+  const forwardedHost = extractHeaderHost(req.headers['x-forwarded-host']);
+  const directHost = extractHeaderHost(req.headers.host);
+  if (originHost && (originHost === forwardedHost || originHost === directHost)) {
+    return true;
+  }
+  const appUrlOrigin = normalizeOrigin(process.env.APP_URL);
+  return Boolean(appUrlOrigin) && reqOrigin === appUrlOrigin;
+}
+
 export interface StartServerOptions {
   port?: number;
   attachVite?: boolean;
@@ -329,7 +352,10 @@ export async function startServer(options: StartServerOptions = {}) {
     if (pathname === '/ws') {
       if (wsAllowedOrigins.length > 0) {
         const reqOrigin = normalizeOrigin(req.headers.origin);
-        if (!reqOrigin || !wsAllowedOrigins.includes(reqOrigin)) {
+        const allowed =
+          Boolean(reqOrigin) &&
+          (wsAllowedOrigins.includes(reqOrigin) || isSameOriginRequest(req, reqOrigin));
+        if (!allowed) {
           socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
           socket.destroy();
           return;
@@ -349,16 +375,20 @@ export async function startServer(options: StartServerOptions = {}) {
   });
   app.use('/api', (req, res, next) => {
     const reqOrigin = normalizeOrigin(req.headers.origin);
+    const sameOrigin = isSameOriginRequest(req, reqOrigin);
     if (apiCorsOrigins.length === 0) {
       res.setHeader('Access-Control-Allow-Origin', '*');
-    } else if (reqOrigin && apiCorsOrigins.includes(reqOrigin)) {
+    } else if (reqOrigin && (apiCorsOrigins.includes(reqOrigin) || sameOrigin)) {
       res.setHeader('Access-Control-Allow-Origin', req.headers.origin as string);
       res.setHeader('Vary', 'Origin');
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     if (req.method === 'OPTIONS') {
-      if (apiCorsOrigins.length > 0 && (!reqOrigin || !apiCorsOrigins.includes(reqOrigin))) {
+      if (
+        apiCorsOrigins.length > 0 &&
+        (!reqOrigin || (!apiCorsOrigins.includes(reqOrigin) && !sameOrigin))
+      ) {
         res.status(403).end();
         return;
       }

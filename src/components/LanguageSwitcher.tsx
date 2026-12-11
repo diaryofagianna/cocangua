@@ -28,7 +28,11 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({
             type="button"
             onClick={() => onChange(opt.code)}
             aria-pressed={active}
-            className={`h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl font-mono text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`${
+              compact
+                ? 'h-8 sm:h-9 px-1.5 sm:px-2.5 text-[11px] sm:text-xs'
+                : 'h-8 sm:h-9 px-2 sm:px-2.5 text-xs'
+            } rounded-xl font-mono font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               active
                 ? 'bg-[#321E14] text-[#FAF0DC]'
                 : 'text-[#321E14] hover:bg-[#FAD282]'

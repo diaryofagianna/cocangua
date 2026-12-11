@@ -215,6 +215,10 @@ test('WEBSOCKET_ALLOWED_ORIGINS enforces GitHub Pages origin and supports create
     await assert.rejects(() => connectClient(wsUrl, 'https://evil.example.com'));
     await assert.rejects(() => connectClient(wsUrl));
 
+    // 1b. Same-origin WebSocket upgrade is allowed even when allowedOrigins lists an external domain
+    const sameOriginClient = await connectClient(wsUrl, baseHttp);
+    await sameOriginClient.close();
+
     // 2. /api/health serves Railway internal checks (no Origin) and echoes CORS for GitHub Pages only
     const probeHealth = await fetch(`${baseHttp}/api/health`);
     assert.equal(probeHealth.status, 200);

@@ -102,7 +102,7 @@ Customize each color team and track your career over time:
 
 ### Responsive experience & accessibility
 
-- **Mobile-to-desktop viewport:** Responsive overlays adapt cleanly from `375px` mobile portrait screens (`100dvh` with `viewport-fit=cover` safe areas) to widescreen desktop layouts.
+- **Mobile-to-desktop viewport:** Responsive overlays adapt cleanly from `360px` mobile portrait screens (`100dvh` with `viewport-fit=cover` safe areas, two-row Home header, and 2×2 team character grid) to widescreen desktop layouts (4-column team selector and `max-w-3xl` lobby/mode dialogs).
 - **iPhone Home Screen support:** Includes `180x180`, `167x167`, `152x152`, and `120x120` PNG `apple-touch-icon` assets and iOS web app metadata.
 - **Keyboard & reduced motion:** Supports full keyboard shortcuts (`Space`, `R`, `P`, `M`, `Escape`, `Enter`), accessible dialog roles, and `@media (prefers-reduced-motion: reduce)` animation fallbacks.
 
@@ -178,7 +178,7 @@ Open `http://localhost:3000`.
 ### Test & build
 
 ```bash
-# Run unit rules and two-client WebSocket multiplayer tests (20 tests)
+# Run unit rules and two-client WebSocket multiplayer tests (21 tests)
 npm test
 
 # Run TypeScript type check
@@ -193,12 +193,12 @@ npm run build
 ## Usage
 
 1. Wait briefly on the **Boot Screen** (or press `Enter` / `Space` / **Enter Board**) to reveal the interactive 3D tabletop.
-2. Pick **Play vs AI**, **Quick Match**, **Pass & Play**, or **Play With Friends** to create or join a 6-character online room.
+2. Tap the **Sleepy Goat (`Dê Ngủ`)** mascot, press `Space`, or click **Start Playing** / **Play With Friends** to start a solo match or open/join a 6-character online room.
 3. Roll the dice, tap any highlighted piece (or die filter pill) to move, and race all 4 pieces into finish slots `3, 4, 5, 6`.
 
 | Action | Control | Result |
 | --- | --- | --- |
-| Enter board from Boot / Home | `Enter` or `Space` | Advances into the match |
+| Enter board from Boot / Home | Tap **Sleepy Goat**, or press `Enter` / `Space` | Wakes mascot / advances directly into the match |
 | Roll dice on your turn | `Space` or click dice/button | Triggers 3D dice roll |
 | Reset 3D camera angle | `R` | Smoothly returns camera to default framing |
 | Pause / close open modal | `P` or `Escape` | Toggles pause menu or dismisses active dialog |
@@ -216,8 +216,8 @@ cp .env.example .env
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `VITE_WS_URL` | Only for split hosting | Public WebSocket endpoint for the multiplayer server (e.g. `wss://your-app.up.railway.app/ws`). Leave empty when served from `server.ts`. |
-| `WEBSOCKET_ALLOWED_ORIGINS` | Only for split hosting | Comma-separated allowed `Origin` values for `/ws` upgrades (e.g. `https://diaryofagianna.github.io`). Leave empty to allow all origins. |
+| `VITE_WS_URL` | Only for split hosting | Public WebSocket endpoint for the multiplayer server (e.g. `wss://your-app.up.railway.app/ws`). When served from `server.ts` (`BASE_URL === '/'`), the client probes `/api/health` and prefers the live same-origin `/ws` backend automatically, falling back cleanly if `VITE_WS_URL` is unreachable. |
+| `WEBSOCKET_ALLOWED_ORIGINS` | Only for split hosting | Comma-separated allowed `Origin` values for cross-origin `/ws` upgrades (e.g. `https://diaryofagianna.github.io`). Same-origin browser requests are always allowed alongside listed origins; leave empty to allow all origins. |
 | `CORS_ORIGIN` | No | Allowed origin(s) for `/api/*` endpoints when frontend and backend run on different domains (falls back to `WEBSOCKET_ALLOWED_ORIGINS` or `*`). |
 | `PORT` | No | HTTP & WebSocket server port (defaults to `3000`; injected automatically by hosting platforms). |
 | `GEMINI_API_KEY` | No | Optional server-side API key placeholder kept out of client bundles. |
@@ -249,8 +249,8 @@ Active development — currently at **`v0.5.0`** (see [`CHANGELOG.md`](CHANGELOG
 
 | Status | Milestone |
 | --- | --- |
-| Done | Core 3D tabletop, 12 zodiac skins, procedural audio, and traditional two-dice rules (`19` unit tests passing) |
-| Done | Express + WebSocket multiplayer backend with room codes, chat, and reconnect recovery (`1` end-to-end integration test passing) |
+| Done | Core 3D tabletop, 12 zodiac skins, Sleepy Goat tap-to-enter, procedural audio, and traditional two-dice rules (`19` unit tests passing) |
+| Done | Express + WebSocket multiplayer backend with room codes, chat, same-origin & cross-origin support, and reconnect recovery (`2` end-to-end integration tests passing) |
 | Done | Firebase Auth (Google Sign-In) & Firestore match history, profile sync, and global leaderboard (`firestore.rules` audited) |
 | In progress | External split-host wiring (`VITE_WS_URL` on GitHub Actions, live Railway backend domain, Firebase Authorized Domain) |
 

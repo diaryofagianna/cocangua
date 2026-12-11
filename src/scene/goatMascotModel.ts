@@ -175,7 +175,7 @@ export function createGoatMascot(
   });
 
   // Generous invisible hit cylinder for hover & tap/click wake-up
-  const hitGeo = trackGeo(new THREE.CylinderGeometry(0.62, 0.62, 1.45, 14));
+  const hitGeo = trackGeo(new THREE.CylinderGeometry(0.78, 0.78, 1.55, 14));
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   materials.push(hitMat);
   const hitMesh = new THREE.Mesh(hitGeo, hitMat);

@@ -225,88 +225,101 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
     return (
       <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-3 sm:p-7 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {/* Top bar: Bold CỜ CÁ NGỰA emblem + language switcher + rules/mute buttons */}
-        <header className="flex items-start justify-between gap-2 sm:gap-4">
-          <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 min-w-0">
-            {!iconError ? (
-              <img
-                src={gameIconImg}
-                alt={t.brandTitle}
-                referrerPolicy="no-referrer"
-                onError={() => setIconError(true)}
-                className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl border-2 border-[#321E14] object-cover shadow-md shrink-0 bg-[#FAF0DC]"
-              />
-            ) : (
-              <svg viewBox="0 0 56 56" className="w-10 h-10 sm:w-12 sm:h-12 shrink-0" aria-hidden="true">
-                <rect
-                  x="3"
-                  y="3"
-                  width="50"
-                  height="50"
-                  rx="14"
-                  fill="#FAF0DC"
-                  stroke="#321E14"
-                  strokeWidth="2.5"
+        <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-4">
+          <div className="pointer-events-auto flex items-center justify-between sm:justify-start gap-2 sm:gap-3 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              {!iconError ? (
+                <img
+                  src={gameIconImg}
+                  alt={t.brandTitle}
+                  referrerPolicy="no-referrer"
+                  onError={() => setIconError(true)}
+                  className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl border-2 border-[#321E14] object-cover shadow-md shrink-0 bg-[#FAF0DC]"
                 />
-                {[0, 90, 180, 270].map((deg, idx) => (
-                  <path
-                    key={deg}
-                    d="M28 28 C23 21, 23 13, 28 10 C33 13, 33 21, 28 28 Z"
-                    transform={`rotate(${deg} 28 28)`}
-                    fill={['#FAD282', '#F5CAD9', '#F15F57', '#C3DCCA'][idx]}
+              ) : (
+                <svg viewBox="0 0 56 56" className="w-10 h-10 sm:w-12 sm:h-12 shrink-0" aria-hidden="true">
+                  <rect
+                    x="3"
+                    y="3"
+                    width="50"
+                    height="50"
+                    rx="14"
+                    fill="#FAF0DC"
                     stroke="#321E14"
-                    strokeWidth="1.2"
+                    strokeWidth="2.5"
                   />
-                ))}
-                <circle cx="28" cy="28" r="4.5" fill="#321E14" />
-              </svg>
-            )}
-            <div className="min-w-0">
-              <h1
-                className="font-display text-lg sm:text-4xl font-black tracking-tight text-[#FAF0DC] whitespace-nowrap"
-                style={{ textShadow: '0 3px 12px rgba(50, 30, 20, 0.55)' }}
-              >
-                {t.brandTitle}
-              </h1>
-              <p className="text-[11px] sm:text-sm font-semibold text-[#FAF0DC]/90 truncate">
-                {t.brandSubtitle}
-                {playerProfile.gamesPlayed > 0 && (
-                  <span className="hidden sm:inline font-mono tabular-nums text-[#FAD282]">
-                    {' '}
-                    · {t.careerStats(playerProfile.gamesPlayed, playerProfile.wins, playerProfile.kicks)}
-                  </span>
-                )}
-              </p>
+                  {[0, 90, 180, 270].map((deg, idx) => (
+                    <path
+                      key={deg}
+                      d="M28 28 C23 21, 23 13, 28 10 C33 13, 33 21, 28 28 Z"
+                      transform={`rotate(${deg} 28 28)`}
+                      fill={['#FAD282', '#F5CAD9', '#F15F57', '#C3DCCA'][idx]}
+                      stroke="#321E14"
+                      strokeWidth="1.2"
+                    />
+                  ))}
+                  <circle cx="28" cy="28" r="4.5" fill="#321E14" />
+                </svg>
+              )}
+              <div className="min-w-0">
+                <h1
+                  className="font-display text-xl sm:text-4xl font-black tracking-tight text-[#FAF0DC] whitespace-nowrap"
+                  style={{ textShadow: '0 3px 12px rgba(50, 30, 20, 0.55)' }}
+                >
+                  {t.brandTitle}
+                </h1>
+                <p className="text-xs sm:text-sm font-semibold text-[#FAF0DC]/90 truncate">
+                  {t.brandSubtitle}
+                  {playerProfile.gamesPlayed > 0 && (
+                    <span className="hidden sm:inline font-mono tabular-nums text-[#FAD282]">
+                      {' '}
+                      · {t.careerStats(playerProfile.gamesPlayed, playerProfile.wins, playerProfile.kicks)}
+                    </span>
+                  )}
+                </p>
+              </div>
             </div>
-          </div>
 
-          <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap justify-end">
-            <LanguageSwitcher lang={lang} onChange={onChangeLang} />
-            <button
-              type="button"
-              onClick={() => onOpenRecords('PROFILE')}
-              aria-label={t.recordsButton}
-              title={t.recordsButton}
-              className="h-11 px-3 sm:px-3.5 rounded-2xl bg-[#FAD282] border border-[#321E14]/45 text-[#321E14] font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-md hover:bg-[#F5C569] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Trophy className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">{t.recordsButton}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenRules}
-              className="h-11 px-3 sm:px-4 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] font-bold text-xs sm:text-sm flex items-center gap-1.5 sm:gap-2 shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <BookOpen className="w-4 h-4 shrink-0" />
-              <span className="hidden xs:inline sm:inline">{t.rulesButton}</span>
-            </button>
             <button
               type="button"
               onClick={onToggleMute}
               aria-label={muted ? t.muteOn : t.muteOff}
-              className="w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer shrink-0"
+              className="sm:hidden w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer shrink-0"
             >
               {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
+          </div>
+
+          <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap justify-between sm:justify-end">
+            <LanguageSwitcher lang={lang} onChange={onChangeLang} compact />
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenRecords('PROFILE')}
+                aria-label={t.recordsButton}
+                title={t.recordsButton}
+                className="h-10 sm:h-11 px-2.5 sm:px-3.5 rounded-2xl bg-[#FAD282] border border-[#321E14]/45 text-[#321E14] font-bold text-[11px] sm:text-sm flex items-center gap-1 sm:gap-1.5 shadow-md hover:bg-[#F5C569] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>{t.recordsButton}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenRules}
+                className="h-10 sm:h-11 px-2.5 sm:px-4 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] font-bold text-[11px] sm:text-sm flex items-center gap-1 sm:gap-2 shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>{t.rulesButton}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onToggleMute}
+                aria-label={muted ? t.muteOn : t.muteOff}
+                className="hidden sm:flex w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer shrink-0"
+              >
+                {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
         </header>
 
@@ -318,7 +331,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
             onSelectCharacter={onChangeSeatCharacter}
           />
 
-          <div className="pointer-events-auto flex flex-row items-center gap-2 w-full max-w-md sm:max-w-lg bg-[#FAF0DC]/95 border-2 border-[#321E14] rounded-3xl p-2 shadow-2xl">
+          <div className="pointer-events-auto flex flex-row items-center gap-2 w-full max-w-lg sm:max-w-2xl bg-[#FAF0DC]/95 border-2 border-[#321E14] rounded-3xl p-2 shadow-2xl">
             <button
               type="button"
               data-start="true"
@@ -363,11 +376,11 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
 
   // SCREEN 02 — GAME MODE & SUB-SCREENS
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center p-3 sm:p-4 bg-[#321E14]/45 pointer-events-auto">
-      <div className="w-full max-w-2xl max-h-[calc(100dvh-1.5rem)] flex flex-col overflow-hidden bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl text-[#321E14]">
+    <div className="fixed inset-0 z-20 flex items-center justify-center p-2.5 sm:p-4 bg-[#321E14]/45 pointer-events-auto">
+      <div className="w-full max-w-3xl max-h-[calc(100dvh-1.25rem)] flex flex-col overflow-hidden bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl text-[#321E14]">
         {/* Header with Back */}
-        <div className="flex items-center justify-between gap-2 sm:gap-3 px-4 sm:px-7 pt-4 sm:pt-6 pb-3.5 sm:pb-4 border-b border-[#321E14]/20 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-7 pt-3.5 sm:pt-5 pb-3 sm:pb-4 border-b border-[#321E14]/20 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => {
@@ -383,11 +396,11 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                 }
               }}
               aria-label={t.backLabel}
-              className="w-11 h-11 rounded-xl bg-[#E8EFCF] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center hover:bg-[#FAD282] transition-colors cursor-pointer shrink-0"
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#E8EFCF] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center hover:bg-[#FAD282] transition-colors cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <h2 className="font-display text-lg sm:text-2xl font-extrabold text-[#321E14] truncate">
+            <h2 className="font-display text-sm sm:text-xl font-extrabold text-[#321E14] leading-snug line-clamp-2 sm:truncate">
               {preGameScreen === 'MODE' && t.modeTitle}
               {preGameScreen === 'LOCAL_SETUP' && t.localSetupTitle}
               {preGameScreen === 'ONLINE_ENTRY' && t.onlineEntryTitle}
@@ -395,14 +408,14 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
             </h2>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <LanguageSwitcher lang={lang} onChange={onChangeLang} compact />
             <button
               type="button"
               onClick={() => onOpenRecords('LEADERBOARD')}
               aria-label={t.recordsButton}
               title={t.recordsButton}
-              className="h-11 px-3 rounded-xl bg-[#C3DCCA] border border-[#321E14]/35 text-[#321E14] text-xs font-bold flex items-center gap-1.5 hover:bg-[#B2D3BC] cursor-pointer whitespace-nowrap"
+              className="w-10 h-10 sm:w-auto sm:h-11 sm:px-3 rounded-xl bg-[#C3DCCA] border border-[#321E14]/35 text-[#321E14] text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-[#B2D3BC] cursor-pointer whitespace-nowrap shrink-0"
             >
               <Trophy className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{t.recordsTabLeaderboard}</span>
@@ -410,7 +423,9 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
             <button
               type="button"
               onClick={onOpenRules}
-              className="h-11 px-3 sm:px-3.5 rounded-xl bg-[#FAD282] border border-[#321E14]/35 text-[#321E14] text-xs font-bold flex items-center gap-1.5 hover:bg-[#F5C569] cursor-pointer whitespace-nowrap"
+              aria-label={t.rulesButton}
+              title={t.rulesButton}
+              className="w-10 h-10 sm:w-auto sm:h-11 sm:px-3.5 rounded-xl bg-[#FAD282] border border-[#321E14]/35 text-[#321E14] text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-[#F5C569] cursor-pointer whitespace-nowrap shrink-0"
             >
               <BookOpen className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{t.rulesButton}</span>
@@ -576,30 +591,32 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                 return (
                   <div
                     key={seat}
-                    className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 p-2.5 rounded-2xl border border-[#321E14]/25 bg-[#FFF9ED]"
+                    className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-2.5 p-2.5 rounded-2xl border border-[#321E14]/25 bg-[#FFF9ED]"
                   >
-                    <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-[#321E14]/15"
-                      style={{ backgroundColor: theme.light }}
-                    >
-                      <HorsePiece
-                        seat={seat}
-                        horseId={0}
-                        character={seatCharacters[seat]}
-                        size={32}
-                        lang={lang}
+                    <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                      <div
+                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-[#321E14]/15"
+                        style={{ backgroundColor: theme.light }}
+                      >
+                        <HorsePiece
+                          seat={seat}
+                          horseId={0}
+                          character={seatCharacters[seat]}
+                          size={32}
+                          lang={lang}
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        value={player.name}
+                        disabled={player.control === 'off'}
+                        maxLength={20}
+                        aria-label={seatName}
+                        onChange={(e) => onUpdateLocalPlayer(seat, { name: e.target.value })}
+                        className="flex-1 min-w-0 bg-transparent text-sm font-bold text-[#321E14] focus:outline-none border-b border-transparent focus:border-[#321E14] py-1 disabled:opacity-45"
                       />
                     </div>
-                    <input
-                      type="text"
-                      value={player.name}
-                      disabled={player.control === 'off'}
-                      maxLength={20}
-                      aria-label={seatName}
-                      onChange={(e) => onUpdateLocalPlayer(seat, { name: e.target.value })}
-                      className="flex-1 min-w-[110px] bg-transparent text-sm font-bold text-[#321E14] focus:outline-none border-b border-transparent focus:border-[#321E14] py-1 disabled:opacity-45"
-                    />
-                    <div className="flex items-center gap-1 bg-[#E8EFCF] border border-[#321E14]/20 p-0.5 rounded-xl shrink-0">
+                    <div className="w-full sm:w-auto grid grid-cols-3 sm:flex items-center gap-1 bg-[#E8EFCF] border border-[#321E14]/20 p-0.5 rounded-xl shrink-0">
                       {(['human', 'bot', 'off'] as SeatControl[]).map((ctrl) => (
                         <button
                           key={ctrl}
@@ -618,7 +635,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                                   : player.name,
                             });
                           }}
-                          className={`px-3 min-h-[38px] py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
+                          className={`px-2.5 sm:px-3 min-h-[38px] py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap text-center ${
                             player.control === ctrl
                               ? 'bg-[#321E14] text-[#FAF0DC]'
                               : 'text-[#321E14]'
@@ -856,7 +873,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                 return (
                   <div
                     key={seat}
-                    className={`p-3 rounded-2xl border-2 flex items-center justify-between gap-2 ${
+                    className={`p-3 rounded-2xl border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
                       isMine
                         ? 'bg-[#C3DCCA] border-[#321E14]'
                         : 'bg-[#FFF9ED] border-[#321E14]/25'
@@ -890,39 +907,41 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      {canClaim && !isMine && (
-                        <button
-                          type="button"
-                          onClick={() => onClaimSeat(seat)}
-                          className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-[#FAF0DC] border border-[#321E14]/45 text-xs font-bold text-[#321E14] hover:bg-[#FAD282] cursor-pointer whitespace-nowrap"
-                        >
-                          {t.chooseSeat}
-                        </button>
-                      )}
-                      {isHost && !info.occupantClientId && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onConfigureRoomSeat(
-                              seat,
-                              info.control === 'human'
-                                ? 'bot'
-                                : info.control === 'bot'
-                                  ? 'off'
-                                  : 'human'
-                            )
-                          }
-                          className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-[#E8EFCF] border border-[#321E14]/25 text-xs font-bold text-[#321E14] hover:bg-[#FAD282] cursor-pointer whitespace-nowrap"
-                        >
-                          {info.control === 'human'
-                            ? t.seatWaitShort
-                            : info.control === 'bot'
-                              ? t.seatBotShort
-                              : t.seatOffShort}
-                        </button>
-                      )}
-                    </div>
+                    {( (canClaim && !isMine) || (isHost && !info.occupantClientId) ) && (
+                      <div className="flex items-center justify-end gap-1.5 shrink-0">
+                        {canClaim && !isMine && (
+                          <button
+                            type="button"
+                            onClick={() => onClaimSeat(seat)}
+                            className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-[#FAF0DC] border border-[#321E14]/45 text-xs font-bold text-[#321E14] hover:bg-[#FAD282] cursor-pointer whitespace-nowrap"
+                          >
+                            {t.chooseSeat}
+                          </button>
+                        )}
+                        {isHost && !info.occupantClientId && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onConfigureRoomSeat(
+                                seat,
+                                info.control === 'human'
+                                  ? 'bot'
+                                  : info.control === 'bot'
+                                    ? 'off'
+                                    : 'human'
+                              )
+                            }
+                            className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-[#E8EFCF] border border-[#321E14]/25 text-xs font-bold text-[#321E14] hover:bg-[#FAD282] cursor-pointer whitespace-nowrap"
+                          >
+                            {info.control === 'human'
+                              ? t.seatWaitShort
+                              : info.control === 'bot'
+                                ? t.seatBotShort
+                                : t.seatOffShort}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}

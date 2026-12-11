@@ -77,17 +77,18 @@ import {
 type AppScreen = 'PREGAME' | 'PLAYING' | 'PAUSED';
 
 const ACTIVE_ROOM_KEY = 'co_ca_ngua_active_room';
-function getSocketUrl(): string {
-  const configured = (import.meta.env.VITE_WS_URL as string | undefined)?.trim();
-  if (configured) return configured;
+function getConfiguredSocketUrl(): string {
+  return (import.meta.env.VITE_WS_URL as string | undefined)?.trim() || '';
+}
+function getSameOriginSocketUrl(): string {
   if (typeof window !== 'undefined' && import.meta.env.BASE_URL === '/') {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${protocol}//${window.location.host}/ws`;
   }
   return '';
 }
-function getApiBaseUrl(): string {
-  const configured = (import.meta.env.VITE_WS_URL as string | undefined)?.trim();
+function getConfiguredApiBaseUrl(): string {
+  const configured = getConfiguredSocketUrl();
   if (!configured) return '';
   try {
     const url = new URL(configured);
@@ -97,10 +98,9 @@ function getApiBaseUrl(): string {
     return '';
   }
 }
-const API_BASE_URL = getApiBaseUrl();
+const CONFIGURED_API_BASE_URL = getConfiguredApiBaseUrl();
 const ONLINE_ENABLED =
-  Boolean((import.meta.env.VITE_WS_URL as string | undefined)?.trim()) ||
-  import.meta.env.BASE_URL === '/';
+  Boolean(getConfiguredSocketUrl()) || import.meta.env.BASE_URL === '/';
 
 function getOrCreateClientId(): string {
   const key = 'co_ca_ngua_client_id';
@@ -200,12 +200,28 @@ export default function App() {
     return true;
   });
 
+  const [sameOriginHealthy, setSameOriginHealthy] = useState<boolean | null>(() => {
+    if (typeof window === 'undefined' || import.meta.env.BASE_URL !== '/') return false;
+    if (import.meta.env.DEV) return true;
+    return getConfiguredSocketUrl() ? null : true;
+  });
+
   const wsRef = useRef<WebSocket | null>(null);
   const pendingActionRef = useRef<ClientToServerMessage | null>(null);
   const intentionalLeaveRef = useRef(false);
   const activeRoomCodeRef = useRef<string | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const reconnectAttemptRef = useRef(0);
+  const sameOriginProbeRef = useRef<Promise<boolean> | null>(null);
+  const sameOriginHealthyRef = useRef(sameOriginHealthy);
+  sameOriginHealthyRef.current = sameOriginHealthy;
+  const goatEnterTimerRef = useRef<number | null>(null);
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
+  const preGameScreenRef = useRef(preGameScreen);
+  preGameScreenRef.current = preGameScreen;
+  const roomRef = useRef(room);
+  roomRef.current = room;
   const playerNameRef = useRef(playerName);
   playerNameRef.current = playerName;
   const chatOpenRef = useRef(chatOpen);
@@ -495,6 +511,53 @@ export default function App() {
     }
   }, []);
 
+  const probeSameOriginBackend = useCallback(async (): Promise<boolean> => {
+    if (typeof window === 'undefined' || import.meta.env.BASE_URL !== '/') {
+      return false;
+    }
+    if (import.meta.env.DEV) {
+      sameOriginHealthyRef.current = true;
+      setSameOriginHealthy(true);
+      return true;
+    }
+    if (sameOriginHealthyRef.current === true) {
+      return true;
+    }
+    if (sameOriginProbeRef.current) {
+      return sameOriginProbeRef.current;
+    }
+    const promise = (async () => {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 4000);
+      try {
+        const res = await fetch('/api/health', { signal: controller.signal });
+        if (!res.ok) {
+          sameOriginHealthyRef.current = false;
+          setSameOriginHealthy(false);
+          return false;
+        }
+        const data = (await res.json()) as { ok?: boolean };
+        const ok = Boolean(data?.ok);
+        sameOriginHealthyRef.current = ok;
+        setSameOriginHealthy(ok);
+        return ok;
+      } catch {
+        sameOriginProbeRef.current = null;
+        return false;
+      } finally {
+        window.clearTimeout(timer);
+      }
+    })();
+    sameOriginProbeRef.current = promise;
+    return promise;
+  }, []);
+
+  useEffect(() => {
+    if (import.meta.env.BASE_URL === '/' && !import.meta.env.DEV && getConfiguredSocketUrl()) {
+      void probeSameOriginBackend();
+    }
+  }, [probeSameOriginBackend]);
+
   // WebSocket helper
   const sendWs = useCallback((msg: ClientToServerMessage) => {
     const ws = wsRef.current;
@@ -518,123 +581,156 @@ export default function App() {
 
       setWsConnecting(true);
       pendingActionRef.current = initialMsg;
-      const socketUrl = getSocketUrl();
-      if (!socketUrl) {
-        setWsConnecting(false);
-        setOnlineError('Chế độ chơi trực tuyến chưa được cấu hình cho bản GitHub Pages. Bạn vẫn có thể chơi với máy hoặc chơi nhiều người trên cùng thiết bị.');
-        pendingActionRef.current = null;
+
+      if (wsRef.current && wsRef.current.readyState === WebSocket.CONNECTING) {
         return;
       }
-      const ws = new WebSocket(socketUrl);
-      wsRef.current = ws;
 
-      ws.onopen = () => {
-        setWsConnecting(false);
-        setWsReconnecting(false);
-        reconnectAttemptRef.current = 0;
-        if (pendingActionRef.current) {
-          ws.send(JSON.stringify(pendingActionRef.current));
-          pendingActionRef.current = null;
-        }
-      };
-
-      ws.onmessage = (event) => {
-        let msg: ServerToClientMessage;
-        try {
-          msg = JSON.parse(String(event.data)) as ServerToClientMessage;
-        } catch {
-          return;
-        }
-
-        if (msg.type === 'room:error') {
-          setOnlineError(msg.message);
-          if (activeRoomCodeRef.current && msg.message.includes(activeRoomCodeRef.current)) {
-            activeRoomCodeRef.current = null;
-            setRoom(null);
-            setWsReconnecting(false);
-            updateRoomUrlParam(null);
-          }
-          return;
-        }
-
-        if (msg.type === 'room:joined') {
-          activeRoomCodeRef.current = msg.roomCode;
-          updateRoomUrlParam(msg.roomCode);
-          setRoom(msg.room);
-          setMySeat(msg.mySeat);
-          setUnreadChat(0);
-          if (msg.room.status === 'PLAYING') {
-            setScreen('PLAYING');
-          } else {
-            setScreen('PREGAME');
-            setPreGameScreen('LOBBY');
-          }
-          return;
-        }
-
-        if (msg.type === 'room:state') {
-          setRoom(msg.room);
-          const foundSeat = CLOCKWISE_SEATS.find(
-            (s) => msg.room.seats[s].occupantClientId === clientId
+      const connectWithUrl = (socketUrl: string, fallbackUrl: string) => {
+        if (!socketUrl) {
+          setWsConnecting(false);
+          setOnlineError(
+            'Chế độ chơi trực tuyến chưa được cấu hình cho bản GitHub Pages. Bạn vẫn có thể chơi với máy hoặc chơi nhiều người trên cùng thiết bị.'
           );
-          setMySeat(foundSeat ?? null);
+          pendingActionRef.current = null;
+          return;
+        }
 
-          if (msg.room.status === 'PLAYING') {
-            setScreen((prev) => (prev === 'PAUSED' ? 'PAUSED' : 'PLAYING'));
-          } else {
-            setScreen('PREGAME');
-            setPreGameScreen('LOBBY');
+        let opened = false;
+        let fellBack = false;
+        const ws = new WebSocket(socketUrl);
+        wsRef.current = ws;
+
+        ws.onopen = () => {
+          opened = true;
+          setWsConnecting(false);
+          setWsReconnecting(false);
+          reconnectAttemptRef.current = 0;
+          if (pendingActionRef.current) {
+            ws.send(JSON.stringify(pendingActionRef.current));
+            pendingActionRef.current = null;
+          }
+        };
+
+        ws.onmessage = (event) => {
+          let msg: ServerToClientMessage;
+          try {
+            msg = JSON.parse(String(event.data)) as ServerToClientMessage;
+          } catch {
+            return;
           }
 
-          if (msg.event === 'rolled') {
-            soundFx.playDiceRoll();
-            setRollSignal((n) => n + 1);
-            setRollingAnim(true);
-            setTimeout(() => setRollingAnim(false), 380);
-          } else if (msg.event === 'kicked') {
-            soundFx.playKick();
-          } else if (msg.event === 'won') {
-            soundFx.playVictory();
-          } else if (msg.event === 'moved') {
-            soundFx.playHop();
-          } else if (msg.event === 'chat') {
-            if (!chatOpenRef.current) {
-              setUnreadChat((c) => c + 1);
-              soundFx.playChatPing();
+          if (msg.type === 'room:error') {
+            setOnlineError(msg.message);
+            if (activeRoomCodeRef.current && msg.message.includes(activeRoomCodeRef.current)) {
+              activeRoomCodeRef.current = null;
+              setRoom(null);
+              setWsReconnecting(false);
+              updateRoomUrlParam(null);
+            }
+            return;
+          }
+
+          if (msg.type === 'room:joined') {
+            setOnlineError(null);
+            activeRoomCodeRef.current = msg.roomCode;
+            updateRoomUrlParam(msg.roomCode);
+            setRoom(msg.room);
+            setMySeat(msg.mySeat);
+            setUnreadChat(0);
+            if (msg.room.status === 'PLAYING') {
+              setScreen('PLAYING');
+            } else {
+              setScreen('PREGAME');
+              setPreGameScreen('LOBBY');
+            }
+            return;
+          }
+
+          if (msg.type === 'room:state') {
+            setRoom(msg.room);
+            const foundSeat = CLOCKWISE_SEATS.find(
+              (s) => msg.room.seats[s].occupantClientId === clientId
+            );
+            setMySeat(foundSeat ?? null);
+
+            if (msg.room.status === 'PLAYING') {
+              setScreen((prev) => (prev === 'PAUSED' ? 'PAUSED' : 'PLAYING'));
+            } else {
+              setScreen('PREGAME');
+              setPreGameScreen('LOBBY');
+            }
+
+            if (msg.event === 'rolled') {
+              soundFx.playDiceRoll();
+              setRollSignal((n) => n + 1);
+              setRollingAnim(true);
+              setTimeout(() => setRollingAnim(false), 380);
+            } else if (msg.event === 'kicked') {
+              soundFx.playKick();
+            } else if (msg.event === 'won') {
+              soundFx.playVictory();
+            } else if (msg.event === 'moved') {
+              soundFx.playHop();
+            } else if (msg.event === 'chat') {
+              if (!chatOpenRef.current) {
+                setUnreadChat((c) => c + 1);
+                soundFx.playChatPing();
+              }
             }
           }
-        }
+        };
+
+        ws.onerror = () => {
+          if (!opened && fallbackUrl && !fellBack) {
+            return;
+          }
+          setWsConnecting(false);
+          if (!activeRoomCodeRef.current) {
+            setOnlineError(I18N[langRef.current].wsConnectError);
+          }
+        };
+
+        ws.onclose = () => {
+          if (wsRef.current === ws) {
+            wsRef.current = null;
+          }
+          if (!opened && fallbackUrl && !fellBack && !intentionalLeaveRef.current) {
+            fellBack = true;
+            connectWithUrl(fallbackUrl, '');
+            return;
+          }
+          setWsConnecting(false);
+          const roomToRecover = activeRoomCodeRef.current;
+          if (roomToRecover && !intentionalLeaveRef.current) {
+            setWsReconnecting(true);
+            const delay = Math.min(8000, 1000 * Math.pow(1.6, reconnectAttemptRef.current));
+            reconnectAttemptRef.current += 1;
+            reconnectTimerRef.current = window.setTimeout(() => {
+              ensureWsAndSend({
+                type: 'room:join',
+                roomCode: roomToRecover,
+                playerName: playerNameRef.current || I18N[langRef.current].defaultOnlinePlayer,
+                clientId,
+              });
+            }, delay);
+          }
+        };
       };
 
-      ws.onerror = () => {
-        setWsConnecting(false);
-        if (!activeRoomCodeRef.current) {
-          setOnlineError(I18N[langRef.current].wsConnectError);
-        }
-      };
-
-      ws.onclose = () => {
-        setWsConnecting(false);
-        if (wsRef.current === ws) {
-          wsRef.current = null;
-        }
-        const roomToRecover = activeRoomCodeRef.current;
-        if (roomToRecover && !intentionalLeaveRef.current) {
-          setWsReconnecting(true);
-          const delay = Math.min(8000, 1000 * Math.pow(1.6, reconnectAttemptRef.current));
-          reconnectAttemptRef.current += 1;
-          reconnectTimerRef.current = window.setTimeout(() => {
-            ensureWsAndSend({
-              type: 'room:join',
-              roomCode: roomToRecover,
-              playerName: playerNameRef.current || I18N[langRef.current].defaultOnlinePlayer,
-              clientId,
-            });
-          }, delay);
-        }
-      };
+      void (async () => {
+        const hasSameOrigin = await probeSameOriginBackend();
+        const sameOriginUrl = getSameOriginSocketUrl();
+        const configuredUrl = getConfiguredSocketUrl();
+        const primaryUrl = hasSameOrigin ? sameOriginUrl : configuredUrl || sameOriginUrl;
+        const fallbackUrl =
+          !hasSameOrigin && configuredUrl && sameOriginUrl && configuredUrl !== sameOriginUrl
+            ? sameOriginUrl
+            : '';
+        connectWithUrl(primaryUrl, fallbackUrl);
+      })();
     },
-    [clientId, sendWs, updateRoomUrlParam]
+    [clientId, probeSameOriginBackend, sendWs, updateRoomUrlParam]
   );
 
   // Handle ?autostart=1, ?room=CODE, and page reload auto-rejoin on load
@@ -686,6 +782,9 @@ export default function App() {
       intentionalLeaveRef.current = true;
       if (reconnectTimerRef.current !== null) {
         window.clearTimeout(reconnectTimerRef.current);
+      }
+      if (goatEnterTimerRef.current !== null) {
+        window.clearTimeout(goatEnterTimerRef.current);
       }
       wsRef.current?.close();
     };
@@ -1104,6 +1203,26 @@ export default function App() {
           onRollDice={handleRoll}
           onSelectHorse={handleSelectHorse}
           onExecuteMove={handleExecuteMove}
+          onTapSleepyGoat={() => {
+            if (
+              screenRef.current !== 'PREGAME' ||
+              preGameScreenRef.current !== 'HOME' ||
+              roomRef.current
+            ) {
+              return;
+            }
+            if (goatEnterTimerRef.current !== null) return;
+            goatEnterTimerRef.current = window.setTimeout(() => {
+              goatEnterTimerRef.current = null;
+              if (
+                screenRef.current === 'PREGAME' &&
+                preGameScreenRef.current === 'HOME' &&
+                !roomRef.current
+              ) {
+                handleStartVsAiOrQuick();
+              }
+            }, 260);
+          }}
           onSceneReady={() => setSceneReady(true)}
         />
       </div>
@@ -1149,7 +1268,7 @@ export default function App() {
           onlineError={onlineError}
           wsConnecting={wsConnecting}
           onlineEnabled={ONLINE_ENABLED}
-          apiBaseUrl={API_BASE_URL}
+          apiBaseUrl={sameOriginHealthy === true ? '' : CONFIGURED_API_BASE_URL}
           onCreateRoom={() =>
             ensureWsAndSend({
               type: 'room:create',
@@ -1222,7 +1341,7 @@ export default function App() {
                       </span>
                     )}
                   </div>
-                  <div className="font-display text-xs sm:text-base font-extrabold text-[#321E14] truncate max-w-[125px] sm:max-w-[200px]">
+                  <div className="font-display text-xs sm:text-base font-extrabold text-[#321E14] truncate max-w-[135px] sm:max-w-[200px]">
                     {currentPlayer.name}
                     {isOnline && mySeat === activeGameState.currentSeat ? ` ${t.youTag}` : ''}
                   </div>
@@ -1315,7 +1434,7 @@ export default function App() {
                   onClick={() => setLogOpen((o) => !o)}
                   aria-label={t.matchLogButton}
                   title={t.matchLogTitle}
-                  className={`w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-colors cursor-pointer ${
+                  className={`w-10 h-10 sm:w-11 sm:h-11 rounded-2xl border flex items-center justify-center shadow-md transition-colors cursor-pointer ${
                     logOpen
                       ? 'bg-[#321E14] border-[#321E14] text-[#FAF0DC]'
                       : 'bg-[#FAF0DC] border-[#321E14]/35 text-[#321E14] hover:bg-[#FAD282]'
@@ -1328,7 +1447,7 @@ export default function App() {
                   onClick={() => setCameraResetSignal((n) => n + 1)}
                   aria-label={t.resetCameraTitle}
                   title={t.resetCameraTitle}
-                  className="w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
+                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
                 >
                   <Compass className="w-4 h-4" />
                 </button>
@@ -1346,7 +1465,7 @@ export default function App() {
                   onClick={toggleMute}
                   aria-label={muted ? t.muteOn : t.muteOff}
                   title={muted ? `${t.muteOn} (M)` : `${t.muteOff} (M)`}
-                  className="w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
+                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
                 >
                   {muted ? (
                     <VolumeX className="w-4 h-4" />
@@ -1359,7 +1478,7 @@ export default function App() {
                   onClick={() => setScreen('PAUSED')}
                   aria-label={t.pauseTitle}
                   title={t.pauseTitle}
-                  className="w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
+                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
                 >
                   <Pause className="w-4 h-4" />
                 </button>

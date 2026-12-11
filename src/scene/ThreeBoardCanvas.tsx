@@ -48,6 +48,7 @@ interface ThreeBoardCanvasProps {
   onRollDice: () => void;
   onSelectHorse: (seat: SeatIndex, horseId: number) => void;
   onExecuteMove: (move: MoveOption) => void;
+  onTapSleepyGoat?: () => void;
   onSceneReady?: () => void;
 }
 
@@ -138,6 +139,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
   onRollDice,
   onSelectHorse,
   onExecuteMove,
+  onTapSleepyGoat,
   onSceneReady,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -157,6 +159,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     onRollDice,
     onSelectHorse,
     onExecuteMove,
+    onTapSleepyGoat,
   });
   latestRef.current = {
     sceneMode,
@@ -169,6 +172,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     onRollDice,
     onSelectHorse,
     onExecuteMove,
+    onTapSleepyGoat,
   };
 
   const diceTriggerRef = useRef<((vals: number[]) => void) | null>(null);
@@ -398,6 +402,11 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     stageSpot.target = sleepyGoat.group;
     sleepyGoat.group.add(stageSpot);
     sleepyGoat.group.rotation.y = 0.34;
+    const sleepyGoatHitTargets: THREE.Object3D[] = [
+      sleepyGoat.hitMesh,
+      sleepyGoat.bodyGroup,
+      stageBase,
+    ];
 
     showcaseMascotsGroup.add(sleepyGoat.group);
 
@@ -658,7 +667,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
 
     const onPointerUp = (e: PointerEvent) => {
       const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-      if (dist > 8) return; // Ignore orbit drags
+      if (dist > 12) return; // Ignore orbit drags
       const {
         sceneMode: mode,
         gameState: gs,
@@ -666,6 +675,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
         onRollDice: rollCb,
         onSelectHorse: selectCb,
         onExecuteMove: moveCb,
+        onTapSleepyGoat: sleepyGoatCb,
       } = latestRef.current;
 
       updatePointerNdc(e.clientX, e.clientY);
@@ -673,10 +683,11 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
 
       // Interactive mascots on Home (Sleepy Goat) & Victory (Nervous Goat)
       if (mode === 'SHOWCASE') {
-        const goatHits = _raycaster.intersectObject(sleepyGoat.hitMesh, false);
+        const goatHits = _raycaster.intersectObjects(sleepyGoatHitTargets, true);
         if (goatHits.length > 0) {
           sleepyGoat.triggerInteraction();
           soundFx.playMascotChime();
+          sleepyGoatCb?.();
           return;
         }
       } else if (mode === 'VICTORY') {
@@ -746,7 +757,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
         updatePointerNdc(e.clientX, e.clientY);
         _raycaster.setFromCamera(_pointer, camera);
         if (mode === 'SHOWCASE') {
-          const hit = _raycaster.intersectObject(sleepyGoat.hitMesh, false).length > 0;
+          const hit = _raycaster.intersectObjects(sleepyGoatHitTargets, true).length > 0;
           sleepyGoat.setHovered(hit);
           cosmicHandle.nervousGoat.setHovered(false);
           renderer.domElement.style.cursor = hit ? 'pointer' : 'grab';
@@ -974,8 +985,8 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
       if (isShowcase) {
         const aspect = camera.aspect || 1;
         const isPortrait = aspect < 0.9;
-        sleepyGoat.group.position.set(isPortrait ? 0 : -9.1, 0.16, isPortrait ? 10.7 : 6.4);
-        const mScale = isPortrait ? 1.55 : 1.78;
+        sleepyGoat.group.position.set(isPortrait ? 0 : -9.1, 0.16, isPortrait ? 9.0 : 6.4);
+        const mScale = isPortrait ? 1.5 : 1.78;
         sleepyGoat.group.scale.setScalar(mScale);
         spotlightHaloMat.opacity = 0.28 + Math.sin(elapsed * 2.2) * 0.08;
         sleepyGoat.update(elapsed, dt);

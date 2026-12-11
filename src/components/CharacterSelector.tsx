@@ -36,7 +36,7 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
   };
 
   return (
-    <div className="pointer-events-auto relative w-full max-w-lg">
+    <div className="pointer-events-auto relative w-full max-w-lg sm:max-w-2xl">
       {/* Opened 12-Zodiac + Classic Horse Picker Panel */}
       {activeTab !== null && (
         <div
@@ -131,7 +131,7 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
       <div
         role="group"
         aria-label={t.characterSelectorTitle}
-        className="grid grid-cols-4 gap-1 sm:gap-2 bg-[#FAF0DC]/95 border-2 border-[#321E14] rounded-2xl p-1.5 shadow-xl"
+        className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2 bg-[#FAF0DC]/95 border-2 border-[#321E14] rounded-2xl p-1.5 shadow-xl"
       >
         {DISPLAY_SEATS.map((seat) => {
           const theme = SEAT_THEMES[seat];
