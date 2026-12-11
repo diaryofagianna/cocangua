@@ -482,12 +482,6 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
 
           {tab === 'LEADERBOARD' && (
             <div className="space-y-3">
-              <div
-                role="note"
-                className="rounded-xl border border-[#9B6A20]/45 bg-[#FAD282]/35 px-3.5 py-3 text-xs font-semibold leading-relaxed text-[#5B4435]"
-              >
-                {t.recordsLeaderboardLegacyNotice}
-              </div>
               <div className="flex items-center justify-end">
                 <button
                   type="button"

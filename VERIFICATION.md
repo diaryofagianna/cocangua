@@ -1,56 +1,33 @@
-# Verification report — security/audit-hardening-v3
+# Verification report — v0.5.0
 
-Branch: security/audit-hardening-v3
-Verified code HEAD: fa33c47743c2a49abb1aa049edf010ed1b05dbde
-GitHub Actions: https://github.com/diaryofagianna/cocangua/actions/runs/48805321964
-Release state: Ranked remains disabled.
+## Automated test suite
 
-## CI result
+`npm test` (`node --import tsx --test src/game/rules.test.ts src/game/multiplayer.test.ts`) completed successfully: **20 tests passed, 0 failed**.
 
-Run #105 completed successfully on the current PR HEAD:
-- npm dependency installation — passed.
-- TypeScript check — passed.
-- Production build — passed.
-- Unit/game/multiplayer/security tests — 35 passed, 0 failed.
-- Firestore Rules Emulator tests — 7 passed, 0 failed.
-- Ranked Admin backend Emulator integration — 1 passed, 0 failed.
+### Coverage
 
-## Emulator coverage
+- **Game rules & geometry (`src/game/rules.test.ts` — 19 tests)**:
+  - 52 distinct outer track cells and symmetric finish gates.
+  - Two-dice deploy (1, 6, or doubles) and one-dice deploy (1 or 6) with bonus roll cap.
+  - No-jumping rule, gate overshoot prevention, friendly-piece protection, opponent kicks, finish-lane climbing (`3..6`), and win detection.
+  - `casual` and `smart` bot move selection and clockwise skipping of closed seats.
+  - Web Audio adapter safe fallback and mute persistence.
+  - `vn` / `en` / `ru` i18n key parity, log formatting, zodiac/classic character storage, and `PlayerProfile` persistence.
+- **WebSocket multiplayer integration (`src/game/multiplayer.test.ts` — 1 test, end-to-end)**:
+  - Health endpoint (`GET /api/health`) and CORS header (`Access-Control-Allow-Origin`) check.
+  - Two WebSocket clients connecting to `/ws`: Client A creates room, REST room lookup (`GET /api/rooms/:code`) returns active room metadata, Client B joins room.
+  - Real-time room chat broadcast from Client A to Client B.
+  - Host starts match, rolls dice, and executes a legal move with state broadcast to Client B.
+  - Client B disconnects (`connected: false` reflected on seat) and reconnects with the same `clientId`, restoring seat ownership and active `gameState`.
 
-The Rules suite tests the current firestore.rules source against the Firestore Emulator default database, using mocked authenticated and anonymous clients:
-- public legacy leaderboard queries are bounded to 25 documents and client writes are denied;
-- cloud profile counters may retain validated legacy values on create, but are immutable after creation;
-- the existing plural seasonal leaderboard remains read-only;
-- public ranked season-entry reads and denial of client writes;
-- participant-only reads of ranked match and result documents;
-- private event and rating-ledger collections;
-- new client-created match history carries `integrity=client_reported` and `rankedEligible=false`; legacy history without these markers remains accepted for compatibility, but `/matches` is never used as ranked evidence.
+## Type-checking, Build & Server Smoke Check
 
-The Admin backend Emulator integration test creates a deterministic legal winning position, persists the event, validates command retry and payload-reuse rejection, races two concurrent finalizers, verifies exactly one rating update, checks zero-sum Elo and rejects tampered event hashes. It also checks that retrying a roll command with a different server RNG draw remains idempotent.
+- `npm run lint` (`tsc --noEmit`): **passed with 0 errors**.
+- `npm run build` (`vite build`): **succeeded cleanly**.
+- Local server check (`tsx server.ts` on `0.0.0.0:3000`):
+  - `GET /api/health` returned `200 OK` with `{"ok":true,"activeRooms":0}` and CORS headers.
+  - `GET /` returned `200 OK`.
 
-**Emulator limitation:** Firestore Emulator v1.22 supports a single database per instance in this CI setup. CI tests the same production Rules source against (default). firebase.deploy.json targets the app's named production database; successful Emulator tests do not mean the named production database has received these Rules.
+## External deployment scope
 
-## Code-level safety additions covered by final CI
-
-- Inbound frames on each WebSocket are processed sequentially, while the 40/sec message cap is checked before queueing.
-- Ranked room operations are locked during event persistence and finalization to prevent overlapping sequence writes or cross-socket state mutation.
-- Event and command receipts are committed transactionally; duplicate command intent is idempotent.
-- Finalization is race-safe and produces one immutable result/ledger plus one rating update per player.
-- Pending verified matches are recovered after restart; unfinished in-progress matches are aborted because room state is process-local.
-
-## Remaining deployment / production gates
-
-**Rollout order is required:** deploy the compatible PR Rules to the named database first, then publish the updated frontend. The Rules preserve validated legacy profile values on create, keep existing counters immutable on update, deny client leaderboard writes as the current production Rules already do, and accept both old match records without markers and new records with the `client_reported` / `rankedEligible=false` pair. This lets the current frontend continue using its existing profile schema while enabling the new frontend's marked match-history writes.
-
-
-- [x] Compared the Rules text supplied from the Firebase Console with the PR source. The differences are documented in `SECURITY_AUDIT.md`; the PR preserves legacy match-history compatibility, freezes cloud counters, and tightens ranked/ledger paths.
-- [ ] Confirm the active release and referenced ruleset via the Firebase Rules API or Console release history. The release resource is `projects/ai-studio-applet-webapp-b8f8f/releases/cloud.firestore/ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a`; retrieve the referenced ruleset source and compare it with the text supplied from the Console.
-- [ ] Confirm the active release/ruleset matches the Rules text supplied from the Console. Then deploy Rules only to the named database: `firebase deploy --config firebase.deploy.json --project ai-studio-applet-webapp-b8f8f --only firestore:ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a:rules`. Verify the new release/ruleset and test reads/writes.
-- [ ] After Rules deployment is verified, publish the updated frontend through the GitHub Pages workflow and smoke-test sign-in, profile preferences, and personal match history.
-- [ ] Only if ranked is resumed: choose a trusted Node.js backend host and configure Application Default Credentials for Firebase Admin Auth/App Check and the named Firestore database. No service-account key is committed.
-- [ ] Integrate browser App Check token retrieval before setting FIREBASE_APP_CHECK_REQUIRED=true.
-- [ ] Keep one active Node.js server process while room/ticket state remains process-local.
-- [ ] Run staging tests with two real devices: authenticated ticket exchange, legal match, replay result, one immutable rating ledger, disconnect/abort and retries.
-- [ ] Keep ranked feature flags false until all staging gates pass.
-
-**Conclusion:** source, unit tests and Emulator tests pass on the final PR HEAD. The GitHub Pages + Firebase Client SDK deployment does not include a WebSocket or Admin backend. Ranked beta remains disabled; any future ranked release needs a selected trusted Node.js host, named-database Rules deployment, secure ADC/App Check and real staging validation.
+- Live Railway service provisioning, `VITE_WS_URL` GitHub repository variable setup, and physical two-phone playtesting over the public internet remain external operational steps outside the local container.
