@@ -207,9 +207,6 @@ service cloud.firestore {
         && isVerifiedUser()
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
-        && incoming().gamesPlayed == 0
-        && incoming().wins == 0
-        && incoming().kicks == 0
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
