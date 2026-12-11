@@ -64,6 +64,7 @@ interface ScreenOverlaysProps {
   mySeat: SeatIndex | null;
   onlineError: string | null;
   wsConnecting: boolean;
+  onlineEnabled: boolean;
   onCreateRoom: () => void;
   onJoinRoom: () => void;
   onLeaveRoom: () => void;
@@ -103,6 +104,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
   mySeat,
   onlineError,
   wsConnecting,
+  onlineEnabled,
   onCreateRoom,
   onJoinRoom,
   onLeaveRoom,
@@ -124,9 +126,9 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
   const canNativeShare =
     typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
-  // Live room code lookup on ONLINE_ENTRY
+  // Live room code lookup is available only when the multiplayer backend is configured.
   useEffect(() => {
-    if (preGameScreen !== 'ONLINE_ENTRY') {
+    if (!onlineEnabled || preGameScreen !== 'ONLINE_ENTRY') {
       setRoomLookup(null);
       return;
     }
@@ -168,7 +170,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [preGameScreen, joinCodeInput]);
+  }, [onlineEnabled, preGameScreen, joinCodeInput]);
 
   const handleCopyInvite = () => {
     if (!room) return;
@@ -299,14 +301,21 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
               {t.startPlaying}
             </button>
 
-            <button
-              type="button"
-              onClick={() => onNavigate('ONLINE_ENTRY')}
-              className="flex-1 h-12 sm:h-14 px-3 sm:px-5 rounded-2xl bg-[#321E14] text-[#FAF0DC] font-display font-bold text-xs sm:text-base flex items-center justify-center gap-1.5 sm:gap-2 hover:bg-[#492C1E] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Users className="w-4 h-4 shrink-0" />
-              {t.playWithFriends}
-            </button>
+            {onlineEnabled ? (
+              <button
+                type="button"
+                onClick={() => onNavigate('ONLINE_ENTRY')}
+                className="flex-1 h-12 sm:h-14 px-3 sm:px-5 rounded-2xl bg-[#321E14] text-[#FAF0DC] font-display font-bold text-xs sm:text-base flex items-center justify-center gap-1.5 sm:gap-2 hover:bg-[#492C1E] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Users className="w-4 h-4 shrink-0" />
+                {t.playWithFriends}
+              </button>
+            ) : (
+              <div className="flex-1 h-12 sm:h-14 px-3 sm:px-5 rounded-2xl bg-[#321E14]/80 text-[#FAF0DC]/85 font-display font-bold text-xs sm:text-base flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap">
+                <Users className="w-4 h-4 shrink-0" />
+                Chơi Online · Sắp ra mắt
+              </div>
+            )}
           </div>
 
           <p className="hidden sm:block px-4 py-1.5 rounded-full bg-[#321E14]/90 text-xs font-semibold text-[#FAF0DC] text-center shadow-md">
@@ -394,7 +403,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                 </p>
               </button>
 
-              <button
+              {onlineEnabled && <button
                 type="button"
                 onClick={() => onNavigate('ONLINE_ENTRY')}
                 className="text-left p-4 rounded-[20px] border-2 border-[#321E14] bg-[#FAB4B4] hover:bg-[#F5A1A1] transition-colors cursor-pointer"
@@ -411,7 +420,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                 <p className="mt-1 text-xs text-[#321E14]/85">
                   {t.modeOnlineDesc}
                 </p>
-              </button>
+              </button>}
 
               <button
                 type="button"
@@ -623,7 +632,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
         )}
 
         {/* ONLINE ENTRY */}
-        {preGameScreen === 'ONLINE_ENTRY' && (
+        {preGameScreen === 'ONLINE_ENTRY' && onlineEnabled && (
           <div className="mt-5 space-y-5">
             <div>
               <label
