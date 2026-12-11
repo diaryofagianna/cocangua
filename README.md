@@ -50,7 +50,7 @@ Traditional **Cờ Cá Ngựa** thrives on tense table moments: rolling doubles 
 
 - **Authoritative rules engine & multiplayer sync:** All legal moves, no-jumping path checks, bonus-roll caps, and turn transitions run on a shared deterministic ruleset (`src/game/rules.ts`) enforced on both client and WebSocket server (`server.ts`).
 - **Procedural 3D world with zero heavy asset packs:** The 52-cell board, dice tray, Sleepy Goat mascot, classic horse, and all 12 zodiac figurines are generated procedurally in Three.js (`src/scene/`).
-- **Graceful offline-to-cloud progression:** Guest players keep stats and match history in `localStorage`, while optional Google Sign-In syncs career stats, personal match history, and global leaderboard rankings via Firestore.
+- **Graceful offline-to-cloud progression:** Guest players keep stats and match history in `localStorage`, while optional Google Sign-In syncs profile preferences and personal match history. The legacy global leaderboard is read-only and unverified; ranked ratings are blocked until a trusted server-side verifier and rating ledger are deployed.
 
 ---
 
@@ -78,7 +78,7 @@ Customize each color team and track your career over time:
 
 - **13 playable 3D skins:** Classic toy horse plus all 12 Vietnamese zodiac figurines (`Tý` through `Hợi`), mirrored in real time across the 3D board and UI avatar snapshots.
 - **Synthesized Web Audio FX:** Procedural dice tumbles, piece hops, kick impacts, finish chimes, mascot chirps, and victory fanfare with a persistent mute toggle.
-- **Profile, Match History & Leaderboard:** Track matches played, wins, win rate, and kicks locally, or sign in with Google to sync preferences and view the global leaderboard.
+- **Profile, Match History & Leaderboard:** Track casual stats locally and sync preferences/personal history with Google Sign-In. The legacy leaderboard is labelled unverified; it is not a competitive ranking.
 
 ---
 
@@ -116,7 +116,7 @@ Customize each color team and track your career over time:
 | Language | TypeScript | Strict types shared across client, rules engine, and server |
 | Styling | Tailwind CSS v4 | Responsive layout, theme tokens, custom scrollbars |
 | Multiplayer Server | Node.js 22+, Express 4, `ws` | Authoritative rooms, REST lookup, WebSocket state sync |
-| Cloud Data & Auth | Firebase Auth, Cloud Firestore | Optional Google Sign-In, match history, leaderboard |
+| Cloud Data & Auth | Firebase Auth, Cloud Firestore | Optional Google Sign-In, profile preferences, personal history, read-only legacy leaderboard |
 | Testing & Tooling | `node --test`, `tsx`, ESLint, Vite 8 | Unit/integration tests, type-check, rules audit, bundling |
 | Deployment | GitHub Pages, Railway | Split static frontend + persistent WebSocket backend |
 
@@ -133,18 +133,19 @@ cocangua/
 │   ├── components/       # BootScreen, CharacterSelector, DiceTray, RulesModal, RecordsModal, overlays
 │   ├── game/             # Pure rules engine, board geometry, zodiac metadata, WS protocol, tests
 │   ├── scene/            # Three.js board, dice, horses, 12 zodiacs, goat mascot, cosmic victory FX
-│   ├── services/         # Firestore profile, match history, and leaderboard service
+│   ├── services/         # Firestore profile, personal history, and read-only legacy leaderboard
 │   ├── utils/            # Procedural Web Audio synthesizer
 │   ├── App.tsx           # Game flow, multiplayer client, keyboard controls, HUD orchestration
 │   ├── firebase.ts       # Firebase app, Auth popup handling, and Firestore setup
 │   └── i18n.ts           # Vietnamese, English, and Russian dictionaries
 ├── server.ts             # Express server, /api/health, /api/rooms/:code, and /ws multiplayer engine
-├── firebase-blueprint.json & firestore.rules  # Firestore data schema and hardened security rules
+├── firebase-blueprint.json & firestore.rules  # Firestore schema and client-deny ranked security rules
+├── RANKED_MATCH_VERIFICATION.md                 # Match replay, verified results, Elo rating ledger, release gates
 ├── railway.json          # Railway Railpack build, start, and healthcheck config
 └── package.json          # Scripts, dependencies, and Node >=22.18 engine requirement
 ```
 
-The browser client renders the 3D scene via Three.js and drives local/AI games directly through `src/game/rules.ts`. In online mode, player actions (`ROLL`, `MOVE`, `CHAT`) are sent over WebSocket to `server.ts`, which validates every move against the same `rules.ts` engine and broadcasts authoritative `RoomSnapshot` state back to connected clients. Completed matches record stats to `localStorage` and, when signed in, sync to Firestore under rules defined in `firestore.rules`.
+The browser client renders the 3D scene via Three.js and drives local/AI games directly through `src/game/rules.ts`. In online mode, player actions (`ROLL`, `MOVE`, `CHAT`) are sent over WebSocket to `server.ts`, which validates every move against the same `rules.ts` engine and broadcasts authoritative `RoomSnapshot` state back to connected clients. Completed matches record casual stats locally. Signed-in clients can save personal history marked `client_reported`; they cannot write the legacy leaderboard or any ranked collection. Verified ranked outcomes and ratings require the not-yet-implemented Admin SDK pipeline in `RANKED_MATCH_VERIFICATION.md`.
 
 ---
 
@@ -252,7 +253,8 @@ Active development — currently at **`v0.5.0`** (see [`CHANGELOG.md`](CHANGELOG
 | --- | --- |
 | Done | Core 3D tabletop, 12 zodiac skins, procedural audio, and traditional two-dice rules (`19` unit tests passing) |
 | Done | Express + WebSocket multiplayer backend with room codes, chat, and reconnect recovery (`1` end-to-end integration test passing) |
-| Done | Firebase Auth (Google Sign-In) & Firestore match history, profile sync, and global leaderboard (`firestore.rules` audited) |
+| Done | Firebase Auth (Google Sign-In), profile sync, and personal match history; legacy leaderboard is client-read-only and marked unverified |
+| In progress | Ranked backend: authenticated match events, replay verification, and idempotent rating ledger (ranked mode remains disabled) |
 | In progress | External split-host wiring (`VITE_WS_URL` on GitHub Actions, live Railway backend domain, Firebase Authorized Domain) |
 
 ---
