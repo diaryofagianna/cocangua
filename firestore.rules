@@ -190,8 +190,6 @@ service cloud.firestore {
         && data.participantNames[1].size() <= 24
         && (data.participantNames.size() < 3 || (data.participantNames[2] is string && data.participantNames[2].size() >= 1 && data.participantNames[2].size() <= 24))
         && (data.participantNames.size() < 4 || (data.participantNames[3] is string && data.participantNames[3].size() >= 1 && data.participantNames[3].size() <= 24))
-        && data.integrity == 'client_reported'
-        && data.rankedEligible == false
         && data.playedAt is timestamp;
     }
 
