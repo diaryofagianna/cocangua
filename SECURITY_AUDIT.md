@@ -23,6 +23,7 @@ The existing rules engine validates every submitted move against `getLegalMoves(
 | P2 | CI's step labeled TypeScript check only ran the Vite build. | Added an explicit `npm run lint` before the production build. |
 | P1 | Client writes could fabricate public leaderboard statistics. | Client SDK writes to the legacy leaderboard are denied; all client code paths that wrote it have been removed. Legacy rows remain unverified. |
 | P1 | Client-created match history could be mistaken for verified results. | New personal-history writes are tagged `client_reported` and `rankedEligible: false`; they are excluded from ranked scoring. |
+| P1 | Client could inflate cloud profile career counters, and a batched match write depended on that profile update. | Cloud counters are initialized to zero and frozen; casual totals remain local. Client-reported match history is written independently and explicitly marked non-ranked. |
 | P1 | Ranked result verification and rating service were missing. | Added Firebase Admin token/App Check verification, one-use WebSocket tickets, server-persisted event logs, deterministic replay, and transactionally idempotent rating ledger. Production deployment and Emulator/staging validation remain release blockers. |
 
 ## Session design
