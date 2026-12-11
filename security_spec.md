@@ -31,3 +31,12 @@
 10. Updating an immutable `matches/{id}` document -> `PERMISSION_DENIED`
 11. Unbounded or invalid `participantNames` array (`size() > 4` or `size() < 2`) -> `PERMISSION_DENIED`
 12. Querying `matches` without `where('ownerUid', '==', uid)` -> `PERMISSION_DENIED`
+
+
+## 4. Known Trust Boundaries & Follow-up
+
+- The current client can write its own public `leaderboard/{uid}` statistics and create its own `matches` documents. Firestore rules enforce ownership, verified email, field shapes, and bounds, but they do not prove that a reported win or match actually happened. A verified user can therefore inflate their own leaderboard statistics or fabricate their own history.
+- Do not treat the current public leaderboard as cheat-resistant or suitable for prizes or ranked competition. A trusted backend (for example, a Cloud Function/Admin SDK service) must validate authoritative match outcomes and aggregate scores; client writes to competitive score fields should then be removed. This needs a deliberate migration because the current client sync writes those fields.
+- Online rooms remain guest-accessible by design: anyone who knows a room code may join an available seat or spectate. The resume token protects an existing seat; it is not a room password.
+- Active rooms remain in process memory. A backend restart loses them, so the existing single-replica Railway deployment constraint still applies.
+- This specification is a source review. Firebase emulator adversarial rules tests and live Railway origin configuration still need to be run in the deployment environment.
