@@ -40,6 +40,9 @@ The Admin backend Emulator integration test creates a deterministic legal winnin
 
 ## Remaining deployment / production gates
 
+**Rollout order is required:** current `main` still contains the older client that writes leaderboard documents and updates cloud career counters in a batch, and it does not attach the non-ranked match-history markers. Do not deploy the stricter PR Rules until the PR's updated client code has been published to GitHub Pages. Merge/publish the frontend first; then deploy the named-database Rules and verify the release.
+
+
 - [x] Compared the Rules text supplied from the Firebase Console with the PR source. The source has been reconciled for immutable profile counters, non-ranked client history, and read-only legacy collection paths. A direct API read of the active production release/ruleset is still pending.
 - [ ] Read the active named-database release `projects/ai-studio-applet-webapp-b8f8f/releases/cloud.firestore/ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a` and confirm it still matches the text supplied from the Console before deployment. If approved, deploy rules only with: `firebase deploy --config firebase.deploy.json --project ai-studio-applet-webapp-b8f8f --only firestore:ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a:rules`. Independently verify the new release.
 - [ ] Only if ranked is resumed: choose a trusted Node.js backend host and configure Application Default Credentials for Firebase Admin Auth/App Check and the named Firestore database. No service-account key is committed.
