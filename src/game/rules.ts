@@ -8,6 +8,7 @@ import { DEFAULT_SEAT_CHARACTERS, type CharacterId } from './characters.ts';
 
 export type DiceMode = 'two' | 'one';
 export type SeatControl = 'human' | 'bot' | 'off';
+export type BotDifficulty = 'casual' | 'smart';
 export type TurnPhase = 'ROLL' | 'MOVE' | 'NO_MOVES' | 'GAME_OVER';
 export type HorseZone = 'STABLE' | 'TRACK' | 'FINISH';
 
@@ -28,6 +29,7 @@ export interface PlayerConfig {
   name: string;
   control: SeatControl;
   character?: CharacterId;
+  botDifficulty?: BotDifficulty;
 }
 
 export interface MoveOption {
@@ -43,16 +45,37 @@ export interface MoveOption {
   kicks: { seat: SeatIndex; horseId: number } | null;
 }
 
+export type GameLogEventKey =
+  | 'start'
+  | 'roll'
+  | 'roll_bonus'
+  | 'skip_bonus'
+  | 'skip_pass'
+  | 'kick'
+  | 'deploy'
+  | 'finish'
+  | 'move'
+  | 'move_gate'
+  | 'win';
+
 export interface GameLogEntry {
   id: number;
   seat: SeatIndex;
   message: string;
   type: 'roll' | 'deploy' | 'move' | 'kick' | 'finish' | 'win' | 'skip';
+  eventKey?: GameLogEventKey;
+  actorName?: string;
+  targetName?: string;
+  nextName?: string;
+  diceLabel?: string;
+  steps?: number;
+  slot?: number;
 }
 
 export interface GameStats {
   turns: number;
   kicksBySeat: Record<SeatIndex, number>;
+  deploysBySeat?: Record<SeatIndex, number>;
 }
 
 export interface GameState {
@@ -77,10 +100,10 @@ export function createInitialPlayers(
   overrides?: Partial<Record<SeatIndex, Partial<PlayerConfig>>>
 ): Record<SeatIndex, PlayerConfig> {
   const defaults: Record<SeatIndex, PlayerConfig> = {
-    3: { seat: 3, name: 'Bạn (Xanh Ngọc)', control: 'human', character: DEFAULT_SEAT_CHARACTERS[3] },
-    0: { seat: 0, name: 'Máy Cam Quýt', control: 'bot', character: DEFAULT_SEAT_CHARACTERS[0] },
-    1: { seat: 1, name: 'Máy Tím Hoàng Gia', control: 'bot', character: DEFAULT_SEAT_CHARACTERS[1] },
-    2: { seat: 2, name: 'Máy Đỏ San Hô', control: 'bot', character: DEFAULT_SEAT_CHARACTERS[2] },
+    3: { seat: 3, name: 'Bạn (Xanh Ngọc)', control: 'human', character: DEFAULT_SEAT_CHARACTERS[3], botDifficulty: 'smart' },
+    0: { seat: 0, name: 'Máy Cam Quýt', control: 'bot', character: DEFAULT_SEAT_CHARACTERS[0], botDifficulty: 'smart' },
+    1: { seat: 1, name: 'Máy Tím Hoàng Gia', control: 'bot', character: DEFAULT_SEAT_CHARACTERS[1], botDifficulty: 'smart' },
+    2: { seat: 2, name: 'Máy Đỏ San Hô', control: 'bot', character: DEFAULT_SEAT_CHARACTERS[2], botDifficulty: 'smart' },
   };
   if (!overrides) return defaults;
   for (const seat of CLOCKWISE_SEATS) {
@@ -131,12 +154,15 @@ export function createInitialGameState(options?: {
         seat: firstSeat,
         message: `${players[firstSeat].name} mở màn ván cờ!`,
         type: 'roll',
+        eventKey: 'start',
+        actorName: players[firstSeat].name,
       },
     ],
     nextLogId: 2,
     stats: {
       turns: 1,
       kicksBySeat: { 0: 0, 1: 0, 2: 0, 3: 0 },
+      deploysBySeat: { 0: 0, 1: 0, 2: 0, 3: 0 },
     },
   };
 }
@@ -214,12 +240,17 @@ export function doesRollGrantBonus(dice: number[], diceMode: DiceMode): boolean 
 
 function canDeployWithSingleDie(
   dieVal: number,
-  remainingDice: number[],
-  diceMode: DiceMode
+  state: GameState
 ): boolean {
   if (dieVal === 1 || dieVal === 6) return true;
-  if (diceMode === 'two' && remainingDice.length === 2 && remainingDice[0] === remainingDice[1]) {
-    return true;
+  if (state.diceMode === 'two') {
+    const rolledDouble =
+      state.lastDice.length === 2 && state.lastDice[0] === state.lastDice[1];
+    const remainingDouble =
+      state.remainingDice.length === 2 && state.remainingDice[0] === state.remainingDice[1];
+    if (rolledDouble || remainingDouble) {
+      return true;
+    }
   }
   return false;
 }
@@ -340,6 +371,7 @@ export function getLegalMoves(state: GameState): MoveOption[] {
   const horses = state.horses[seat];
   const moves: MoveOption[] = [];
   const seenKeys = new Set<string>();
+  const seenDieValues = new Set<number>();
 
   const addIfUnique = (opt: MoveOption | null) => {
     if (!opt) return;
@@ -350,10 +382,11 @@ export function getLegalMoves(state: GameState): MoveOption[] {
     }
   };
 
-  // Single die options
+  // Single die options (deduplicate identical rolled values)
   state.remainingDice.forEach((dieVal, idx) => {
-    // Avoid duplicating identical dice checks if both dice have the same value
-    const canDeploy = canDeployWithSingleDie(dieVal, state.remainingDice, state.diceMode);
+    if (seenDieValues.has(dieVal)) return;
+    seenDieValues.add(dieVal);
+    const canDeploy = canDeployWithSingleDie(dieVal, state);
     for (const horse of horses) {
       addIfUnique(evaluateMoveForSteps(state, horse, dieVal, [idx], canDeploy));
     }
@@ -405,6 +438,9 @@ export function applyRoll(state: GameState, diceValues: number[]): GameState {
     seat,
     message: `${playerName} tung được ${diceLabel}${bonusText}`,
     type: 'roll',
+    eventKey: grantedBonusRoll ? 'roll_bonus' : 'roll',
+    actorName: playerName,
+    diceLabel,
   };
 
   const nextState: GameState = {
@@ -442,6 +478,8 @@ export function resolveNoMoves(state: GameState): GameState {
       seat,
       message: `${playerName} không đi được nhưng vẫn được tung thêm lượt!`,
       type: 'skip',
+      eventKey: 'skip_bonus',
+      actorName: playerName,
     };
     return {
       ...state,
@@ -455,11 +493,15 @@ export function resolveNoMoves(state: GameState): GameState {
   }
 
   const nextSeat = getNextActiveSeat(state.players, seat);
+  const nextName = state.players[nextSeat].name;
   const logEntry: GameLogEntry = {
     id: state.nextLogId,
     seat,
-    message: `${playerName} hết nước đi, chuyển lượt cho ${state.players[nextSeat].name}.`,
+    message: `${playerName} hết nước đi, chuyển lượt cho ${nextName}.`,
     type: 'skip',
+    eventKey: 'skip_pass',
+    actorName: playerName,
+    nextName,
   };
 
   return {
@@ -514,8 +556,18 @@ export function applyMove(state: GameState, move: MoveOption): GameState {
 
   // Handle kick if present
   const nextKicks = { ...state.stats.kicksBySeat };
+  const nextDeploys = {
+    0: state.stats.deploysBySeat?.[0] ?? 0,
+    1: state.stats.deploysBySeat?.[1] ?? 0,
+    2: state.stats.deploysBySeat?.[2] ?? 0,
+    3: state.stats.deploysBySeat?.[3] ?? 0,
+  };
   let actionLog: GameLogEntry;
   let logId = state.nextLogId;
+
+  if (matched.kind === 'DEPLOY') {
+    nextDeploys[seat] = (nextDeploys[seat] ?? 0) + 1;
+  }
 
   if (matched.kicks) {
     const victim = nextHorses[matched.kicks.seat].find(
@@ -531,6 +583,9 @@ export function applyMove(state: GameState, move: MoveOption): GameState {
       seat,
       message: `${playerName} đá bay ngựa của ${victimName} về chuồng!`,
       type: 'kick',
+      eventKey: 'kick',
+      actorName: playerName,
+      targetName: victimName,
     };
   } else if (matched.kind === 'DEPLOY') {
     actionLog = {
@@ -538,6 +593,8 @@ export function applyMove(state: GameState, move: MoveOption): GameState {
       seat,
       message: `${playerName} xuất chuồng 1 chiến mã.`,
       type: 'deploy',
+      eventKey: 'deploy',
+      actorName: playerName,
     };
   } else if (matched.kind === 'ENTER_FINISH' || matched.kind === 'CLIMB_FINISH') {
     actionLog = {
@@ -545,6 +602,9 @@ export function applyMove(state: GameState, move: MoveOption): GameState {
       seat,
       message: `${playerName} đưa ngựa lên chuồng ô số ${matched.toProgress}!`,
       type: 'finish',
+      eventKey: 'finish',
+      actorName: playerName,
+      slot: matched.toProgress,
     };
   } else {
     actionLog = {
@@ -554,6 +614,9 @@ export function applyMove(state: GameState, move: MoveOption): GameState {
         matched.toProgress === 51 ? ' (tới cửa chuồng!)' : '.'
       }`,
       type: 'move',
+      eventKey: matched.toProgress === 51 ? 'move_gate' : 'move',
+      actorName: playerName,
+      steps: matched.steps,
     };
   }
 
@@ -570,6 +633,7 @@ export function applyMove(state: GameState, move: MoveOption): GameState {
     stats: {
       ...state.stats,
       kicksBySeat: nextKicks,
+      deploysBySeat: nextDeploys,
     },
   };
 
@@ -580,6 +644,8 @@ export function applyMove(state: GameState, move: MoveOption): GameState {
       seat,
       message: `${playerName} đã đưa cả 4 ngựa về đích và giành chiến thắng!`,
       type: 'win',
+      eventKey: 'win',
+      actorName: playerName,
     };
     return {
       ...nextState,
@@ -629,6 +695,22 @@ export function chooseBotMove(state: GameState): MoveOption | null {
   const moves = getLegalMoves(state);
   if (moves.length === 0) return null;
 
+  const difficulty: BotDifficulty =
+    state.players[state.currentSeat]?.botDifficulty ?? 'smart';
+
+  if (difficulty === 'casual') {
+    // Casual AI picks among top few moves with slight variety while still prioritizing kicks/finishes
+    const scored = moves.map((move) => {
+      let score = Math.random() * 140;
+      if (move.kicks) score += 260;
+      if (move.kind === 'ENTER_FINISH' || move.kind === 'CLIMB_FINISH') score += 220;
+      if (move.kind === 'DEPLOY') score += 160;
+      return { move, score };
+    });
+    scored.sort((a, b) => b.score - a.score);
+    return scored[0].move;
+  }
+
   let best = moves[0];
   let bestScore = -Infinity;
 
@@ -652,6 +734,23 @@ export function chooseBotMove(state: GameState): MoveOption | null {
       score += 80 + move.toProgress * 2.5 + move.steps * 2;
       if (move.toProgress === 51) {
         score += 180; // Reaching gate is strong!
+      }
+      // Smart AI avoids parking directly ahead of opponent start tile when avoidable
+      const destGlobal = getGlobalTrackIndex(move.seat, move.toProgress);
+      const dangerAhead = CLOCKWISE_SEATS.some((other) => {
+        if (other === move.seat || state.players[other].control === 'off') return false;
+        const oppStart = SEAT_THEMES[other].startTrackIndex;
+        const hasStableOpp = state.horses[other].some((h) => h.zone === 'STABLE');
+        if (hasStableOpp && destGlobal === oppStart) return true;
+        return state.horses[other].some((h) => {
+          if (h.zone !== 'TRACK') return false;
+          const oppGlobal = getGlobalTrackIndex(other, h.progress);
+          const gap = (destGlobal - oppGlobal + 52) % 52;
+          return gap >= 1 && gap <= 6;
+        });
+      });
+      if (dangerAhead && !move.kicks) {
+        score -= 35;
       }
     }
 

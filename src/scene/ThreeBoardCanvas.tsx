@@ -215,22 +215,30 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.92;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    const initW = container.clientWidth || window.innerWidth;
+    const initH = container.clientHeight || window.innerHeight;
+    const isSmallViewport = Math.min(initW, initH) < 520;
+    renderer.setPixelRatio(
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isSmallViewport ? 1.75 : 2)
+    );
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-    const initW = container.clientWidth || window.innerWidth;
-    const initH = container.clientHeight || window.innerHeight;
     renderer.setSize(initW, initH);
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
+    renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
     const onContextLost = (e: Event) => {
       e.preventDefault();
     };
+    const onContextRestored = () => {
+      setWebglError(false);
+    };
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     const scene = new THREE.Scene();
     const bgTerracotta = new THREE.Color('#9E533B');
@@ -798,18 +806,23 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
 
-    // ResizeObserver for crisp responsive viewport
+    // ResizeObserver for crisp responsive viewport (only re-frames camera when orientation flips)
+    let lastIsPortrait = initAspect < 0.9;
     const resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry) return;
       const w = Math.max(1, Math.floor(entry.contentRect.width));
       const h = Math.max(1, Math.floor(entry.contentRect.height));
       const aspect = w / h;
+      const isPortrait = aspect < 0.9;
       camera.aspect = aspect;
-      camera.fov = aspect < 0.9 ? 50 : 38;
+      camera.fov = isPortrait ? 50 : 38;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-      camTransitionActive = true;
+      if (isPortrait !== lastIsPortrait) {
+        lastIsPortrait = isPortrait;
+        camTransitionActive = true;
+      }
     });
     resizeObserver.observe(container);
 
@@ -817,10 +830,22 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
       renderer.compile(scene, camera);
     }
 
-    // Animation Loop (with mandatory software-WebGL afterDraw pacing)
+    // Animation Loop (with mandatory software-WebGL afterDraw pacing + hidden-tab pause)
     const clock = new THREE.Clock();
     let frameId = 0;
     let disposed = false;
+    let pageHidden = typeof document !== 'undefined' && document.hidden;
+
+    const onVisibilityChange = () => {
+      pageHidden = document.hidden;
+      if (!pageHidden && !disposed) {
+        clock.getDelta();
+        cancelAnimationFrame(frameId);
+        clearTimeout(frameId);
+        tick();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -910,7 +935,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     }
 
     function tick() {
-      if (disposed) return;
+      if (disposed || pageHidden) return;
       const rawDt = clock.getDelta();
       const dt = Math.min(rawDt, 0.05);
       const elapsed = clock.elapsedTime;
@@ -1178,6 +1203,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       resizeObserver.disconnect();
       controls.removeEventListener('start', onControlsStart);
       controls.dispose();
@@ -1185,6 +1211,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
@@ -1236,7 +1263,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     <div
       ref={mountRef}
       data-testid="three-board-canvas"
-      className="w-full h-full"
+      className="w-full h-full touch-none select-none"
     />
   );
 };

@@ -1,7 +1,7 @@
 import type { SeatIndex } from './game/boardGeometry.ts';
 import type { CharacterId } from './game/characters.ts';
 import { DEFAULT_SEAT_CHARACTERS } from './game/characters.ts';
-import type { DiceMode, SeatControl } from './game/rules.ts';
+import type { BotDifficulty, DiceMode, GameLogEntry, SeatControl } from './game/rules.ts';
 
 export type Lang = 'vn' | 'ru' | 'en';
 
@@ -60,6 +60,10 @@ export interface Translations {
   twoDiceTrad: string;
   twoDiceShort: string;
   oneDice: string;
+  botDifficultyLabel: string;
+  botCasual: string;
+  botSmart: string;
+  careerStats: (games: number, wins: number, kicks: number) => string;
   ctrlHuman: string;
   ctrlBot: string;
   ctrlOff: string;
@@ -71,10 +75,17 @@ export interface Translations {
   roomCodePlaceholder: string;
   roomCodeAria: string;
   joinRoom: string;
+  roomLookupFound: (players: number, openSeats: number) => string;
+  roomLookupPlaying: string;
+  roomLookupMissing: string;
   inviteCodeLabel: string;
   copiedInvite: string;
   copyInvite: string;
+  copyCodeOnly: string;
+  copiedCodeOnly: string;
+  shareInviteNative: string;
   youTag: string;
+  hostTag: string;
   statusReady: string;
   statusReconnecting: string;
   statusBot: string;
@@ -87,6 +98,7 @@ export interface Translations {
   diceModeLabel: string;
   startMatch: string;
   waitingForHost: string;
+  reconnectingBanner: string;
   turnLabel: (turn: number) => string;
   bonusRollBadge: string;
   inviteShort: string;
@@ -96,6 +108,7 @@ export interface Translations {
   closedSeat: string;
   resetCameraTitle: string;
   pauseTitle: string;
+  rollDiceBtn: string;
   promptRollDice: string;
   promptChooseCell: string;
   promptPickHorse: (dice: string) => string;
@@ -103,6 +116,8 @@ export interface Translations {
   promptBotThinking: (name: string) => string;
   promptWaitingPlayer: (name: string) => string;
   dieFilterTitle: (val: number) => string;
+  matchLogButton: string;
+  matchLogTitle: string;
   chatButton: string;
   chatPlaceholder: string;
   chatSendAria: string;
@@ -112,6 +127,7 @@ export interface Translations {
   pauseLocalNote: string;
   resumeGame: string;
   restartGame: string;
+  backToLobby: string;
   backToHome: string;
   victoryKicker: string;
   victoryWinner: (name: string) => string;
@@ -143,6 +159,19 @@ export interface Translations {
   defaultPlayerHuman: (seatName: string) => string;
   defaultOnlinePlayer: string;
   wsConnectError: string;
+  logTemplates: {
+    start: (actor: string) => string;
+    roll: (actor: string, dice: string) => string;
+    roll_bonus: (actor: string, dice: string) => string;
+    skip_bonus: (actor: string) => string;
+    skip_pass: (actor: string, next: string) => string;
+    kick: (actor: string, target: string) => string;
+    deploy: (actor: string) => string;
+    finish: (actor: string, slot: number) => string;
+    move: (actor: string, steps: number) => string;
+    move_gate: (actor: string, steps: number) => string;
+    win: (actor: string) => string;
+  };
 }
 
 const VN: Translations = {
@@ -161,17 +190,22 @@ const VN: Translations = {
   onlineEntryTitle: 'Chơi cùng bạn bè Online',
   lobbyTitle: 'Phòng chờ trực tuyến',
   modeVsAiTitle: 'Chơi với máy',
-  modeVsAiDesc: 'Một người đấu cùng 3 đối thủ AI thông minh.',
+  modeVsAiDesc: 'Một người đấu cùng 3 đối thủ AI.',
   modeOnlineTitle: 'Chơi cùng bạn',
   modeOnlineDesc: 'Tạo phòng riêng và gửi mã mời qua trình duyệt.',
   modeLocalTitle: 'Chơi chung thiết bị',
   modeLocalDesc: '2–4 người chơi thay phiên ngay trên cùng một máy.',
   modeQuickTitle: 'Chơi nhanh',
-  modeQuickDesc: 'Vào ngay bàn đấu 4 ngựa chuẩn truyền thống.',
-  defaultDiceLabel: 'Thiết lập xúc xắc mặc định',
+  modeQuickDesc: 'Vào ngay bàn đấu 4 quân chuẩn truyền thống.',
+  defaultDiceLabel: 'Thiết lập xúc xắc',
   twoDiceTrad: '2 Xúc xắc (Truyền thống)',
   twoDiceShort: '2 Xúc xắc',
   oneDice: '1 Xúc xắc',
+  botDifficultyLabel: 'Độ khó máy AI',
+  botCasual: 'Vui vẻ',
+  botSmart: 'Thông minh',
+  careerStats: (games, wins, kicks) =>
+    `${games} ván · ${wins} thắng · ${kicks} pha đá`,
   ctrlHuman: 'Người',
   ctrlBot: 'Máy',
   ctrlOff: 'Tắt',
@@ -183,10 +217,18 @@ const VN: Translations = {
   roomCodePlaceholder: 'Mã phòng...',
   roomCodeAria: 'Nhập mã phòng',
   joinRoom: 'Vào phòng',
+  roomLookupFound: (players, openSeats) =>
+    `Phòng đang mở · ${players} người đã vào · còn ${openSeats} chỗ`,
+  roomLookupPlaying: 'Trận đấu đang diễn ra — vào làm khán giả hoặc nối lại chỗ cũ',
+  roomLookupMissing: 'Không tìm thấy phòng có mã này',
   inviteCodeLabel: 'Mã phòng mời bạn bè',
   copiedInvite: 'Đã chép link mời',
   copyInvite: 'Sao chép link mời',
+  copyCodeOnly: 'Chép mã',
+  copiedCodeOnly: 'Đã chép mã',
+  shareInviteNative: 'Chia sẻ',
   youTag: '(Bạn)',
+  hostTag: 'Chủ phòng',
   statusReady: 'Sẵn sàng',
   statusReconnecting: 'Đang nối lại',
   statusBot: 'Máy AI',
@@ -199,31 +241,36 @@ const VN: Translations = {
   diceModeLabel: 'Chế độ xúc xắc',
   startMatch: 'Bắt đầu ván đấu',
   waitingForHost: 'Đang chờ chủ phòng nhấn Bắt đầu...',
+  reconnectingBanner: 'Mất kết nối tạm thời, đang tự động nối lại phòng...',
   turnLabel: (turn) => `Lượt ${turn}`,
   bonusRollBadge: '+1 Lượt',
   inviteShort: 'Mời bạn',
   copiedShort: 'Đã chép',
-  roomInviteMobile: (code) => `Phòng ${code} · Mời bạn`,
+  roomInviteMobile: (code) => `Phòng ${code} · Mời`,
   playingStatus: 'Đang đi',
   closedSeat: 'Đóng',
   resetCameraTitle: 'Đặt lại góc nhìn (R)',
   pauseTitle: 'Tạm dừng (P)',
-  promptRollDice: 'Chạm thẳng vào xúc xắc giữa bàn để tung',
+  rollDiceBtn: 'Tung xúc xắc',
+  promptRollDice: 'Chạm xúc xắc giữa bàn hoặc nhấn Tung',
   promptChooseCell: 'Chạm ô sáng để đi quân',
-  promptPickHorse: (dice) => `Đã tung ${dice} · Chạm ngựa sáng để đi`,
+  promptPickHorse: (dice) => `Đã tung ${dice} · Chạm quân sáng để đi`,
   promptNoMoves: 'Hết nước đi hợp lệ, đang chuyển lượt...',
   promptBotThinking: (name) => `${name} đang đi quân...`,
   promptWaitingPlayer: (name) => `Đang chờ ${name}...`,
   dieFilterTitle: (val) => `Chỉ đi bằng xúc xắc ${val}`,
+  matchLogButton: 'Diễn biến',
+  matchLogTitle: 'Nhật ký ván đấu',
   chatButton: 'Trò chuyện',
   chatPlaceholder: 'Nhắn với bạn bè...',
   chatSendAria: 'Gửi tin nhắn',
   quickReactions: ['Hay quá!', 'Xin nhẹ tay!', 'Đá bay chuồng!', 'Hên xì!'],
   pauseModalTitle: 'Tạm dừng ván cờ',
   pauseOnlineNote: 'Phòng chơi trực tuyến vẫn đang mở kết nối.',
-  pauseLocalNote: 'Vị trí các quân ngựa 3D vẫn được giữ nguyên.',
+  pauseLocalNote: 'Vị trí các quân cờ 3D vẫn được giữ nguyên.',
   resumeGame: 'Tiếp tục chơi',
   restartGame: 'Chơi lại từ đầu',
+  backToLobby: 'Về phòng chờ',
   backToHome: 'Về Home',
   victoryKicker: 'Mùi Đá Ngọ · Vinh danh nhà vô địch',
   victoryWinner: (name) => `${name} chiến thắng!`,
@@ -241,23 +288,23 @@ const VN: Translations = {
   rulesSections: [
     {
       title: '1. Xuất quân (Ra chuồng)',
-      body: 'Mỗi người có 4 chiến mã trong chuồng. Để đưa một ngựa ra ô xuất phát, bạn cần tung được mặt 1 hoặc 6 (ở chế độ 2 xúc xắc, tung được Bộ đôi như 2-2, 3-3... cũng được ra quân!).',
+      body: 'Mỗi người có 4 quân trong chuồng. Để đưa một quân ra ô xuất phát, bạn cần tung được mặt 1 hoặc 6 (ở chế độ 2 xúc xắc, tung được Bộ đôi như 2-2, 3-3... cũng được ra quân!).',
     },
     {
       title: '2. Thưởng thêm lượt',
       body: 'Ở chế độ 2 xúc xắc: tung được Bộ đôi hoặc cặp 1 & 6 sẽ được thưởng thêm 1 lượt tung (tối đa 2 lần liên tiếp). Ở chế độ 1 xúc xắc: tung được 1 hoặc 6 sẽ có thêm lượt.',
     },
     {
-      title: '3. Cấm nhảy cóc & Đá ngựa',
-      body: 'Chiến mã di chuyển theo chiều kim đồng hồ và không được nhảy qua đầu ngựa khác (kể cả ngựa mình hay đối thủ). Nếu dừng lại đúng ô có ngựa đối thủ, bạn sẽ Đá ngựa đối thủ bay thẳng về chuồng!',
+      title: '3. Cấm nhảy cóc & Đá quân',
+      body: 'Quân di chuyển theo chiều kim đồng hồ và không được nhảy qua đầu quân khác (kể cả quân mình hay đối thủ). Nếu dừng lại đúng ô có quân đối thủ, bạn sẽ đá quân đó bay thẳng về chuồng!',
     },
     {
       title: '4. Về cửa chuồng & Lên chuồng (1 → 6)',
-      body: 'Sau một vòng bàn cờ, ngựa phải dừng vừa khít tại ô Cửa chuồng của mình (không được đi lố). Từ cửa chuồng, tung số nào thì ngựa vào thẳng ô số đó từ 1 đến 6 (miễn không vướng ngựa mình). Khi đã vào chuồng, ngựa tiến từng nấc bằng đúng số kế tiếp.',
+      body: 'Sau một vòng bàn cờ, quân phải dừng vừa khít tại ô Cửa chuồng của mình (không được đi lố). Từ cửa chuồng, tung số nào thì vào thẳng ô số đó từ 1 đến 6 (miễn không vướng quân mình). Khi đã vào chuồng, tiến từng nấc bằng đúng số kế tiếp.',
     },
     {
       title: '5. Điều kiện thắng',
-      body: 'Ai đưa đủ cả 4 ngựa xếp đầy vào 4 ô cao nhất trong chuồng (3, 4, 5, 6) trước sẽ giành chiến thắng!',
+      body: 'Ai đưa đủ cả 4 quân xếp đầy vào 4 ô cao nhất trong chuồng (3, 4, 5, 6) trước sẽ giành chiến thắng!',
     },
   ],
   webglErrorTitle: 'Trình duyệt chưa hỗ trợ WebGL 3D',
@@ -315,6 +362,19 @@ const VN: Translations = {
   defaultPlayerHuman: (seatName) => `Người chơi ${seatName}`,
   defaultOnlinePlayer: 'Người chơi',
   wsConnectError: 'Không thể kết nối máy chủ phòng chơi.',
+  logTemplates: {
+    start: (actor) => `${actor} mở màn ván cờ!`,
+    roll: (actor, dice) => `${actor} tung được ${dice}`,
+    roll_bonus: (actor, dice) => `${actor} tung được ${dice} (+1 lượt!)`,
+    skip_bonus: (actor) => `${actor} hết nước nhưng vẫn được tung thêm lượt!`,
+    skip_pass: (actor, next) => `${actor} hết nước, chuyển lượt cho ${next}.`,
+    kick: (actor, target) => `${actor} đá bay quân của ${target} về chuồng!`,
+    deploy: (actor) => `${actor} xuất chuồng 1 quân.`,
+    finish: (actor, slot) => `${actor} đưa quân lên chuồng ô số ${slot}!`,
+    move: (actor, steps) => `${actor} tiến ${steps} bước.`,
+    move_gate: (actor, steps) => `${actor} tiến ${steps} bước tới cửa chuồng!`,
+    win: (actor) => `${actor} đưa cả 4 quân về đích và chiến thắng!`,
+  },
 };
 
 const RU: Translations = {
@@ -333,17 +393,22 @@ const RU: Translations = {
   onlineEntryTitle: 'Сетевая игра с друзьями',
   lobbyTitle: 'Комната ожидания',
   modeVsAiTitle: 'Против ИИ',
-  modeVsAiDesc: 'Одиночный матч против 3 умных ботов.',
+  modeVsAiDesc: 'Одиночный матч против 3 ботов.',
   modeOnlineTitle: 'Онлайн с друзьями',
   modeOnlineDesc: 'Создайте комнату и отправьте код друзьям.',
   modeLocalTitle: 'На одном экране',
   modeLocalDesc: '2–4 игрока ходят по очереди на одном устройстве.',
   modeQuickTitle: 'Быстрая игра',
   modeQuickDesc: 'Мгновенный старт классической партии на 4 команды.',
-  defaultDiceLabel: 'Режим кубиков по умолчанию',
+  defaultDiceLabel: 'Режим кубиков',
   twoDiceTrad: '2 кубика (Классика)',
   twoDiceShort: '2 кубика',
   oneDice: '1 кубик',
+  botDifficultyLabel: 'Сложность ИИ',
+  botCasual: 'Обычный',
+  botSmart: 'Умный',
+  careerStats: (games, wins, kicks) =>
+    `${games} игр · ${wins} побед · ${kicks} сбиваний`,
   ctrlHuman: 'Игрок',
   ctrlBot: 'Бот',
   ctrlOff: 'Выкл',
@@ -355,10 +420,18 @@ const RU: Translations = {
   roomCodePlaceholder: 'Код...',
   roomCodeAria: 'Введите код комнаты',
   joinRoom: 'Войти',
+  roomLookupFound: (players, openSeats) =>
+    `Комната открыта · игроков: ${players} · мест: ${openSeats}`,
+  roomLookupPlaying: 'Матч уже идёт — можно войти зрителем или переподключиться',
+  roomLookupMissing: 'Комната с таким кодом не найдена',
   inviteCodeLabel: 'Код комнаты для друзей',
   copiedInvite: 'Ссылка скопирована',
   copyInvite: 'Копировать ссылку',
+  copyCodeOnly: 'Код',
+  copiedCodeOnly: 'Скопирован',
+  shareInviteNative: 'Поделиться',
   youTag: '(Вы)',
+  hostTag: 'Хост',
   statusReady: 'Готов',
   statusReconnecting: 'Переподключение',
   statusBot: 'ИИ-бот',
@@ -371,6 +444,7 @@ const RU: Translations = {
   diceModeLabel: 'Кубики',
   startMatch: 'Начать матч',
   waitingForHost: 'Ожидание старта от создателя комнаты...',
+  reconnectingBanner: 'Связь потеряна, переподключаемся к комнате...',
   turnLabel: (turn) => `Ход ${turn}`,
   bonusRollBadge: '+1 бросок',
   inviteShort: 'Пригласить',
@@ -380,13 +454,16 @@ const RU: Translations = {
   closedSeat: 'Выкл',
   resetCameraTitle: 'Сбросить камеру (R)',
   pauseTitle: 'Пауза (P)',
-  promptRollDice: 'Нажмите на кубики в центре доски, чтобы бросить',
+  rollDiceBtn: 'Бросить',
+  promptRollDice: 'Нажмите на кубики или кнопку Бросить',
   promptChooseCell: 'Нажмите на подсвеченную клетку для хода',
-  promptPickHorse: (dice) => `Выпало ${dice} · Выберите подсвеченного коня`,
+  promptPickHorse: (dice) => `Выпало ${dice} · Выберите подсвеченную фигуру`,
   promptNoMoves: 'Нет доступных ходов, передача хода...',
   promptBotThinking: (name) => `${name} делает ход...`,
   promptWaitingPlayer: (name) => `Ожидание хода: ${name}...`,
   dieFilterTitle: (val) => `Ходить только кубиком ${val}`,
+  matchLogButton: 'Ходы',
+  matchLogTitle: 'Журнал партии',
   chatButton: 'Чат',
   chatPlaceholder: 'Сообщение друзьям...',
   chatSendAria: 'Отправить сообщение',
@@ -396,6 +473,7 @@ const RU: Translations = {
   pauseLocalNote: 'Позиции всех 3D-фигур сохранены.',
   resumeGame: 'Продолжить',
   restartGame: 'Начать заново',
+  backToLobby: 'В лобби',
   backToHome: 'На главную',
   victoryKicker: 'Муй Да Нго · Чествование победителя',
   victoryWinner: (name) => `${name} побеждает!`,
@@ -413,7 +491,7 @@ const RU: Translations = {
   rulesSections: [
     {
       title: '1. Выход из стойла',
-      body: 'У каждого игрока 4 коня в стойле. Чтобы вывести коня на старт, нужно выбросить 1 или 6 (в режиме 2 кубиков также подходит любой дубль: 2-2, 3-3 и т.д.).',
+      body: 'У каждого игрока 4 фишки в стойле. Чтобы вывести фигуру на старт, нужно выбросить 1 или 6 (в режиме 2 кубиков также подходит любой дубль: 2-2, 3-3 и т.д.).',
     },
     {
       title: '2. Бонусный бросок',
@@ -421,15 +499,15 @@ const RU: Translations = {
     },
     {
       title: '3. Запрет перепрыгивания и Сбивание',
-      body: 'Кони движутся по часовой стрелке и не могут перепрыгивать через других коней (своих или чужих). Остановка точно на клетке соперника сбивает его коня обратно в стойло!',
+      body: 'Фигуры движутся по часовой стрелке и не могут перепрыгивать через другие фигуры (свои или чужие). Остановка точно на клетке соперника сбивает его обратно в стойло!',
     },
     {
       title: '4. Вход на финишную лестницу (1 → 6)',
-      body: 'Пройдя круг, нужно остановиться ровно у своего входа (перешагивать нельзя). От входа выпавшее число отправляет коня на клетку 1–6 (если путь свободен). Внутри финиша конь поднимается на следующую ступень только точным числом.',
+      body: 'Пройдя круг, нужно остановиться ровно у своего входа (перешагивать нельзя). От входа выпавшее число отправляет на клетку 1–6 (если путь свободен). Внутри финиша подъём на следующую ступень только точным числом.',
     },
     {
       title: '5. Условие победы',
-      body: 'Побеждает тот, кто первым расставит всех 4 коней на верхние финишные клетки (3, 4, 5, 6)!',
+      body: 'Побеждает тот, кто первым расставит все 4 фигуры на верхние финишные клетки (3, 4, 5, 6)!',
     },
   ],
   webglErrorTitle: 'Браузер не поддерживает WebGL 3D',
@@ -487,6 +565,19 @@ const RU: Translations = {
   defaultPlayerHuman: (seatName) => `Игрок ${seatName}`,
   defaultOnlinePlayer: 'Игрок',
   wsConnectError: 'Не удалось подключиться к игровому серверу.',
+  logTemplates: {
+    start: (actor) => `${actor} начинает матч!`,
+    roll: (actor, dice) => `${actor}: выпало ${dice}`,
+    roll_bonus: (actor, dice) => `${actor}: выпало ${dice} (+1 бросок!)`,
+    skip_bonus: (actor) => `${actor}: нет ходов, но есть бонусный бросок!`,
+    skip_pass: (actor, next) => `${actor}: нет ходов, ход переходит к ${next}.`,
+    kick: (actor, target) => `${actor} сбивает фигуру ${target} в стойло!`,
+    deploy: (actor) => `${actor} выводит фигуру из стойла.`,
+    finish: (actor, slot) => `${actor} занимает финишную клетку ${slot}!`,
+    move: (actor, steps) => `${actor} проходит ${steps} шагов.`,
+    move_gate: (actor, steps) => `${actor} проходит ${steps} шагов к своему входу!`,
+    win: (actor) => `${actor} заводит все 4 фигуры на финиш и побеждает!`,
+  },
 };
 
 const EN: Translations = {
@@ -505,17 +596,22 @@ const EN: Translations = {
   onlineEntryTitle: 'Play Online With Friends',
   lobbyTitle: 'Online Room Lobby',
   modeVsAiTitle: 'Play vs AI',
-  modeVsAiDesc: 'Challenge 3 smart AI opponents on the 3D board.',
+  modeVsAiDesc: 'Challenge 3 AI opponents on the 3D board.',
   modeOnlineTitle: 'Play With Friends',
   modeOnlineDesc: 'Create a private room and share the invite link.',
   modeLocalTitle: 'Pass & Play',
   modeLocalDesc: '2–4 players take turns on a single device.',
   modeQuickTitle: 'Quick Match',
   modeQuickDesc: 'Jump straight into a classic 4-player board.',
-  defaultDiceLabel: 'Default Dice Setup',
+  defaultDiceLabel: 'Dice Setup',
   twoDiceTrad: '2 Dice (Classic)',
   twoDiceShort: '2 Dice',
   oneDice: '1 Die',
+  botDifficultyLabel: 'AI Difficulty',
+  botCasual: 'Casual',
+  botSmart: 'Smart',
+  careerStats: (games, wins, kicks) =>
+    `${games} matches · ${wins} wins · ${kicks} kicks`,
   ctrlHuman: 'Human',
   ctrlBot: 'Bot',
   ctrlOff: 'Off',
@@ -527,10 +623,18 @@ const EN: Translations = {
   roomCodePlaceholder: 'Room code...',
   roomCodeAria: 'Enter room code',
   joinRoom: 'Join',
+  roomLookupFound: (players, openSeats) =>
+    `Room open · ${players} joined · ${openSeats} seats available`,
+  roomLookupPlaying: 'Match in progress — join as spectator or reconnect',
+  roomLookupMissing: 'No room found with this code',
   inviteCodeLabel: 'Invite Code for Friends',
   copiedInvite: 'Invite Copied',
   copyInvite: 'Copy Invite Link',
+  copyCodeOnly: 'Copy Code',
+  copiedCodeOnly: 'Code Copied',
+  shareInviteNative: 'Share',
   youTag: '(You)',
+  hostTag: 'Host',
   statusReady: 'Ready',
   statusReconnecting: 'Reconnecting',
   statusBot: 'AI Bot',
@@ -543,6 +647,7 @@ const EN: Translations = {
   diceModeLabel: 'Dice Mode',
   startMatch: 'Start Match',
   waitingForHost: 'Waiting for the room host to start...',
+  reconnectingBanner: 'Connection lost, reconnecting to room...',
   turnLabel: (turn) => `Turn ${turn}`,
   bonusRollBadge: '+1 Roll',
   inviteShort: 'Invite',
@@ -552,13 +657,16 @@ const EN: Translations = {
   closedSeat: 'Off',
   resetCameraTitle: 'Reset Camera (R)',
   pauseTitle: 'Pause (P)',
-  promptRollDice: 'Tap the 3D dice in the center to roll',
+  rollDiceBtn: 'Roll Dice',
+  promptRollDice: 'Tap the 3D dice or press Roll Dice',
   promptChooseCell: 'Tap a glowing tile to move',
-  promptPickHorse: (dice) => `Rolled ${dice} · Tap a glowing horse to move`,
+  promptPickHorse: (dice) => `Rolled ${dice} · Tap a glowing piece to move`,
   promptNoMoves: 'No legal moves left, passing turn...',
   promptBotThinking: (name) => `${name} is thinking...`,
   promptWaitingPlayer: (name) => `Waiting for ${name}...`,
   dieFilterTitle: (val) => `Move using die ${val} only`,
+  matchLogButton: 'Log',
+  matchLogTitle: 'Match Feed',
   chatButton: 'Chat',
   chatPlaceholder: 'Message friends...',
   chatSendAria: 'Send message',
@@ -568,6 +676,7 @@ const EN: Translations = {
   pauseLocalNote: 'All 3D piece positions are preserved.',
   resumeGame: 'Resume Game',
   restartGame: 'Restart Match',
+  backToLobby: 'Back to Lobby',
   backToHome: 'Back to Home',
   victoryKicker: 'Mui Da Ngo · Champion Celebration',
   victoryWinner: (name) => `${name} Wins!`,
@@ -585,7 +694,7 @@ const EN: Translations = {
   rulesSections: [
     {
       title: '1. Deploying From Stable',
-      body: 'Each player starts with 4 horses in the stable. Roll a 1 or 6 to deploy a horse onto your start tile (with 2 dice, rolling any double such as 2-2 or 3-3 also lets you deploy!).',
+      body: 'Each player starts with 4 pieces in the stable. Roll a 1 or 6 to deploy onto your start tile (with 2 dice, rolling any double such as 2-2 or 3-3 also lets you deploy!).',
     },
     {
       title: '2. Bonus Rolls',
@@ -593,7 +702,7 @@ const EN: Translations = {
     },
     {
       title: '3. No Jumping & Kicking',
-      body: 'Horses move clockwise and cannot jump over any other horse (yours or opponents). Landing directly on an opponent horse kicks it straight back to its stable!',
+      body: 'Pieces move clockwise and cannot jump over any other piece (yours or opponents). Landing directly on an opponent piece kicks it straight back to its stable!',
     },
     {
       title: '4. Entering & Climbing Home (1 → 6)',
@@ -601,7 +710,7 @@ const EN: Translations = {
     },
     {
       title: '5. Winning Condition',
-      body: 'The first player to park all 4 horses in the top four finish slots (3, 4, 5, 6) wins the match!',
+      body: 'The first player to park all 4 pieces in the top four finish slots (3, 4, 5, 6) wins the match!',
     },
   ],
   webglErrorTitle: 'WebGL 3D Not Supported',
@@ -659,6 +768,19 @@ const EN: Translations = {
   defaultPlayerHuman: (seatName) => `Player ${seatName}`,
   defaultOnlinePlayer: 'Player',
   wsConnectError: 'Unable to connect to the game server.',
+  logTemplates: {
+    start: (actor) => `${actor} opens the match!`,
+    roll: (actor, dice) => `${actor} rolled ${dice}`,
+    roll_bonus: (actor, dice) => `${actor} rolled ${dice} (+1 roll!)`,
+    skip_bonus: (actor) => `${actor} has no moves, but keeps the bonus roll!`,
+    skip_pass: (actor, next) => `${actor} has no moves, passing turn to ${next}.`,
+    kick: (actor, target) => `${actor} kicked ${target}'s piece back to stable!`,
+    deploy: (actor) => `${actor} deployed a piece from stable.`,
+    finish: (actor, slot) => `${actor} climbed into finish slot #${slot}!`,
+    move: (actor, steps) => `${actor} moved ${steps} steps.`,
+    move_gate: (actor, steps) => `${actor} moved ${steps} steps to the Home Gate!`,
+    win: (actor) => `${actor} parked all 4 pieces and won!`,
+  },
 };
 
 export const I18N: Record<Lang, Translations> = {
@@ -667,16 +789,53 @@ export const I18N: Record<Lang, Translations> = {
   en: EN,
 };
 
+export function formatGameLog(lang: Lang, entry: GameLogEntry): string {
+  const tpl = I18N[lang].logTemplates;
+  const actor = entry.actorName ?? '';
+  switch (entry.eventKey) {
+    case 'start':
+      return tpl.start(actor);
+    case 'roll':
+      return tpl.roll(actor, entry.diceLabel ?? '');
+    case 'roll_bonus':
+      return tpl.roll_bonus(actor, entry.diceLabel ?? '');
+    case 'skip_bonus':
+      return tpl.skip_bonus(actor);
+    case 'skip_pass':
+      return tpl.skip_pass(actor, entry.nextName ?? '');
+    case 'kick':
+      return tpl.kick(actor, entry.targetName ?? '');
+    case 'deploy':
+      return tpl.deploy(actor);
+    case 'finish':
+      return tpl.finish(actor, entry.slot ?? 1);
+    case 'move':
+      return tpl.move(actor, entry.steps ?? 0);
+    case 'move_gate':
+      return tpl.move_gate(actor, entry.steps ?? 0);
+    case 'win':
+      return tpl.win(actor);
+    default:
+      return entry.message;
+  }
+}
+
 export function createLocalizedPlayers(
   lang: Lang,
-  characters: Record<SeatIndex, CharacterId> = DEFAULT_SEAT_CHARACTERS
+  characters: Record<SeatIndex, CharacterId> = DEFAULT_SEAT_CHARACTERS,
+  customHumanName?: string,
+  botDifficulty: BotDifficulty = 'smart'
 ) {
   const t = I18N[lang];
+  const humanName =
+    customHumanName && customHumanName.trim()
+      ? customHumanName.trim()
+      : t.defaultPlayerYou(t.seatNames[3]);
   return {
-    3: { seat: 3 as SeatIndex, name: t.defaultPlayerYou(t.seatNames[3]), control: 'human' as SeatControl, character: characters[3] },
-    0: { seat: 0 as SeatIndex, name: t.defaultPlayerBot(t.seatNames[0]), control: 'bot' as SeatControl, character: characters[0] },
-    1: { seat: 1 as SeatIndex, name: t.defaultPlayerBot(t.seatNames[1]), control: 'bot' as SeatControl, character: characters[1] },
-    2: { seat: 2 as SeatIndex, name: t.defaultPlayerBot(t.seatNames[2]), control: 'bot' as SeatControl, character: characters[2] },
+    3: { seat: 3 as SeatIndex, name: humanName, control: 'human' as SeatControl, character: characters[3], botDifficulty },
+    0: { seat: 0 as SeatIndex, name: t.defaultPlayerBot(t.seatNames[0]), control: 'bot' as SeatControl, character: characters[0], botDifficulty },
+    1: { seat: 1 as SeatIndex, name: t.defaultPlayerBot(t.seatNames[1]), control: 'bot' as SeatControl, character: characters[1], botDifficulty },
+    2: { seat: 2 as SeatIndex, name: t.defaultPlayerBot(t.seatNames[2]), control: 'bot' as SeatControl, character: characters[2], botDifficulty },
   };
 }
 

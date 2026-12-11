@@ -15,6 +15,7 @@ import {
   I18N,
   LANG_OPTIONS,
   createLocalizedPlayers,
+  formatGameLog,
   readStoredLang,
   writeStoredLang,
 } from '../i18n.ts';
@@ -26,6 +27,12 @@ import {
   readStoredCharacters,
   writeStoredCharacters,
 } from './characters.ts';
+import {
+  DEFAULT_PLAYER_PROFILE,
+  readPlayerProfile,
+  recordMatchOutcome,
+  writePlayerProfile,
+} from './playerProfile.ts';
 
 test('1. board geometry has 52 distinct outer track cells and symmetric gates', () => {
   assert.equal(OUTER_TRACK_COORDS.length, 52);
@@ -197,8 +204,12 @@ test('10. skipping disabled seats advances clockwise to next active seat', () =>
 test('11. audio adapter handles all sound triggers safely without browser AudioContext', () => {
   const sfx = new SoundEffects();
   assert.doesNotThrow(() => {
+    sfx.unlock();
     sfx.playDiceRoll();
     sfx.playDiceLand();
+    sfx.playTurnStart();
+    sfx.playNoMoves();
+    sfx.playChatPing();
     sfx.playSelect();
     sfx.playHop();
     sfx.playDeploy();
@@ -339,5 +350,91 @@ test('16. seat character selections persist cleanly to localStorage with safe fa
     }
   }
 });
+
+test('17. double-roll second die still allows deploy, identical dice deduplicate, and casual bot plays validly', () => {
+  const state = createInitialGameState({
+    diceMode: 'two',
+    startingSeat: 3,
+    players: {
+      3: { seat: 3, name: 'Bot Casual', control: 'bot', botDifficulty: 'casual' },
+      0: { seat: 0, name: 'A', control: 'bot', botDifficulty: 'smart' },
+      1: { seat: 1, name: 'B', control: 'off' },
+      2: { seat: 2, name: 'C', control: 'off' },
+    },
+  });
+  state.horses[3][0] = { id: 0, seat: 3, zone: 'TRACK', progress: 0 };
+
+  // Rolled double 4-4: horse 0 moves off start tile, then remaining [4] should allow deploying horse 1!
+  const rolled = applyRoll(state, [4, 4]);
+  const horse0Moves = getLegalMoves(rolled).filter((m) => m.horseId === 0);
+  // Deduplicated: only 1 move of length 1 (not two identical 4-step moves) plus optional sum move (8)
+  assert.equal(horse0Moves.filter((m) => m.dieIndices.length === 1).length, 1);
+
+  const moveOffStart = horse0Moves.find((m) => m.dieIndices.length === 1)!;
+  const afterFirstDie = applyMove(rolled, moveOffStart);
+  assert.deepEqual(afterFirstDie.remainingDice, [4]);
+
+  const deployAfterClearingStart = getLegalMoves(afterFirstDie).filter(
+    (m) => m.kind === 'DEPLOY'
+  );
+  assert.equal(deployAfterClearingStart.length, 3);
+
+  const casualChoice = chooseBotMove(afterFirstDie);
+  assert.ok(casualChoice);
+});
+
+test('18. structured game logs localize across vn, ru, and en', () => {
+  const base = createInitialGameState({ diceMode: 'one', startingSeat: 3 });
+  const rolled = applyRoll(base, [6]);
+  const deployed = applyMove(rolled, getLegalMoves(rolled)[0]);
+  const latest = deployed.logs[0];
+  assert.equal(latest.eventKey, 'deploy');
+
+  assert.ok(formatGameLog('vn', latest).includes('xuất chuồng'));
+  assert.ok(formatGameLog('ru', latest).includes('выводит'));
+  assert.ok(formatGameLog('en', latest).includes('deployed'));
+});
+
+test('19. player profile persists display name, difficulty, and career stats safely', () => {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const store = new Map<string, string>();
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    },
+  };
+
+  try {
+    assert.deepEqual(readPlayerProfile(), DEFAULT_PLAYER_PROFILE);
+    writePlayerProfile({
+      displayName: 'Minh',
+      botDifficulty: 'casual',
+      gamesPlayed: 2,
+      wins: 1,
+      kicks: 3,
+    });
+    const updated = recordMatchOutcome(true, 4);
+    assert.equal(updated.displayName, 'Minh');
+    assert.equal(updated.botDifficulty, 'casual');
+    assert.equal(updated.gamesPlayed, 3);
+    assert.equal(updated.wins, 2);
+    assert.equal(updated.kicks, 7);
+
+    store.set('co_ca_ngua_profile', '{"gamesPlayed":-5,"botDifficulty":"invalid"}');
+    const sanitized = readPlayerProfile();
+    assert.equal(sanitized.gamesPlayed, 0);
+    assert.equal(sanitized.botDifficulty, 'smart');
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+});
+
 
 

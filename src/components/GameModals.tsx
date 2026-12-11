@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { RotateCcw, Home, Play, Share2, Check, Trophy, Volume2, VolumeX } from 'lucide-react';
+import { RotateCcw, Home, Play, Share2, Check, Trophy, Volume2, VolumeX, Users } from 'lucide-react';
 import { CLOCKWISE_SEATS, SEAT_THEMES, type SeatIndex } from '../game/boardGeometry.ts';
 import type { GameState } from '../game/rules.ts';
 import { I18N, type Lang } from '../i18n.ts';
@@ -14,6 +14,7 @@ interface PauseModalProps {
   isHost: boolean;
   onResume: () => void;
   onRestart: () => void;
+  onBackToLobby?: () => void;
   onQuitToTitle: () => void;
 }
 
@@ -25,6 +26,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   isHost,
   onResume,
   onRestart,
+  onBackToLobby,
   onQuitToTitle,
 }) => {
   if (!open) return null;
@@ -70,6 +72,17 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             </button>
           )}
 
+          {isOnline && isHost && onBackToLobby && (
+            <button
+              type="button"
+              onClick={onBackToLobby}
+              className="w-full h-12 px-4 rounded-2xl bg-[#C3DCCA] border border-[#321E14]/40 text-[#321E14] font-bold text-sm flex items-center justify-center gap-2 hover:bg-[#B2D3BC] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Users className="w-4 h-4" />
+              {t.backToLobby}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onQuitToTitle}
@@ -93,6 +106,7 @@ interface VictoryModalProps {
   muted: boolean;
   onToggleMute: () => void;
   onPlayAgain: () => void;
+  onBackToLobby?: () => void;
   onQuitToTitle: () => void;
 }
 
@@ -105,6 +119,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
   muted,
   onToggleMute,
   onPlayAgain,
+  onBackToLobby,
   onQuitToTitle,
 }) => {
   const [shared, setShared] = useState(false);
@@ -138,6 +153,15 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
 
   const handleShare = () => {
     const summary = t.shareSummary(winnerName, winnerColorName, gameState.stats.turns, kicks);
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      navigator
+        .share({
+          title: t.brandTitle,
+          text: summary,
+          url: window.location.origin + window.location.pathname,
+        })
+        .catch(() => {});
+    }
     navigator.clipboard?.writeText(summary).catch(() => {});
     setShared(true);
     setTimeout(() => setShared(false), 2000);
@@ -148,19 +172,19 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="victory-title"
-      className="fixed inset-0 z-40 flex flex-col items-center justify-between p-4 sm:p-8 pointer-events-none"
+      className="fixed inset-0 z-40 flex flex-col items-center justify-between p-3 sm:p-8 pb-[max(0.75rem,env(safe-area-inset-bottom))] pointer-events-none"
     >
       {/* Top Cosmic Mint Title Lockup + Victory Language & Audio Controls */}
-      <div className="relative w-full flex items-start justify-center mt-2 select-none">
-        <div className="text-center px-16 sm:px-36">
+      <div className="relative w-full flex items-start justify-center mt-1 sm:mt-2 select-none">
+        <div className="text-center px-14 sm:px-36">
           <div
-            className="font-display text-3xl sm:text-6xl font-black tracking-tight text-[#C3DCCA]"
+            className="font-display text-2xl sm:text-6xl font-black tracking-tight text-[#C3DCCA]"
             style={{ textShadow: '0 4px 20px rgba(8, 14, 36, 0.9)' }}
           >
             {t.brandTitle}
           </div>
-          <div className="mt-1 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold uppercase tracking-widest text-[#FAD282]">
-            <Trophy className="w-4 h-4 shrink-0" />
+          <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] sm:text-sm font-bold uppercase tracking-widest text-[#FAD282]">
+            <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
             <span>{t.victoryKicker}</span>
           </div>
         </div>
@@ -173,7 +197,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
             onClick={onToggleMute}
             aria-label={muted ? t.muteOn : t.muteOff}
             title={muted ? `${t.muteOn} (M)` : `${t.muteOff} (M)`}
-            className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] flex items-center justify-center shadow-lg hover:bg-[#FAD282] transition-colors cursor-pointer"
+            className="w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] flex items-center justify-center shadow-lg hover:bg-[#FAD282] transition-colors cursor-pointer"
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -181,17 +205,17 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
       </div>
 
       {/* Bottom Floating Results Card keeping Cosmic Earth + Orbiting Horses + Celebrating Nervous Goat visible */}
-      <div className="pointer-events-auto w-full max-w-xl bg-[#FAF0DC]/96 border-2 border-[#321E14] rounded-3xl shadow-2xl p-5 sm:p-6 text-[#321E14]">
-        <div className="flex flex-col sm:flex-row items-center gap-4">
+      <div className="pointer-events-auto w-full max-w-xl max-h-[62dvh] overflow-y-auto bg-[#FAF0DC]/96 border-2 border-[#321E14] rounded-3xl shadow-2xl p-4 sm:p-6 text-[#321E14]">
+        <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-4">
           <div
-            className="w-16 h-16 rounded-2xl flex items-center justify-center shrink-0 border-2 border-[#321E14]"
+            className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center shrink-0 border-2 border-[#321E14]"
             style={{ backgroundColor: winnerTheme.light }}
           >
             <HorsePiece
               seat={winnerSeat}
               horseId={0}
               character={gameState.players[winnerSeat].character ?? 'classic'}
-              size={46}
+              size={44}
               justMoved
               lang={lang}
             />
@@ -200,7 +224,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
           <div className="flex-1 text-center sm:text-left min-w-0">
             <h2
               id="victory-title"
-              className="font-display text-2xl font-extrabold text-[#321E14] truncate"
+              className="font-display text-xl sm:text-2xl font-extrabold text-[#321E14] truncate"
             >
               {t.victoryWinner(winnerName)}
             </h2>
@@ -219,7 +243,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
         </div>
 
         {/* Standings */}
-        <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div className="mt-3.5 grid grid-cols-2 sm:grid-cols-4 gap-2">
           {standings.map((row, idx) => (
             <div
               key={row.seat}
@@ -236,16 +260,26 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
           ))}
         </div>
 
-        <div className="mt-5 flex flex-wrap gap-2.5">
+        <div className="mt-4 flex flex-wrap gap-2">
           {(!isOnline || isHost) && (
             <button
               type="button"
               data-start="true"
               onClick={onPlayAgain}
-              className="flex-1 min-w-[130px] h-12 px-4 rounded-2xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] font-bold text-sm flex items-center justify-center gap-2 hover:bg-[#DF4E46] transition-colors cursor-pointer whitespace-nowrap"
+              className="flex-1 min-w-[120px] h-12 px-4 rounded-2xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] font-bold text-sm flex items-center justify-center gap-2 hover:bg-[#DF4E46] transition-colors cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="w-4 h-4" />
               {t.playAgain}
+            </button>
+          )}
+          {isOnline && isHost && onBackToLobby && (
+            <button
+              type="button"
+              onClick={onBackToLobby}
+              className="h-12 px-4 rounded-2xl bg-[#C3DCCA] border border-[#321E14]/45 text-[#321E14] font-bold text-sm flex items-center justify-center gap-2 hover:bg-[#B2D3BC] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Users className="w-4 h-4" />
+              {t.backToLobby}
             </button>
           )}
           <button

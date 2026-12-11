@@ -41,7 +41,31 @@ interface ServerRoom {
   updatedAt: number;
 }
 
+type AliveWebSocket = WebSocket & { isAlive?: boolean };
+
 const rooms = new Map<string, ServerRoom>();
+
+function isSeatIndex(val: unknown): val is SeatIndex {
+  return val === 0 || val === 1 || val === 2 || val === 3;
+}
+
+function isSeatControl(val: unknown): val is SeatControl {
+  return val === 'human' || val === 'bot' || val === 'off';
+}
+
+function sanitizeClientId(raw: unknown): string {
+  if (typeof raw !== 'string') return `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 36);
+  return cleaned.length >= 3
+    ? cleaned
+    : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function sanitizeName(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const cleaned = raw.replace(/\s+/g, ' ').trim().slice(0, 24);
+  return cleaned || fallback;
+}
 
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -66,7 +90,7 @@ function toSnapshot(room: ServerRoom): RoomSnapshot {
     diceMode: room.diceMode,
     seats: room.seats,
     gameState: room.gameState,
-    chat: room.chat.slice(-20),
+    chat: room.chat.slice(-24),
   };
 }
 
@@ -101,6 +125,28 @@ function clearRoomTimer(room: ServerRoom): void {
   }
 }
 
+function reassignHostIfNeeded(room: ServerRoom): void {
+  const hostWs = room.clients.get(room.hostClientId);
+  if (hostWs && hostWs.readyState === WebSocket.OPEN) return;
+
+  for (const seat of CLOCKWISE_SEATS) {
+    const cid = room.seats[seat].occupantClientId;
+    if (cid && cid !== room.hostClientId) {
+      const candidateWs = room.clients.get(cid);
+      if (candidateWs && candidateWs.readyState === WebSocket.OPEN) {
+        room.hostClientId = cid;
+        return;
+      }
+    }
+  }
+  for (const [cid, ws] of room.clients.entries()) {
+    if (ws.readyState === WebSocket.OPEN) {
+      room.hostClientId = cid;
+      return;
+    }
+  }
+}
+
 function scheduleServerAutomation(room: ServerRoom): void {
   clearRoomTimer(room);
   if (room.status !== 'PLAYING' || !room.gameState) return;
@@ -118,7 +164,15 @@ function scheduleServerAutomation(room: ServerRoom): void {
   }
 
   const currentPlayer = gs.players[gs.currentSeat];
-  if (currentPlayer.control === 'bot') {
+  const seatInfo = room.seats[gs.currentSeat];
+  const isDisconnectedHuman =
+    currentPlayer.control === 'human' &&
+    Boolean(seatInfo.occupantClientId) &&
+    !seatInfo.connected;
+
+  // Bot plays immediately; disconnected human gets a 14s reconnect grace window before auto-move
+  if (currentPlayer.control === 'bot' || isDisconnectedHuman) {
+    const delay = isDisconnectedHuman ? 14000 : gs.phase === 'ROLL' ? 650 : 700;
     if (gs.phase === 'ROLL') {
       room.timer = setTimeout(() => {
         if (!room.gameState || room.status !== 'PLAYING') return;
@@ -126,7 +180,7 @@ function scheduleServerAutomation(room: ServerRoom): void {
         room.gameState = applyRoll(room.gameState, dice);
         broadcastRoom(room, 'rolled');
         scheduleServerAutomation(room);
-      }, 650);
+      }, delay);
     } else if (gs.phase === 'MOVE') {
       room.timer = setTimeout(() => {
         if (!room.gameState || room.status !== 'PLAYING') return;
@@ -141,7 +195,7 @@ function scheduleServerAutomation(room: ServerRoom): void {
           broadcastRoom(room, ev);
         }
         scheduleServerAutomation(room);
-      }, 700);
+      }, delay);
     }
   }
 }
@@ -206,13 +260,14 @@ function buildPlayersForRoom(seats: Record<SeatIndex, RoomSeatInfo>): Record<Sea
           : info.name,
       control: effectiveControl,
       character: isCharacterId(info.character) ? info.character : DEFAULT_SEAT_CHARACTERS[s],
+      botDifficulty: 'smart',
     };
   }
   return players;
 }
 
 // Periodically clean up empty stale rooms (> 2 hours idle)
-setInterval(() => {
+const roomCleanupInterval = setInterval(() => {
   const now = Date.now();
   for (const [code, room] of rooms.entries()) {
     if (room.clients.size === 0 && now - room.updatedAt > 2 * 60 * 60 * 1000) {
@@ -225,9 +280,19 @@ setInterval(() => {
 async function startServer() {
   const app = express();
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({
+    server,
+    path: '/ws',
+    maxPayload: 16 * 1024,
+  });
 
-  app.use(express.json());
+  app.set('trust proxy', true);
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+  app.use(express.json({ limit: '32kb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, activeRooms: rooms.size });
@@ -240,29 +305,60 @@ async function startServer() {
       res.status(404).json({ exists: false });
       return;
     }
+    const playersCount = CLOCKWISE_SEATS.filter((s) => room.seats[s].occupantClientId !== null).length;
+    const openSeats = CLOCKWISE_SEATS.filter(
+      (s) => room.seats[s].control !== 'off' && room.seats[s].occupantClientId === null
+    ).length;
     res.json({
       exists: true,
       status: room.status,
-      playersCount: CLOCKWISE_SEATS.filter((s) => room.seats[s].occupantClientId !== null).length,
+      diceMode: room.diceMode,
+      playersCount,
+      openSeats,
     });
   });
 
-  wss.on('connection', (ws) => {
+  // WebSocket heartbeat to detect dropped mobile connections cleanly
+  const heartbeatInterval = setInterval(() => {
+    wss.clients.forEach((client) => {
+      const ws = client as AliveWebSocket;
+      if (ws.isAlive === false) {
+        ws.terminate();
+        return;
+      }
+      ws.isAlive = false;
+      ws.ping();
+    });
+  }, 20000);
+
+  wss.on('connection', (rawWs) => {
+    const ws = rawWs as AliveWebSocket;
+    ws.isAlive = true;
+    ws.on('pong', () => {
+      ws.isAlive = true;
+    });
+
     let activeRoomCode: string | null = null;
     let activeClientId: string | null = null;
+    let lastChatAt = 0;
 
     ws.on('message', (raw) => {
       let msg: ClientToServerMessage;
       try {
-        msg = JSON.parse(String(raw)) as ClientToServerMessage;
+        const parsed = JSON.parse(String(raw)) as unknown;
+        if (!parsed || typeof parsed !== 'object' || typeof (parsed as { type?: unknown }).type !== 'string') {
+          sendToSocket(ws, { type: 'room:error', message: 'Dữ liệu không hợp lệ.' });
+          return;
+        }
+        msg = parsed as ClientToServerMessage;
       } catch {
         sendToSocket(ws, { type: 'room:error', message: 'Dữ liệu không hợp lệ.' });
         return;
       }
 
       if (msg.type === 'room:create') {
-        const cleanName = (msg.playerName || 'Người chơi').trim().slice(0, 24) || 'Người chơi';
-        const clientId = (msg.clientId || `c_${Date.now()}`).trim();
+        const cleanName = sanitizeName(msg.playerName, 'Người chơi');
+        const clientId = sanitizeClientId(msg.clientId);
         const roomCode = generateRoomCode();
 
         const room: ServerRoom = {
@@ -301,7 +397,7 @@ async function startServer() {
       }
 
       if (msg.type === 'room:join') {
-        const code = (msg.roomCode || '').toUpperCase().trim();
+        const code = (typeof msg.roomCode === 'string' ? msg.roomCode : '').toUpperCase().trim();
         const room = rooms.get(code);
         if (!room) {
           sendToSocket(ws, {
@@ -311,8 +407,8 @@ async function startServer() {
           return;
         }
 
-        const cleanName = (msg.playerName || 'Bạn mới').trim().slice(0, 24) || 'Bạn mới';
-        const clientId = (msg.clientId || `c_${Date.now()}`).trim();
+        const cleanName = sanitizeName(msg.playerName, 'Bạn mới');
+        const clientId = sanitizeClientId(msg.clientId);
         room.clients.set(clientId, ws);
         activeRoomCode = code;
         activeClientId = clientId;
@@ -322,6 +418,14 @@ async function startServer() {
         if (mySeat !== null) {
           room.seats[mySeat].connected = true;
           room.seats[mySeat].name = cleanName;
+          if (room.gameState) {
+            room.gameState.players[mySeat].control = 'human';
+            room.gameState.players[mySeat].name = cleanName;
+            // Cancel grace-window bot takeover if it was waiting on this player
+            if (room.gameState.currentSeat === mySeat && room.gameState.phase !== 'NO_MOVES') {
+              clearRoomTimer(room);
+            }
+          }
         } else if (room.status === 'LOBBY') {
           // Find open human seat first, else convert a bot seat
           const openHuman = CLOCKWISE_SEATS.find(
@@ -344,13 +448,19 @@ async function startServer() {
           }
         }
 
+        reassignHostIfNeeded(room);
+
         room.chat.push({
           id: `join_${Date.now()}_${Math.random()}`,
           seat: mySeat,
           sender: cleanName,
-          text: mySeat !== null ? `${cleanName} đã vào bàn (${SEAT_THEMES[mySeat].name}).` : `${cleanName} đang xem trận đấu.`,
+          text:
+            mySeat !== null
+              ? `${cleanName} đã vào bàn (${SEAT_THEMES[mySeat].name}).`
+              : `${cleanName} đang xem trận đấu.`,
           timestamp: Date.now(),
         });
+        room.chat = room.chat.slice(-40);
 
         sendToSocket(ws, {
           type: 'room:joined',
@@ -388,8 +498,7 @@ async function startServer() {
         }
         room.clients.delete(activeClientId);
         if (room.hostClientId === activeClientId) {
-          const nextClient = room.clients.keys().next().value;
-          if (nextClient) room.hostClientId = nextClient;
+          reassignHostIfNeeded(room);
         }
         broadcastRoom(room);
         activeRoomCode = null;
@@ -397,6 +506,7 @@ async function startServer() {
       }
 
       if (msg.type === 'room:claim_seat' && room.status === 'LOBBY') {
+        if (!isSeatIndex(msg.targetSeat)) return;
         const target = room.seats[msg.targetSeat];
         if (!target || target.occupantClientId !== null || target.control === 'off') return;
         const oldSeat = findSeatByClientId(room, activeClientId);
@@ -425,6 +535,7 @@ async function startServer() {
 
       if (msg.type === 'room:configure_seat' && room.status === 'LOBBY') {
         if (room.hostClientId !== activeClientId) return;
+        if (!isSeatIndex(msg.seat) || !isSeatControl(msg.control)) return;
         const info = room.seats[msg.seat];
         if (!info || info.occupantClientId !== null) return;
         info.control = msg.control;
@@ -439,8 +550,9 @@ async function startServer() {
       }
 
       if (msg.type === 'room:set_seat_character' && room.status === 'LOBBY') {
+        if (!isSeatIndex(msg.seat) || !isCharacterId(msg.character)) return;
         const info = room.seats[msg.seat];
-        if (!info || !isCharacterId(msg.character)) return;
+        if (!info) return;
         const canEdit =
           room.hostClientId === activeClientId || info.occupantClientId === activeClientId;
         if (!canEdit) return;
@@ -511,6 +623,7 @@ async function startServer() {
 
       if (msg.type === 'game:move') {
         if (room.status !== 'PLAYING' || !room.gameState) return;
+        if (!msg.move || typeof msg.move !== 'object') return;
         const gs = room.gameState;
         const mySeat = findSeatByClientId(room, activeClientId);
         if (mySeat === null || gs.currentSeat !== mySeat || gs.phase !== 'MOVE') return;
@@ -528,17 +641,22 @@ async function startServer() {
       }
 
       if (msg.type === 'chat:send') {
-        const text = (msg.text || '').trim().slice(0, 140);
+        const now = Date.now();
+        if (now - lastChatAt < 350) return;
+        lastChatAt = now;
+
+        const text = typeof msg.text === 'string' ? msg.text.replace(/\s+/g, ' ').trim().slice(0, 140) : '';
         if (!text) return;
         const seat = findSeatByClientId(room, activeClientId);
         const sender = seat !== null ? room.seats[seat].name : 'Khán giả';
         room.chat.push({
-          id: `c_${Date.now()}_${Math.random()}`,
+          id: `c_${now}_${Math.random()}`,
           seat,
           sender,
           text,
-          timestamp: Date.now(),
+          timestamp: now,
         });
+        room.chat = room.chat.slice(-40);
         broadcastRoom(room, 'chat');
       }
     });
@@ -551,6 +669,12 @@ async function startServer() {
       const seat = findSeatByClientId(room, activeClientId);
       if (seat !== null) {
         room.seats[seat].connected = false;
+      }
+      if (room.hostClientId === activeClientId) {
+        reassignHostIfNeeded(room);
+      }
+      if (room.status === 'PLAYING') {
+        scheduleServerAutomation(room);
       }
       broadcastRoom(room);
     });
@@ -565,8 +689,19 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
@@ -575,6 +710,19 @@ async function startServer() {
   server.listen(port, '0.0.0.0', () => {
     console.log(`Co Ca Ngua server listening on http://localhost:${port}`);
   });
+
+  const shutdown = () => {
+    clearInterval(heartbeatInterval);
+    clearInterval(roomCleanupInterval);
+    for (const room of rooms.values()) {
+      clearRoomTimer(room);
+    }
+    wss.close(() => {
+      server.close(() => process.exit(0));
+    });
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
 startServer();

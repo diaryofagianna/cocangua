@@ -23,7 +23,7 @@ function renderBatch(entries: { seat: SeatIndex; character: CharacterId }[]): vo
   if (pending.length === 0) return;
 
   try {
-    const size = 256;
+    const size = 160;
     const renderer = new THREE.WebGLRenderer({
       alpha: true,
       antialias: true,

@@ -6,7 +6,7 @@ import { I18N, type Lang } from '../i18n.ts';
 import { getSeatCharacterGallery3D } from '../scene/horseAvatarSnapshots.ts';
 import { HorsePiece } from './HorsePiece.tsx';
 
-// Display order matching the prompt's 4 seat tabs: MINT, CORAL, ORANGE, PURPLE
+// Display order matching the 4 seat tabs: MINT, CORAL, ORANGE, PURPLE
 const DISPLAY_SEATS: SeatIndex[] = [3, 2, 0, 1];
 
 interface CharacterSelectorProps {
@@ -42,9 +42,9 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
         <div
           role="dialog"
           aria-label={t.characterPickerTitle(t.seatShortNames[activeTab])}
-          className="mb-2.5 bg-[#FAF0DC]/98 border-2 border-[#321E14] rounded-3xl p-3.5 sm:p-4 shadow-2xl text-[#321E14]"
+          className="mb-2 bg-[#FAF0DC]/98 border-2 border-[#321E14] rounded-3xl p-3 sm:p-4 shadow-2xl text-[#321E14]"
         >
-          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#321E14]/15">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#321E14]/15">
             <div className="flex items-center gap-2 min-w-0">
               <span
                 className="w-3 h-3 rounded-full shrink-0 border border-[#321E14]/40"
@@ -64,13 +64,13 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
               type="button"
               onClick={() => setActiveTab(null)}
               aria-label={t.characterCloseAria}
-              className="w-9 h-9 rounded-xl bg-[#E8EFCF] border border-[#321E14]/30 text-[#321E14] flex items-center justify-center hover:bg-[#FAD282] transition-colors cursor-pointer shrink-0"
+              className="w-11 h-11 rounded-xl bg-[#E8EFCF] border border-[#321E14]/30 text-[#321E14] flex items-center justify-center hover:bg-[#FAD282] transition-colors cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="mt-3 grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-64 overflow-y-auto pr-0.5">
+          <div className="mt-2.5 grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-[38dvh] sm:max-h-64 overflow-y-auto pr-0.5">
             {CHARACTER_IDS.map((charId) => {
               const isSelected = seatCharacters[activeTab] === charId;
               const imgUrl = gallery?.[charId];
@@ -82,7 +82,7 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
                     onSelectCharacter(activeTab, charId);
                     setActiveTab(null);
                   }}
-                  className={`relative flex flex-col items-center gap-1 p-2 rounded-2xl border-2 transition-colors cursor-pointer text-center ${
+                  className={`relative flex flex-col items-center gap-1 p-2 min-h-[84px] rounded-2xl border-2 transition-colors cursor-pointer text-center ${
                     isSelected
                       ? 'bg-[#FAD282] border-[#321E14]'
                       : 'bg-[#FFF9ED] border-[#321E14]/20 hover:border-[#321E14]/60 hover:bg-[#FFF3D6]'
@@ -94,7 +94,7 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
                     </span>
                   )}
                   <div
-                    className="w-11 h-11 rounded-xl flex items-center justify-center border border-[#321E14]/15"
+                    className="w-10 h-10 rounded-xl flex items-center justify-center border border-[#321E14]/15"
                     style={{ backgroundColor: SEAT_THEMES[activeTab].light }}
                   >
                     {imgUrl ? (
@@ -102,14 +102,14 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
                         src={imgUrl}
                         alt={t.characterNames[charId]}
                         draggable={false}
-                        className="w-9 h-9 object-contain"
+                        className="w-8 h-8 object-contain"
                       />
                     ) : (
                       <HorsePiece
                         seat={activeTab}
                         horseId={0}
                         character={charId}
-                        size={36}
+                        size={32}
                         lang={lang}
                       />
                     )}
@@ -131,7 +131,7 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
       <div
         role="group"
         aria-label={t.characterSelectorTitle}
-        className="grid grid-cols-4 gap-1.5 sm:gap-2 bg-[#FAF0DC]/95 border-2 border-[#321E14] rounded-2xl p-1.5 shadow-xl"
+        className="grid grid-cols-4 gap-1 sm:gap-2 bg-[#FAF0DC]/95 border-2 border-[#321E14] rounded-2xl p-1.5 shadow-xl"
       >
         {DISPLAY_SEATS.map((seat) => {
           const theme = SEAT_THEMES[seat];
@@ -146,7 +146,7 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
               onClick={() => handleTabClick(seat)}
               disabled={!editable}
               aria-expanded={isOpen}
-              className={`flex items-center gap-1.5 sm:gap-2 px-2 py-1.5 rounded-xl border transition-colors min-w-0 text-left ${
+              className={`flex items-center gap-1 sm:gap-2 px-1.5 sm:px-2 min-h-[44px] py-1 rounded-xl border transition-colors min-w-0 text-left ${
                 isOpen
                   ? 'bg-[#FAD282] border-[#321E14]'
                   : editable
@@ -155,14 +155,14 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
               }`}
             >
               <div
-                className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border border-[#321E14]/20"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center shrink-0 border border-[#321E14]/20"
                 style={{ backgroundColor: theme.light }}
               >
                 <HorsePiece
                   seat={seat}
                   horseId={0}
                   character={charId}
-                  size={26}
+                  size={24}
                   lang={lang}
                 />
               </div>

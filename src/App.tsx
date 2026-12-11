@@ -4,6 +4,8 @@ import {
   Check,
   Compass,
   Copy,
+  Dices,
+  History,
   MessageSquare,
   Pause,
   Send,
@@ -17,6 +19,12 @@ import {
   type CharacterId,
 } from './game/characters.ts';
 import {
+  readPlayerProfile,
+  recordMatchOutcome,
+  writePlayerProfile,
+  type PlayerProfile,
+} from './game/playerProfile.ts';
+import {
   applyMove,
   applyRoll,
   chooseBotMove,
@@ -24,6 +32,7 @@ import {
   getLegalMoves,
   resolveNoMoves,
   rollDiceValues,
+  type BotDifficulty,
   type DiceMode,
   type GameState,
   type MoveOption,
@@ -37,6 +46,7 @@ import type {
 import { ThreeBoardCanvas, type SceneMode } from './scene/ThreeBoardCanvas.tsx';
 import { ScreenOverlays, type PreGameScreen } from './components/ScreenOverlays.tsx';
 import { HorsePiece } from './components/HorsePiece.tsx';
+import { DieFace } from './components/DiceTray.tsx';
 import { RulesModal } from './components/RulesModal.tsx';
 import { PauseModal, VictoryModal } from './components/GameModals.tsx';
 import { LanguageSwitcher } from './components/LanguageSwitcher.tsx';
@@ -45,12 +55,15 @@ import {
   I18N,
   LANG_OPTIONS,
   createLocalizedPlayers,
+  formatGameLog,
   readStoredLang,
   writeStoredLang,
   type Lang,
 } from './i18n.ts';
 
 type AppScreen = 'PREGAME' | 'PLAYING' | 'PAUSED';
+
+const ACTIVE_ROOM_KEY = 'co_ca_ngua_active_room';
 
 function getOrCreateClientId(): string {
   const key = 'co_ca_ngua_client_id';
@@ -65,36 +78,56 @@ export default function App() {
   const [lang, setLang] = useState<Lang>(() => readStoredLang());
   const t = I18N[lang];
 
+  const [playerProfile, setPlayerProfile] = useState<PlayerProfile>(() =>
+    readPlayerProfile()
+  );
+
   const [screen, setScreen] = useState<AppScreen>('PREGAME');
   const [preGameScreen, setPreGameScreen] = useState<PreGameScreen>('HOME');
 
   const [seatCharacters, setSeatCharacters] = useState<Record<SeatIndex, CharacterId>>(() =>
     readStoredCharacters()
   );
-  const [localPlayers, setLocalPlayers] = useState<Record<SeatIndex, PlayerConfig>>(() =>
-    createLocalizedPlayers(readStoredLang(), readStoredCharacters())
-  );
+  const [localPlayers, setLocalPlayers] = useState<Record<SeatIndex, PlayerConfig>>(() => {
+    const prof = readPlayerProfile();
+    return createLocalizedPlayers(
+      readStoredLang(),
+      readStoredCharacters(),
+      prof.displayName,
+      prof.botDifficulty
+    );
+  });
   const [localDiceMode, setLocalDiceMode] = useState<DiceMode>('two');
 
   // Local game state
-  const [localGameState, setLocalGameState] = useState<GameState>(() =>
-    createInitialGameState({
+  const [localGameState, setLocalGameState] = useState<GameState>(() => {
+    const prof = readPlayerProfile();
+    return createInitialGameState({
       diceMode: 'two',
-      players: createLocalizedPlayers(readStoredLang(), readStoredCharacters()),
-    })
-  );
+      players: createLocalizedPlayers(
+        readStoredLang(),
+        readStoredCharacters(),
+        prof.displayName,
+        prof.botDifficulty
+      ),
+    });
+  });
 
   // Online multiplayer state
   const [clientId] = useState<string>(() =>
     typeof window !== 'undefined' ? getOrCreateClientId() : 'server'
   );
-  const [playerName, setPlayerName] = useState(() => I18N[readStoredLang()].defaultOnlinePlayer);
+  const [playerName, setPlayerName] = useState(
+    () => readPlayerProfile().displayName || I18N[readStoredLang()].defaultOnlinePlayer
+  );
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [mySeat, setMySeat] = useState<SeatIndex | null>(null);
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const [wsConnecting, setWsConnecting] = useState(false);
+  const [wsReconnecting, setWsReconnecting] = useState(false);
   const [chatInput, setChatInput] = useState('');
+  const [unreadChat, setUnreadChat] = useState(0);
   const [copiedRoomLink, setCopiedRoomLink] = useState(false);
 
   // 3D & HUD UI states
@@ -107,11 +140,23 @@ export default function App() {
   } | null>(null);
   const [selectedDieFilter, setSelectedDieFilter] = useState<number | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
   const [muted, setMuted] = useState(() => soundFx.muted);
   const [rulesOpen, setRulesOpen] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
   const pendingActionRef = useRef<ClientToServerMessage | null>(null);
+  const intentionalLeaveRef = useRef(false);
+  const activeRoomCodeRef = useRef<string | null>(null);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const reconnectAttemptRef = useRef(0);
+  const playerNameRef = useRef(playerName);
+  playerNameRef.current = playerName;
+  const chatOpenRef = useRef(chatOpen);
+  chatOpenRef.current = chatOpen;
+  const langRef = useRef(lang);
+  langRef.current = lang;
+  const recordedWinRef = useRef<string | null>(null);
 
   const isOnline = Boolean(room && room.status === 'PLAYING');
   const activeGameState: GameState =
@@ -127,6 +172,17 @@ export default function App() {
     }
     return 'SHOWCASE';
   }, [screen, activeGameState.phase]);
+
+  // Unlock Web Audio API on first user gesture for mobile Safari/Chrome
+  useEffect(() => {
+    const unlockAudio = () => soundFx.unlock();
+    window.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
+    window.addEventListener('keydown', unlockAudio, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+  }, []);
 
   // Sync document.body.dataset.state for deterministic lifecycle & verification
   useEffect(() => {
@@ -150,17 +206,110 @@ export default function App() {
     document.title = I18N[lang].docTitle;
   }, [lang]);
 
+  // Record career match outcome once per completed match
+  useEffect(() => {
+    if (screen === 'PREGAME' || activeGameState.phase !== 'GAME_OVER' || activeGameState.winner === null) {
+      if (activeGameState.phase !== 'GAME_OVER') {
+        recordedWinRef.current = null;
+      }
+      return;
+    }
+    const matchSig = `${room?.roomCode ?? 'local'}-${activeGameState.stats.turns}-${activeGameState.winner}`;
+    if (recordedWinRef.current === matchSig) return;
+    recordedWinRef.current = matchSig;
+
+    const myActiveSeat: SeatIndex = isOnline && mySeat !== null ? mySeat : 3;
+    const myPlayer = activeGameState.players[myActiveSeat];
+    if (myPlayer && myPlayer.control === 'human') {
+      const won = activeGameState.winner === myActiveSeat;
+      const myKicks = activeGameState.stats.kicksBySeat[myActiveSeat] ?? 0;
+      setPlayerProfile(recordMatchOutcome(won, myKicks));
+    }
+  }, [screen, activeGameState.phase, activeGameState.winner, activeGameState.stats.turns, activeGameState.stats.kicksBySeat, activeGameState.players, isOnline, mySeat, room?.roomCode]);
+
+  // Play a gentle turn chime when it becomes the local human's turn to roll
+  const prevTurnMarkerRef = useRef<string>('');
+  useEffect(() => {
+    if (screen !== 'PLAYING' || activeGameState.phase !== 'ROLL') return;
+    const marker = `${activeGameState.currentSeat}-${activeGameState.stats.turns}-${activeGameState.consecutiveBonusRolls}`;
+    if (prevTurnMarkerRef.current === marker) return;
+    const isInitialStart = prevTurnMarkerRef.current === '';
+    prevTurnMarkerRef.current = marker;
+    if (isInitialStart) return;
+
+    const activePlayer = activeGameState.players[activeGameState.currentSeat];
+    if (activePlayer.control === 'human' && (!isOnline || mySeat === activeGameState.currentSeat)) {
+      soundFx.playTurnStart();
+    }
+  }, [
+    screen,
+    activeGameState.phase,
+    activeGameState.currentSeat,
+    activeGameState.stats.turns,
+    activeGameState.consecutiveBonusRolls,
+    activeGameState.players,
+    isOnline,
+    mySeat,
+  ]);
+
   const handleChangeLang = useCallback(
     (nextLang: Lang) => {
       writeStoredLang(nextLang);
       setLang(nextLang);
-      setLocalPlayers(createLocalizedPlayers(nextLang, seatCharacters));
+      setLocalPlayers((prev) => {
+        const defaults = createLocalizedPlayers(
+          nextLang,
+          seatCharacters,
+          playerProfile.displayName,
+          playerProfile.botDifficulty
+        );
+        const merged = { ...defaults };
+        CLOCKWISE_SEATS.forEach((s) => {
+          merged[s] = {
+            ...defaults[s],
+            control: prev[s].control,
+          };
+        });
+        return merged;
+      });
       setPlayerName((prev) => {
         const defaults = new Set(Object.values(I18N).map((item) => item.defaultOnlinePlayer));
         return defaults.has(prev) ? I18N[nextLang].defaultOnlinePlayer : prev;
       });
     },
-    [seatCharacters]
+    [seatCharacters, playerProfile.displayName, playerProfile.botDifficulty]
+  );
+
+  const handleChangePlayerName = useCallback(
+    (name: string) => {
+      setPlayerName(name);
+      const nextProf: PlayerProfile = {
+        ...playerProfile,
+        displayName: name.slice(0, 24),
+      };
+      setPlayerProfile(nextProf);
+      writePlayerProfile(nextProf);
+    },
+    [playerProfile]
+  );
+
+  const handleChangeBotDifficulty = useCallback(
+    (diff: BotDifficulty) => {
+      const nextProf: PlayerProfile = {
+        ...playerProfile,
+        botDifficulty: diff,
+      };
+      setPlayerProfile(nextProf);
+      writePlayerProfile(nextProf);
+      setLocalPlayers((prev) => {
+        const next = { ...prev };
+        CLOCKWISE_SEATS.forEach((s) => {
+          next[s] = { ...next[s], botDifficulty: diff };
+        });
+        return next;
+      });
+    },
+    [playerProfile]
   );
 
   const handleChangeSeatCharacter = useCallback(
@@ -186,41 +335,21 @@ export default function App() {
     []
   );
 
-  // Handle ?autostart=1 and ?room=CODE query parameters on load
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const roomParam = params.get('room');
-    if (roomParam) {
-      setJoinCodeInput(roomParam.toUpperCase());
-      setPreGameScreen('ONLINE_ENTRY');
-      return;
-    }
-    if (params.get('autostart') === '1') {
-      const fresh = createInitialGameState({
-        diceMode: 'two',
-        players: createLocalizedPlayers(readStoredLang(), readStoredCharacters()),
-      });
-      setLocalGameState(fresh);
-      setScreen('PLAYING');
+  const updateRoomUrlParam = useCallback((code: string | null) => {
+    try {
+      const url = new URL(window.location.href);
+      if (code) {
+        url.searchParams.set('room', code);
+        window.sessionStorage.setItem(ACTIVE_ROOM_KEY, code);
+      } else {
+        url.searchParams.delete('room');
+        window.sessionStorage.removeItem(ACTIVE_ROOM_KEY);
+      }
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore history errors
     }
   }, []);
-
-  const triggerMoveFeedback = useCallback(
-    (kind: MoveOption['kind'], kicked: boolean, won: boolean) => {
-      if (won) {
-        soundFx.playVictory();
-      } else if (kicked) {
-        soundFx.playKick();
-      } else if (kind === 'DEPLOY') {
-        soundFx.playDeploy();
-      } else if (kind === 'ENTER_FINISH' || kind === 'CLIMB_FINISH') {
-        soundFx.playFinishSlot();
-      } else {
-        soundFx.playHop();
-      }
-    },
-    []
-  );
 
   // WebSocket helper
   const sendWs = useCallback((msg: ClientToServerMessage) => {
@@ -235,6 +364,12 @@ export default function App() {
   const ensureWsAndSend = useCallback(
     (initialMsg: ClientToServerMessage) => {
       setOnlineError(null);
+      intentionalLeaveRef.current = false;
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+
       if (sendWs(initialMsg)) return;
 
       setWsConnecting(true);
@@ -245,6 +380,8 @@ export default function App() {
 
       ws.onopen = () => {
         setWsConnecting(false);
+        setWsReconnecting(false);
+        reconnectAttemptRef.current = 0;
         if (pendingActionRef.current) {
           ws.send(JSON.stringify(pendingActionRef.current));
           pendingActionRef.current = null;
@@ -261,12 +398,21 @@ export default function App() {
 
         if (msg.type === 'room:error') {
           setOnlineError(msg.message);
+          if (activeRoomCodeRef.current && msg.message.includes(activeRoomCodeRef.current)) {
+            activeRoomCodeRef.current = null;
+            setRoom(null);
+            setWsReconnecting(false);
+            updateRoomUrlParam(null);
+          }
           return;
         }
 
         if (msg.type === 'room:joined') {
+          activeRoomCodeRef.current = msg.roomCode;
+          updateRoomUrlParam(msg.roomCode);
           setRoom(msg.room);
           setMySeat(msg.mySeat);
+          setUnreadChat(0);
           if (msg.room.status === 'PLAYING') {
             setScreen('PLAYING');
           } else {
@@ -301,13 +447,20 @@ export default function App() {
             soundFx.playVictory();
           } else if (msg.event === 'moved') {
             soundFx.playHop();
+          } else if (msg.event === 'chat') {
+            if (!chatOpenRef.current) {
+              setUnreadChat((c) => c + 1);
+              soundFx.playChatPing();
+            }
           }
         }
       };
 
       ws.onerror = () => {
         setWsConnecting(false);
-        setOnlineError(I18N[lang].wsConnectError);
+        if (!activeRoomCodeRef.current) {
+          setOnlineError(I18N[langRef.current].wsConnectError);
+        }
       };
 
       ws.onclose = () => {
@@ -315,17 +468,90 @@ export default function App() {
         if (wsRef.current === ws) {
           wsRef.current = null;
         }
+        const roomToRecover = activeRoomCodeRef.current;
+        if (roomToRecover && !intentionalLeaveRef.current) {
+          setWsReconnecting(true);
+          const delay = Math.min(8000, 1000 * Math.pow(1.6, reconnectAttemptRef.current));
+          reconnectAttemptRef.current += 1;
+          reconnectTimerRef.current = window.setTimeout(() => {
+            ensureWsAndSend({
+              type: 'room:join',
+              roomCode: roomToRecover,
+              playerName: playerNameRef.current || I18N[langRef.current].defaultOnlinePlayer,
+              clientId,
+            });
+          }, delay);
+        }
       };
     },
-    [clientId, sendWs]
+    [clientId, sendWs, updateRoomUrlParam]
   );
 
-  // Clean up WebSocket on unmount
+  // Handle ?autostart=1, ?room=CODE, and page reload auto-rejoin on load
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = params.get('room');
+    const storedActiveRoom = window.sessionStorage.getItem(ACTIVE_ROOM_KEY);
+
+    if (roomParam) {
+      const cleanCode = roomParam.trim().toUpperCase();
+      setJoinCodeInput(cleanCode);
+      if (storedActiveRoom && storedActiveRoom === cleanCode) {
+        ensureWsAndSend({
+          type: 'room:join',
+          roomCode: cleanCode,
+          playerName: playerNameRef.current || I18N[langRef.current].defaultOnlinePlayer,
+          clientId,
+        });
+      } else {
+        setPreGameScreen('ONLINE_ENTRY');
+      }
+      return;
+    }
+
+    if (params.get('autostart') === '1') {
+      const prof = readPlayerProfile();
+      const fresh = createInitialGameState({
+        diceMode: 'two',
+        players: createLocalizedPlayers(
+          readStoredLang(),
+          readStoredCharacters(),
+          prof.displayName,
+          prof.botDifficulty
+        ),
+      });
+      setLocalGameState(fresh);
+      setScreen('PLAYING');
+    }
+  }, [clientId, ensureWsAndSend]);
+
+  // Clean up WebSocket & timers on unmount
   useEffect(() => {
     return () => {
+      intentionalLeaveRef.current = true;
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+      }
       wsRef.current?.close();
     };
   }, []);
+
+  const triggerMoveFeedback = useCallback(
+    (kind: MoveOption['kind'], kicked: boolean, won: boolean) => {
+      if (won) {
+        soundFx.playVictory();
+      } else if (kicked) {
+        soundFx.playKick();
+      } else if (kind === 'DEPLOY') {
+        soundFx.playDeploy();
+      } else if (kind === 'ENTER_FINISH' || kind === 'CLIMB_FINISH') {
+        soundFx.playFinishSlot();
+      } else {
+        soundFx.playHop();
+      }
+    },
+    []
+  );
 
   // Local AI & NO_MOVES automation loop
   useEffect(() => {
@@ -334,6 +560,7 @@ export default function App() {
     if (gs.phase === 'GAME_OVER') return;
 
     if (gs.phase === 'NO_MOVES') {
+      soundFx.playNoMoves();
       const timer = setTimeout(() => {
         setLocalGameState((prev) => resolveNoMoves(prev));
         setSelectedHorse(null);
@@ -484,7 +711,12 @@ export default function App() {
   );
 
   const handleStartVsAiOrQuick = useCallback(() => {
-    const aiPlayers = createLocalizedPlayers(lang, seatCharacters);
+    const aiPlayers = createLocalizedPlayers(
+      lang,
+      seatCharacters,
+      playerProfile.displayName,
+      playerProfile.botDifficulty
+    );
     setLocalPlayers(aiPlayers);
     const fresh = createInitialGameState({
       diceMode: localDiceMode,
@@ -493,16 +725,21 @@ export default function App() {
     setLocalGameState(fresh);
     setSelectedHorse(null);
     setSelectedDieFilter(null);
+    setLogOpen(false);
     setScreen('PLAYING');
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-  }, [localDiceMode, lang, seatCharacters]);
+  }, [localDiceMode, lang, seatCharacters, playerProfile.displayName, playerProfile.botDifficulty]);
 
   const handleStartLocalCustom = useCallback(() => {
     const withChars = { ...localPlayers };
     CLOCKWISE_SEATS.forEach((s) => {
-      withChars[s] = { ...withChars[s], character: seatCharacters[s] };
+      withChars[s] = {
+        ...withChars[s],
+        character: seatCharacters[s],
+        botDifficulty: playerProfile.botDifficulty,
+      };
     });
     const fresh = createInitialGameState({
       diceMode: localDiceMode,
@@ -511,11 +748,12 @@ export default function App() {
     setLocalGameState(fresh);
     setSelectedHorse(null);
     setSelectedDieFilter(null);
+    setLogOpen(false);
     setScreen('PLAYING');
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-  }, [localDiceMode, localPlayers, seatCharacters]);
+  }, [localDiceMode, localPlayers, seatCharacters, playerProfile.botDifficulty]);
 
   const handleRestart = useCallback(() => {
     setSelectedHorse(null);
@@ -527,7 +765,11 @@ export default function App() {
     }
     const withChars = { ...localPlayers };
     CLOCKWISE_SEATS.forEach((s) => {
-      withChars[s] = { ...withChars[s], character: seatCharacters[s] };
+      withChars[s] = {
+        ...withChars[s],
+        character: seatCharacters[s],
+        botDifficulty: playerProfile.botDifficulty,
+      };
     });
     const fresh = createInitialGameState({
       diceMode: localDiceMode,
@@ -535,20 +777,34 @@ export default function App() {
     });
     setLocalGameState(fresh);
     setScreen('PLAYING');
-  }, [isOnline, sendWs, localDiceMode, localPlayers, seatCharacters]);
+  }, [isOnline, sendWs, localDiceMode, localPlayers, seatCharacters, playerProfile.botDifficulty]);
+
+  const handleBackToLobby = useCallback(() => {
+    if (!isOnline || !isHost) return;
+    setSelectedHorse(null);
+    setSelectedDieFilter(null);
+    setChatOpen(false);
+    setLogOpen(false);
+    sendWs({ type: 'game:restart', backToLobby: true });
+  }, [isOnline, isHost, sendWs]);
 
   const handleQuitToTitle = useCallback(() => {
     setSelectedHorse(null);
     setSelectedDieFilter(null);
     setChatOpen(false);
+    setLogOpen(false);
     if (room) {
+      intentionalLeaveRef.current = true;
+      activeRoomCodeRef.current = null;
+      setWsReconnecting(false);
+      updateRoomUrlParam(null);
       sendWs({ type: 'room:leave' });
       setRoom(null);
       setMySeat(null);
     }
     setScreen('PREGAME');
     setPreGameScreen('HOME');
-  }, [room, sendWs]);
+  }, [room, sendWs, updateRoomUrlParam]);
 
   const toggleMute = useCallback(() => {
     setMuted((prev) => {
@@ -655,8 +911,10 @@ export default function App() {
     return seatCharacters;
   }, [room, seatCharacters]);
 
+  const showTwoDice = activeGameState.diceMode === 'two';
+
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#AA6048] select-none">
+    <div className="relative w-screen h-[100dvh] overflow-hidden bg-[#AA6048] select-none">
       {/* Full-Viewport 3D Toy Tabletop & Cosmic Victory Canvas */}
       <div className="fixed inset-0 z-0">
         <ThreeBoardCanvas
@@ -694,6 +952,9 @@ export default function App() {
           }
           localDiceMode={localDiceMode}
           onChangeLocalDiceMode={setLocalDiceMode}
+          botDifficulty={playerProfile.botDifficulty}
+          onChangeBotDifficulty={handleChangeBotDifficulty}
+          playerProfile={playerProfile}
           onStartQuickPlay={handleStartVsAiOrQuick}
           onStartVsAi={handleStartVsAiOrQuick}
           onStartLocalCustom={handleStartLocalCustom}
@@ -701,7 +962,7 @@ export default function App() {
           muted={muted}
           onToggleMute={toggleMute}
           playerName={playerName}
-          onChangePlayerName={setPlayerName}
+          onChangePlayerName={handleChangePlayerName}
           joinCodeInput={joinCodeInput}
           onChangeJoinCodeInput={setJoinCodeInput}
           room={room}
@@ -744,26 +1005,26 @@ export default function App() {
         />
       )}
 
-      {/* SCREEN 04 — Pure 3D Tabletop HUD (No bottom control panel; click dice directly on board) */}
+      {/* SCREEN 04 — Pure 3D Tabletop HUD */}
       {screen !== 'PREGAME' && activeGameState.phase !== 'GAME_OVER' && (
-        <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4">
+        <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           {/* Top HUD Bar */}
-          <header className="flex flex-col gap-2">
+          <header className="flex flex-col gap-1.5 sm:gap-2">
             <div className="flex items-center justify-between gap-2">
               {/* Active Turn Banner */}
               <div
-                className="pointer-events-auto flex items-center gap-2.5 px-3 py-2 rounded-2xl bg-[#FAF0DC] border-2 shadow-lg min-w-0"
+                className="pointer-events-auto flex items-center gap-2 sm:gap-2.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-2xl bg-[#FAF0DC] border-2 shadow-lg min-w-0"
                 style={{ borderColor: currentTheme.primary }}
               >
                 <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border border-[#321E14]/15"
+                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center shrink-0 border border-[#321E14]/15"
                   style={{ backgroundColor: currentTheme.light }}
                 >
                   <HorsePiece
                     seat={activeGameState.currentSeat}
                     horseId={0}
                     character={currentPlayer.character ?? activeSeatCharacters[activeGameState.currentSeat]}
-                    size={28}
+                    size={26}
                     lang={lang}
                   />
                 </div>
@@ -781,7 +1042,7 @@ export default function App() {
                       </span>
                     )}
                   </div>
-                  <div className="font-display text-sm sm:text-base font-extrabold text-[#321E14] truncate">
+                  <div className="font-display text-xs sm:text-base font-extrabold text-[#321E14] truncate max-w-[125px] sm:max-w-[200px]">
                     {currentPlayer.name}
                     {isOnline && mySeat === activeGameState.currentSeat ? ` ${t.youTag}` : ''}
                   </div>
@@ -864,17 +1125,30 @@ export default function App() {
                 })}
               </div>
 
-              {/* Right Utility Buttons */}
-              <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+              {/* Right Utility Buttons (>=44px mobile touch targets) */}
+              <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
                 <div className="hidden sm:block">
                   <LanguageSwitcher lang={lang} onChange={handleChangeLang} compact />
                 </div>
                 <button
                   type="button"
+                  onClick={() => setLogOpen((o) => !o)}
+                  aria-label={t.matchLogButton}
+                  title={t.matchLogTitle}
+                  className={`w-11 h-11 rounded-2xl border flex items-center justify-center shadow-md transition-colors cursor-pointer ${
+                    logOpen
+                      ? 'bg-[#321E14] border-[#321E14] text-[#FAF0DC]'
+                      : 'bg-[#FAF0DC] border-[#321E14]/35 text-[#321E14] hover:bg-[#FAD282]'
+                  }`}
+                >
+                  <History className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
                   onClick={() => setCameraResetSignal((n) => n + 1)}
                   aria-label={t.resetCameraTitle}
                   title={t.resetCameraTitle}
-                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
+                  className="w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
                 >
                   <Compass className="w-4 h-4" />
                 </button>
@@ -883,7 +1157,7 @@ export default function App() {
                   onClick={() => setRulesOpen(true)}
                   aria-label={t.rulesButton}
                   title={t.rulesButton}
-                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
+                  className="hidden sm:flex w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
                 >
                   <BookOpen className="w-4 h-4" />
                 </button>
@@ -892,7 +1166,7 @@ export default function App() {
                   onClick={toggleMute}
                   aria-label={muted ? t.muteOn : t.muteOff}
                   title={muted ? `${t.muteOn} (M)` : `${t.muteOff} (M)`}
-                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
+                  className="w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
                 >
                   {muted ? (
                     <VolumeX className="w-4 h-4" />
@@ -905,7 +1179,7 @@ export default function App() {
                   onClick={() => setScreen('PAUSED')}
                   aria-label={t.pauseTitle}
                   title={t.pauseTitle}
-                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
+                  className="w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
                 >
                   <Pause className="w-4 h-4" />
                 </button>
@@ -913,7 +1187,7 @@ export default function App() {
             </div>
 
             {/* Mobile / Tablet Compact 4-Seat Strip */}
-            <div className="grid grid-cols-4 lg:hidden gap-1.5 pointer-events-auto">
+            <div className="grid grid-cols-4 lg:hidden gap-1 pointer-events-auto">
               {CLOCKWISE_SEATS.map((seat) => {
                 const player = activeGameState.players[seat];
                 const theme = SEAT_THEMES[seat];
@@ -921,7 +1195,7 @@ export default function App() {
                   return (
                     <div
                       key={seat}
-                      className="px-2 py-1 rounded-xl border border-[#321E14]/25 bg-[#FAF0DC]/70 text-[11px] font-semibold text-[#5B4435] text-center truncate opacity-60"
+                      className="px-1.5 py-1 rounded-xl border border-[#321E14]/25 bg-[#FAF0DC]/70 text-[10px] font-semibold text-[#5B4435] text-center truncate opacity-60"
                     >
                       {t.closedSeat}
                     </div>
@@ -947,7 +1221,7 @@ export default function App() {
                       style={{ backgroundColor: theme.primary }}
                       aria-hidden="true"
                     />
-                    <span className="text-[11px] font-bold text-[#321E14] whitespace-nowrap truncate">
+                    <span className="text-[10px] font-bold text-[#321E14] whitespace-nowrap truncate">
                       {t.seatShortNames[seat]}
                     </span>
                     <span className="font-mono text-[10px] font-extrabold text-[#5B4435] tabular-nums shrink-0">
@@ -957,8 +1231,9 @@ export default function App() {
                 );
               })}
             </div>
+
             {isOnline && room && (
-              <div className="flex lg:hidden justify-start pointer-events-auto">
+              <div className="flex sm:hidden justify-between items-center gap-2 pointer-events-auto">
                 <button
                   type="button"
                   onClick={handleCopyRoomLink}
@@ -968,10 +1243,45 @@ export default function App() {
                 </button>
               </div>
             )}
+
+            {wsReconnecting && (
+              <div className="pointer-events-auto self-center px-3.5 py-1.5 rounded-full bg-[#FAB4B4] border border-[#321E14] text-xs font-bold text-[#321E14] shadow-md">
+                {t.reconnectingBanner}
+              </div>
+            )}
           </header>
 
-          {/* Subtle Bottom Whisper Prompt + Online Chat Toggle (No Control Panel) */}
-          <div className="flex flex-col items-center gap-2 pb-1">
+          {/* Bottom Interactive Action Bar + Optional Popover Drawers */}
+          <div className="flex flex-col items-center gap-2 pb-0.5">
+            {logOpen && (
+              <div className="pointer-events-auto w-full max-w-md bg-[#FAF0DC]/96 border-2 border-[#321E14] rounded-2xl p-3 shadow-xl space-y-1.5">
+                <div className="flex items-center justify-between pb-1.5 border-b border-[#321E14]/15">
+                  <span className="font-display text-xs font-extrabold uppercase tracking-wide text-[#321E14]">
+                    {t.matchLogTitle}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setRulesOpen(true)}
+                    className="sm:hidden text-xs font-bold text-[#F15F57] cursor-pointer"
+                  >
+                    {t.rulesButton}
+                  </button>
+                </div>
+                <div className="max-h-36 overflow-y-auto space-y-1.5 text-xs text-[#321E14] pr-1">
+                  {activeGameState.logs.slice(0, 12).map((entry) => (
+                    <div key={entry.id} className="flex items-start gap-2">
+                      <span
+                        className="w-2 h-2 rounded-full mt-1.5 shrink-0"
+                        style={{ backgroundColor: SEAT_THEMES[entry.seat].primary }}
+                        aria-hidden="true"
+                      />
+                      <span className="leading-snug">{formatGameLog(lang, entry)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {isOnline && room && chatOpen && (
               <div className="pointer-events-auto w-full max-w-md bg-[#FAF0DC] border-2 border-[#321E14] rounded-2xl p-3 shadow-xl space-y-2">
                 <div className="flex flex-wrap gap-1.5">
@@ -987,8 +1297,8 @@ export default function App() {
                   ))}
                 </div>
                 {room.chat.length > 0 && (
-                  <div className="max-h-20 overflow-y-auto space-y-1 text-xs text-[#321E14]">
-                    {room.chat.slice(-4).map((msg) => (
+                  <div className="max-h-24 overflow-y-auto space-y-1 text-xs text-[#321E14]">
+                    {room.chat.slice(-6).map((msg) => (
                       <div key={msg.id}>
                         <strong>{msg.sender}:</strong> {msg.text}
                       </div>
@@ -1009,12 +1319,12 @@ export default function App() {
                     onChange={(e) => setChatInput(e.target.value)}
                     placeholder={t.chatPlaceholder}
                     aria-label={t.chatPlaceholder}
-                    className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-[#321E14]/35 bg-[#FFF9ED] text-xs font-medium text-[#321E14] focus:outline-none focus:border-[#321E14]"
+                    className="flex-1 min-w-0 h-11 px-3 rounded-xl border border-[#321E14]/35 bg-[#FFF9ED] text-xs font-medium text-[#321E14] focus:outline-none focus:border-[#321E14]"
                   />
                   <button
                     type="submit"
                     aria-label={t.chatSendAria}
-                    className="w-11 h-10 rounded-xl bg-[#321E14] text-[#FAF0DC] flex items-center justify-center hover:bg-[#462B1D] cursor-pointer shrink-0"
+                    className="w-11 h-11 rounded-xl bg-[#321E14] text-[#FAF0DC] flex items-center justify-center hover:bg-[#462B1D] cursor-pointer shrink-0"
                   >
                     <Send className="w-4 h-4" />
                   </button>
@@ -1022,22 +1332,73 @@ export default function App() {
               </div>
             )}
 
-            <div className="flex items-center justify-center gap-2 flex-wrap">
-              <div className="pointer-events-auto inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#FAF0DC]/95 border border-[#321E14]/45 text-xs sm:text-sm font-bold text-[#321E14] shadow-md">
-                <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                  style={{
-                    backgroundColor:
-                      canHumanAct && activeGameState.phase === 'ROLL'
-                        ? '#F15F57'
-                        : currentTheme.primary,
-                  }}
-                  aria-hidden="true"
-                />
-                <span>
-                  {canHumanAct && activeGameState.phase === 'ROLL'
-                    ? t.promptRollDice
-                    : canHumanAct && activeGameState.phase === 'MOVE'
+            <div className="flex items-center justify-center gap-1.5 sm:gap-2 flex-wrap max-w-full">
+              {/* Compact Tactile Dice + Roll Button + Whisper Prompt */}
+              <div className="pointer-events-auto inline-flex items-center gap-2 px-3 sm:px-3.5 py-1.5 rounded-2xl bg-[#FAF0DC]/95 border-2 border-[#321E14]/45 text-xs sm:text-sm font-bold text-[#321E14] shadow-lg max-w-full">
+                {/* Interactive Dice Faces */}
+                <div className="flex items-center gap-1 shrink-0">
+                  {(showTwoDice
+                    ? activeGameState.lastDice.slice(0, 2)
+                    : activeGameState.lastDice.slice(0, 1)
+                  ).map((val, idx) => {
+                    const isRemaining =
+                      activeGameState.phase === 'MOVE' &&
+                      activeGameState.remainingDice.some(
+                        (rem, rIdx) => rem === val && (rIdx === idx || activeGameState.remainingDice.length === 1)
+                      );
+                    const canFilter =
+                      canHumanAct &&
+                      activeGameState.phase === 'MOVE' &&
+                      activeGameState.remainingDice.length === 2 &&
+                      activeGameState.remainingDice[0] !== activeGameState.remainingDice[1];
+                    const remIdx = canFilter
+                      ? activeGameState.remainingDice.indexOf(val)
+                      : -1;
+                    const isUsed = activeGameState.phase === 'MOVE' && !isRemaining;
+
+                    return (
+                      <div key={idx} className="scale-[0.68] -mx-2 -my-2">
+                        <DieFace
+                          value={val}
+                          rolling={rollingAnim}
+                          used={isUsed}
+                          active={remIdx >= 0 && selectedDieFilter === remIdx}
+                          onClick={
+                            canFilter && remIdx >= 0
+                              ? () =>
+                                  setSelectedDieFilter((prev) =>
+                                    prev === remIdx ? null : remIdx
+                                  )
+                              : canHumanAct && activeGameState.phase === 'ROLL'
+                                ? handleRoll
+                                : undefined
+                          }
+                          label={
+                            canFilter
+                              ? t.dieFilterTitle(val)
+                              : canHumanAct && activeGameState.phase === 'ROLL'
+                                ? t.rollDiceBtn
+                                : undefined
+                          }
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {canHumanAct && activeGameState.phase === 'ROLL' ? (
+                  <button
+                    type="button"
+                    onClick={handleRoll}
+                    disabled={rollingAnim}
+                    className="h-9 px-3.5 rounded-xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 hover:bg-[#DF4E46] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Dices className="w-4 h-4 shrink-0" />
+                    {t.rollDiceBtn}
+                  </button>
+                ) : (
+                  <span className="truncate max-w-[205px] sm:max-w-none">
+                    {canHumanAct && activeGameState.phase === 'MOVE'
                       ? selectedHorse
                         ? t.promptChooseCell
                         : t.promptPickHorse(activeGameState.remainingDice.join(' & '))
@@ -1046,47 +1407,30 @@ export default function App() {
                         : currentPlayer.control === 'bot'
                           ? t.promptBotThinking(currentPlayer.name)
                           : t.promptWaitingPlayer(currentPlayer.name)}
-                </span>
-
-                {/* Compact optional die-filter pills only when human has 2 different dice */}
-                {canHumanAct &&
-                  activeGameState.phase === 'MOVE' &&
-                  activeGameState.remainingDice.length === 2 &&
-                  activeGameState.remainingDice[0] !== activeGameState.remainingDice[1] && (
-                    <span className="inline-flex items-center gap-1 pl-1.5 border-l border-[#321E14]/20">
-                      {activeGameState.remainingDice.map((d, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() =>
-                            setSelectedDieFilter((prev) => (prev === idx ? null : idx))
-                          }
-                          className={`w-6 h-6 rounded-md font-mono text-xs font-extrabold cursor-pointer transition-colors ${
-                            selectedDieFilter === idx
-                              ? 'bg-[#F15F57] text-[#FAF0DC]'
-                              : 'bg-[#FAD282] text-[#321E14] hover:bg-[#F5C569]'
-                          }`}
-                          title={t.dieFilterTitle(d)}
-                        >
-                          {d}
-                        </button>
-                      ))}
-                    </span>
-                  )}
+                  </span>
+                )}
               </div>
 
               {isOnline && room && (
                 <button
                   type="button"
-                  onClick={() => setChatOpen((o) => !o)}
-                  className={`pointer-events-auto h-9 px-3.5 rounded-full border text-xs font-bold flex items-center gap-1.5 shadow-md cursor-pointer whitespace-nowrap ${
+                  onClick={() => {
+                    setChatOpen((o) => !o);
+                    setUnreadChat(0);
+                  }}
+                  className={`pointer-events-auto relative h-11 px-3.5 rounded-2xl border text-xs font-bold flex items-center gap-1.5 shadow-md cursor-pointer whitespace-nowrap ${
                     chatOpen
                       ? 'bg-[#321E14] border-[#321E14] text-[#FAF0DC]'
                       : 'bg-[#FAF0DC] border-[#321E14]/45 text-[#321E14] hover:bg-[#FAD282]'
                   }`}
                 >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  {t.chatButton}
+                  <MessageSquare className="w-4 h-4" />
+                  <span className="hidden sm:inline">{t.chatButton}</span>
+                  {unreadChat > 0 && !chatOpen && (
+                    <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#F15F57] text-[#FAF0DC] text-[10px] font-extrabold font-mono flex items-center justify-center">
+                      {unreadChat > 9 ? '9+' : unreadChat}
+                    </span>
+                  )}
                 </button>
               )}
             </div>
@@ -1104,6 +1448,7 @@ export default function App() {
         isHost={isHost}
         onResume={() => setScreen('PLAYING')}
         onRestart={handleRestart}
+        onBackToLobby={handleBackToLobby}
         onQuitToTitle={handleQuitToTitle}
       />
 
@@ -1117,6 +1462,7 @@ export default function App() {
           muted={muted}
           onToggleMute={toggleMute}
           onPlayAgain={handleRestart}
+          onBackToLobby={handleBackToLobby}
           onQuitToTitle={handleQuitToTitle}
         />
       )}

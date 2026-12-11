@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -8,6 +8,7 @@ import {
   Copy,
   MonitorSmartphone,
   Play,
+  Share2,
   Users,
   Volume2,
   VolumeX,
@@ -15,7 +16,8 @@ import {
 } from 'lucide-react';
 import { CLOCKWISE_SEATS, SEAT_THEMES, type SeatIndex } from '../game/boardGeometry.ts';
 import type { CharacterId } from '../game/characters.ts';
-import type { DiceMode, PlayerConfig, SeatControl } from '../game/rules.ts';
+import type { PlayerProfile } from '../game/playerProfile.ts';
+import type { BotDifficulty, DiceMode, PlayerConfig, SeatControl } from '../game/rules.ts';
 import type { RoomSnapshot } from '../game/protocol.ts';
 import { I18N, type Lang } from '../i18n.ts';
 import { CharacterSelector } from './CharacterSelector.tsx';
@@ -23,6 +25,14 @@ import { HorsePiece } from './HorsePiece.tsx';
 import { LanguageSwitcher } from './LanguageSwitcher.tsx';
 
 export type PreGameScreen = 'HOME' | 'MODE' | 'LOCAL_SETUP' | 'ONLINE_ENTRY' | 'LOBBY';
+
+interface RoomLookupState {
+  code: string;
+  exists: boolean;
+  status?: 'LOBBY' | 'PLAYING';
+  playersCount?: number;
+  openSeats?: number;
+}
 
 interface ScreenOverlaysProps {
   lang: Lang;
@@ -35,6 +45,9 @@ interface ScreenOverlaysProps {
   onUpdateLocalPlayer: (seat: SeatIndex, patch: Partial<PlayerConfig>) => void;
   localDiceMode: DiceMode;
   onChangeLocalDiceMode: (mode: DiceMode) => void;
+  botDifficulty: BotDifficulty;
+  onChangeBotDifficulty: (diff: BotDifficulty) => void;
+  playerProfile: PlayerProfile;
   onStartQuickPlay: () => void;
   onStartVsAi: () => void;
   onStartLocalCustom: () => void;
@@ -72,6 +85,9 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
   onUpdateLocalPlayer,
   localDiceMode,
   onChangeLocalDiceMode,
+  botDifficulty,
+  onChangeBotDifficulty,
+  playerProfile,
   onStartQuickPlay,
   onStartVsAi,
   onStartLocalCustom,
@@ -97,12 +113,62 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
   onStartOnline,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [roomLookup, setRoomLookup] = useState<RoomLookupState | null>(null);
   const t = I18N[lang];
 
   const activeLocalCount = CLOCKWISE_SEATS.filter(
     (s) => localPlayers[s].control !== 'off'
   ).length;
   const isHost = Boolean(room && room.hostClientId === myClientId);
+  const canNativeShare =
+    typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+  // Live room code lookup on ONLINE_ENTRY
+  useEffect(() => {
+    if (preGameScreen !== 'ONLINE_ENTRY') {
+      setRoomLookup(null);
+      return;
+    }
+    const clean = joinCodeInput.trim().toUpperCase();
+    if (clean.length < 4) {
+      setRoomLookup(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(clean)}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          setRoomLookup({ code: clean, exists: false });
+          return;
+        }
+        const data = (await res.json()) as {
+          exists: boolean;
+          status?: 'LOBBY' | 'PLAYING';
+          playersCount?: number;
+          openSeats?: number;
+        };
+        setRoomLookup({
+          code: clean,
+          exists: Boolean(data.exists),
+          status: data.status,
+          playersCount: data.playersCount,
+          openSeats: data.openSeats,
+        });
+      } catch {
+        // Ignore aborted or transient fetch errors
+      }
+    }, 240);
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [preGameScreen, joinCodeInput]);
 
   const handleCopyInvite = () => {
     if (!room) return;
@@ -112,13 +178,45 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
     setTimeout(() => setCopied(false), 1800);
   };
 
+  const handleCopyCode = () => {
+    if (!room) return;
+    navigator.clipboard?.writeText(room.roomCode).catch(() => {});
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 1800);
+  };
+
+  const handleNativeShare = () => {
+    if (!room || !canNativeShare) return;
+    const url = `${window.location.origin}${window.location.pathname}?room=${room.roomCode}`;
+    navigator
+      .share({
+        title: t.brandTitle,
+        text: `${t.inviteCodeLabel}: ${room.roomCode}`,
+        url,
+      })
+      .catch(() => {});
+  };
+
+  const isDefaultSeatName = (seat: SeatIndex, name: string): boolean => {
+    const trimmed = name.trim();
+    if (!trimmed) return true;
+    return Object.values(I18N).some((dict) => {
+      const sName = dict.seatNames[seat];
+      return (
+        trimmed === dict.defaultPlayerYou(sName) ||
+        trimmed === dict.defaultPlayerBot(sName) ||
+        trimmed === dict.defaultPlayerHuman(sName)
+      );
+    });
+  };
+
   // SCREEN 01 — HOME (3D rotating board completely open in center!)
   if (preGameScreen === 'HOME') {
     return (
-      <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-4 sm:p-7">
+      <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-3 sm:p-7 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {/* Top bar: Bold CỜ CÁ NGỰA emblem + language switcher + rules/mute buttons */}
         <header className="flex items-start justify-between gap-2 sm:gap-4">
-          <div className="pointer-events-auto flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 min-w-0">
             <svg viewBox="0 0 56 56" className="w-9 h-9 sm:w-11 sm:h-11 shrink-0" aria-hidden="true">
               <rect
                 x="3"
@@ -144,13 +242,19 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
             </svg>
             <div className="min-w-0">
               <h1
-                className="font-display text-xl sm:text-4xl font-black tracking-tight text-[#FAF0DC] whitespace-nowrap"
+                className="font-display text-lg sm:text-4xl font-black tracking-tight text-[#FAF0DC] whitespace-nowrap"
                 style={{ textShadow: '0 3px 12px rgba(50, 30, 20, 0.55)' }}
               >
                 {t.brandTitle}
               </h1>
               <p className="text-[11px] sm:text-sm font-semibold text-[#FAF0DC]/90 truncate">
                 {t.brandSubtitle}
+                {playerProfile.gamesPlayed > 0 && (
+                  <span className="hidden sm:inline font-mono tabular-nums text-[#FAD282]">
+                    {' '}
+                    · {t.careerStats(playerProfile.gamesPlayed, playerProfile.wins, playerProfile.kicks)}
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -160,16 +264,16 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
             <button
               type="button"
               onClick={onOpenRules}
-              className="h-10 sm:h-11 px-3 sm:px-4 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] font-bold text-xs sm:text-sm flex items-center gap-1.5 sm:gap-2 shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer whitespace-nowrap"
+              className="h-11 px-3 sm:px-4 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] font-bold text-xs sm:text-sm flex items-center gap-1.5 sm:gap-2 shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer whitespace-nowrap"
             >
               <BookOpen className="w-4 h-4 shrink-0" />
-              {t.rulesButton}
+              <span className="hidden xs:inline sm:inline">{t.rulesButton}</span>
             </button>
             <button
               type="button"
               onClick={onToggleMute}
               aria-label={muted ? t.muteOn : t.muteOff}
-              className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer shrink-0"
+              className="w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer shrink-0"
             >
               {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
@@ -184,28 +288,28 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
             onSelectCharacter={onChangeSeatCharacter}
           />
 
-          <div className="pointer-events-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full max-w-md sm:max-w-lg bg-[#FAF0DC]/95 border-2 border-[#321E14] rounded-3xl p-2.5 shadow-2xl">
+          <div className="pointer-events-auto flex flex-row items-center gap-2 w-full max-w-md sm:max-w-lg bg-[#FAF0DC]/95 border-2 border-[#321E14] rounded-3xl p-2 shadow-2xl">
             <button
               type="button"
               data-start="true"
               onClick={() => onNavigate('MODE')}
-              className="flex-1 h-13 sm:h-14 px-6 rounded-2xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] font-display font-extrabold text-base flex items-center justify-center gap-2 hover:bg-[#DF4E46] transition-colors cursor-pointer whitespace-nowrap"
+              className="flex-1 h-12 sm:h-14 px-3 sm:px-6 rounded-2xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] font-display font-extrabold text-sm sm:text-base flex items-center justify-center gap-1.5 sm:gap-2 hover:bg-[#DF4E46] transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Play className="w-5 h-5 fill-current" />
+              <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current shrink-0" />
               {t.startPlaying}
             </button>
 
             <button
               type="button"
               onClick={() => onNavigate('ONLINE_ENTRY')}
-              className="flex-1 h-13 sm:h-14 px-5 rounded-2xl bg-[#321E14] text-[#FAF0DC] font-display font-bold text-sm sm:text-base flex items-center justify-center gap-2 hover:bg-[#492C1E] transition-colors cursor-pointer whitespace-nowrap"
+              className="flex-1 h-12 sm:h-14 px-3 sm:px-5 rounded-2xl bg-[#321E14] text-[#FAF0DC] font-display font-bold text-xs sm:text-base flex items-center justify-center gap-1.5 sm:gap-2 hover:bg-[#492C1E] transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Users className="w-4 h-4" />
+              <Users className="w-4 h-4 shrink-0" />
               {t.playWithFriends}
             </button>
           </div>
 
-          <p className="px-4 py-1.5 rounded-full bg-[#321E14]/90 text-xs font-semibold text-[#FAF0DC] text-center shadow-md">
+          <p className="hidden sm:block px-4 py-1.5 rounded-full bg-[#321E14]/90 text-xs font-semibold text-[#FAF0DC] text-center shadow-md">
             {t.homeHint}
           </p>
         </div>
@@ -213,12 +317,12 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
     );
   }
 
-  // SCREEN 02 — GAME MODE & SUB-SCREENS (Palette Card Editorial Style)
+  // SCREEN 02 — GAME MODE & SUB-SCREENS
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center p-4 bg-[#321E14]/45 pointer-events-auto overflow-y-auto">
-      <div className="w-full max-w-2xl bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl p-5 sm:p-7 text-[#321E14]">
+    <div className="fixed inset-0 z-20 flex items-center justify-center p-3 sm:p-4 bg-[#321E14]/45 pointer-events-auto overflow-y-auto">
+      <div className="w-full max-w-2xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl p-4 sm:p-7 text-[#321E14]">
         {/* Header with Back */}
-        <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#321E14]/20">
+        <div className="flex items-center justify-between gap-2 sm:gap-3 pb-3.5 sm:pb-4 border-b border-[#321E14]/20">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -235,11 +339,11 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                 }
               }}
               aria-label={t.backLabel}
-              className="w-10 h-10 rounded-xl bg-[#E8EFCF] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center hover:bg-[#FAD282] transition-colors cursor-pointer shrink-0"
+              className="w-11 h-11 rounded-xl bg-[#E8EFCF] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center hover:bg-[#FAD282] transition-colors cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <h2 className="font-display text-xl sm:text-2xl font-extrabold text-[#321E14] truncate">
+            <h2 className="font-display text-lg sm:text-2xl font-extrabold text-[#321E14] truncate">
               {preGameScreen === 'MODE' && t.modeTitle}
               {preGameScreen === 'LOCAL_SETUP' && t.localSetupTitle}
               {preGameScreen === 'ONLINE_ENTRY' && t.onlineEntryTitle}
@@ -252,18 +356,24 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
             <button
               type="button"
               onClick={onOpenRules}
-              className="h-10 px-3.5 rounded-xl bg-[#FAD282] border border-[#321E14]/35 text-[#321E14] text-xs font-bold flex items-center gap-1.5 hover:bg-[#F5C569] cursor-pointer whitespace-nowrap"
+              className="h-11 px-3 sm:px-3.5 rounded-xl bg-[#FAD282] border border-[#321E14]/35 text-[#321E14] text-xs font-bold flex items-center gap-1.5 hover:bg-[#F5C569] cursor-pointer whitespace-nowrap"
             >
               <BookOpen className="w-3.5 h-3.5" />
-              {t.rulesButton}
+              <span className="hidden sm:inline">{t.rulesButton}</span>
             </button>
           </div>
         </div>
 
-        {/* SCREEN 02: 4-Mode Cards + Dice Rule */}
+        {/* SCREEN 02: 4-Mode Cards + Dice Rule & AI Difficulty */}
         {preGameScreen === 'MODE' && (
-          <div className="mt-5 space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="mt-4 sm:mt-5 space-y-4 sm:space-y-5">
+            {playerProfile.gamesPlayed > 0 && (
+              <div className="text-xs font-semibold text-[#5B4435] font-mono tabular-nums">
+                {t.careerStats(playerProfile.gamesPlayed, playerProfile.wins, playerProfile.kicks)}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
                 data-start="true"
@@ -276,7 +386,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                   </span>
                   <ArrowRight className="w-4 h-4 text-[#321E14]" />
                 </div>
-                <div className="mt-3 font-display text-lg font-extrabold text-[#321E14]">
+                <div className="mt-2.5 font-display text-lg font-extrabold text-[#321E14]">
                   {t.modeVsAiTitle}
                 </div>
                 <p className="mt-1 text-xs text-[#321E14]/85">
@@ -295,7 +405,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                   </span>
                   <ArrowRight className="w-4 h-4 text-[#321E14]" />
                 </div>
-                <div className="mt-3 font-display text-lg font-extrabold text-[#321E14]">
+                <div className="mt-2.5 font-display text-lg font-extrabold text-[#321E14]">
                   {t.modeOnlineTitle}
                 </div>
                 <p className="mt-1 text-xs text-[#321E14]/85">
@@ -314,7 +424,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                   </span>
                   <ArrowRight className="w-4 h-4 text-[#321E14]" />
                 </div>
-                <div className="mt-3 font-display text-lg font-extrabold text-[#321E14]">
+                <div className="mt-2.5 font-display text-lg font-extrabold text-[#321E14]">
                   {t.modeLocalTitle}
                 </div>
                 <p className="mt-1 text-xs text-[#321E14]/85">
@@ -333,7 +443,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                   </span>
                   <ArrowRight className="w-4 h-4 text-[#321E14]" />
                 </div>
-                <div className="mt-3 font-display text-lg font-extrabold text-[#321E14]">
+                <div className="mt-2.5 font-display text-lg font-extrabold text-[#321E14]">
                   {t.modeQuickTitle}
                 </div>
                 <p className="mt-1 text-xs text-[#321E14]/85">
@@ -342,34 +452,58 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
               </button>
             </div>
 
-            {/* Dice Rule Toggle */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#321E14]/20">
-              <span className="text-sm font-bold text-[#321E14]">
-                {t.defaultDiceLabel}
-              </span>
-              <div className="flex items-center gap-1 p-1 bg-[#E8EFCF] border border-[#321E14]/30 rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => onChangeLocalDiceMode('two')}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
-                    localDiceMode === 'two'
-                      ? 'bg-[#321E14] text-[#FAF0DC]'
-                      : 'text-[#321E14]'
-                  }`}
-                >
-                  {t.twoDiceTrad}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeLocalDiceMode('one')}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
-                    localDiceMode === 'one'
-                      ? 'bg-[#321E14] text-[#FAF0DC]'
-                      : 'text-[#321E14]'
-                  }`}
-                >
-                  {t.oneDice}
-                </button>
+            {/* Dice Rule & AI Difficulty Toggles */}
+            <div className="space-y-2.5 pt-3 border-t border-[#321E14]/20">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs sm:text-sm font-bold text-[#321E14]">
+                  {t.defaultDiceLabel}
+                </span>
+                <div className="flex items-center gap-1 p-1 bg-[#E8EFCF] border border-[#321E14]/30 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => onChangeLocalDiceMode('two')}
+                    className={`px-3 py-2 rounded-lg text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                      localDiceMode === 'two'
+                        ? 'bg-[#321E14] text-[#FAF0DC]'
+                        : 'text-[#321E14]'
+                    }`}
+                  >
+                    {t.twoDiceTrad}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeLocalDiceMode('one')}
+                    className={`px-3 py-2 rounded-lg text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                      localDiceMode === 'one'
+                        ? 'bg-[#321E14] text-[#FAF0DC]'
+                        : 'text-[#321E14]'
+                    }`}
+                  >
+                    {t.oneDice}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs sm:text-sm font-bold text-[#321E14]">
+                  {t.botDifficultyLabel}
+                </span>
+                <div className="flex items-center gap-1 p-1 bg-[#E8EFCF] border border-[#321E14]/30 rounded-xl">
+                  {(['casual', 'smart'] as BotDifficulty[]).map((diff) => (
+                    <button
+                      key={diff}
+                      type="button"
+                      onClick={() => onChangeBotDifficulty(diff)}
+                      className={`px-3 py-2 rounded-lg text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                        botDifficulty === diff
+                          ? 'bg-[#321E14] text-[#FAF0DC]'
+                          : 'text-[#321E14]'
+                      }`}
+                    >
+                      {diff === 'casual' ? t.botCasual : t.botSmart}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
@@ -377,8 +511,8 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
 
         {/* LOCAL PASS-AND-PLAY SETUP */}
         {preGameScreen === 'LOCAL_SETUP' && (
-          <div className="mt-5 space-y-4">
-            <div className="space-y-2.5">
+          <div className="mt-4 space-y-4">
+            <div className="space-y-2">
               {CLOCKWISE_SEATS.map((seat) => {
                 const theme = SEAT_THEMES[seat];
                 const seatName = t.seatNames[seat];
@@ -386,7 +520,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                 return (
                   <div
                     key={seat}
-                    className="flex items-center gap-3 p-2.5 rounded-2xl border border-[#321E14]/25 bg-[#FFF9ED]"
+                    className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 p-2.5 rounded-2xl border border-[#321E14]/25 bg-[#FFF9ED]"
                   >
                     <div
                       className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-[#321E14]/15"
@@ -407,25 +541,28 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                       maxLength={20}
                       aria-label={seatName}
                       onChange={(e) => onUpdateLocalPlayer(seat, { name: e.target.value })}
-                      className="flex-1 min-w-0 bg-transparent text-sm font-bold text-[#321E14] focus:outline-none border-b border-transparent focus:border-[#321E14] py-1 disabled:opacity-45"
+                      className="flex-1 min-w-[110px] bg-transparent text-sm font-bold text-[#321E14] focus:outline-none border-b border-transparent focus:border-[#321E14] py-1 disabled:opacity-45"
                     />
                     <div className="flex items-center gap-1 bg-[#E8EFCF] border border-[#321E14]/20 p-0.5 rounded-xl shrink-0">
                       {(['human', 'bot', 'off'] as SeatControl[]).map((ctrl) => (
                         <button
                           key={ctrl}
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            const shouldResetName = isDefaultSeatName(seat, player.name);
                             onUpdateLocalPlayer(seat, {
                               control: ctrl,
                               name:
-                                ctrl === 'bot'
-                                  ? t.defaultPlayerBot(seatName)
-                                  : ctrl === 'human'
-                                    ? t.defaultPlayerHuman(seatName)
-                                    : player.name,
-                            })
-                          }
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
+                                shouldResetName
+                                  ? ctrl === 'bot'
+                                    ? t.defaultPlayerBot(seatName)
+                                    : ctrl === 'human'
+                                      ? t.defaultPlayerHuman(seatName)
+                                      : player.name
+                                  : player.name,
+                            });
+                          }}
+                          className={`px-3 min-h-[38px] py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
                             player.control === ctrl
                               ? 'bg-[#321E14] text-[#FAF0DC]'
                               : 'text-[#321E14]'
@@ -438,6 +575,24 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                   </div>
                 );
               })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#321E14]/15">
+              <span className="text-xs font-bold text-[#321E14]">{t.diceModeLabel}</span>
+              <div className="flex items-center gap-1 p-1 bg-[#E8EFCF] border border-[#321E14]/25 rounded-xl">
+                {(['two', 'one'] as DiceMode[]).map((dm) => (
+                  <button
+                    key={dm}
+                    type="button"
+                    onClick={() => onChangeLocalDiceMode(dm)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
+                      localDiceMode === dm ? 'bg-[#321E14] text-[#FAF0DC]' : 'text-[#321E14]'
+                    }`}
+                  >
+                    {dm === 'two' ? t.twoDiceShort : t.oneDice}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="pt-1 flex justify-center">
@@ -459,7 +614,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
               data-start="true"
               disabled={activeLocalCount < 2}
               onClick={onStartLocalCustom}
-              className="w-full h-14 px-6 rounded-2xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] font-display font-extrabold text-base flex items-center justify-center gap-2 hover:bg-[#DF4E46] disabled:opacity-45 cursor-pointer whitespace-nowrap"
+              className="w-full h-13 sm:h-14 px-6 rounded-2xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] font-display font-extrabold text-base flex items-center justify-center gap-2 hover:bg-[#DF4E46] disabled:opacity-45 cursor-pointer whitespace-nowrap"
             >
               <Play className="w-5 h-5 fill-current" />
               {t.enter3dBoard}
@@ -488,6 +643,26 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
               />
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs sm:text-sm font-bold text-[#321E14]">
+                {t.diceModeLabel}
+              </span>
+              <div className="flex items-center gap-1 p-1 bg-[#E8EFCF] border border-[#321E14]/25 rounded-xl">
+                {(['two', 'one'] as DiceMode[]).map((dm) => (
+                  <button
+                    key={dm}
+                    type="button"
+                    onClick={() => onChangeLocalDiceMode(dm)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
+                      localDiceMode === dm ? 'bg-[#321E14] text-[#FAF0DC]' : 'text-[#321E14]'
+                    }`}
+                  >
+                    {dm === 'two' ? t.twoDiceShort : t.oneDice}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {onlineError && (
               <div
                 role="alert"
@@ -508,7 +683,13 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                 {t.createRoom}
               </button>
 
-              <div className="flex items-stretch gap-2">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!wsConnecting && joinCodeInput.trim()) onJoinRoom();
+                }}
+                className="flex items-stretch gap-2"
+              >
                 <input
                   type="text"
                   maxLength={8}
@@ -519,22 +700,37 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                   className="flex-1 min-w-0 h-14 px-4 rounded-2xl border border-[#321E14]/35 bg-[#FFF9ED] font-mono text-sm font-bold uppercase tracking-wider text-[#321E14] focus:outline-none focus:border-[#321E14]"
                 />
                 <button
-                  type="button"
+                  type="submit"
                   disabled={wsConnecting || !joinCodeInput.trim()}
-                  onClick={onJoinRoom}
                   className="h-14 px-5 rounded-2xl bg-[#321E14] text-[#FAF0DC] font-bold text-sm hover:bg-[#492C1E] disabled:opacity-45 cursor-pointer shrink-0 whitespace-nowrap"
                 >
                   {t.joinRoom}
                 </button>
-              </div>
+              </form>
             </div>
+
+            {roomLookup && (
+              <div
+                className={`text-xs font-bold px-3.5 py-2.5 rounded-2xl border ${
+                  roomLookup.exists
+                    ? 'bg-[#C3DCCA]/65 border-[#321E14]/30 text-[#321E14]'
+                    : 'bg-[#FAB4B4]/40 border-[#F15F57]/60 text-[#321E14]'
+                }`}
+              >
+                {!roomLookup.exists
+                  ? t.roomLookupMissing
+                  : roomLookup.status === 'PLAYING'
+                    ? t.roomLookupPlaying
+                    : t.roomLookupFound(roomLookup.playersCount ?? 1, roomLookup.openSeats ?? 0)}
+              </div>
+            )}
           </div>
         )}
 
         {/* SCREEN 03 — LOBBY */}
         {preGameScreen === 'LOBBY' && room && (
-          <div className="mt-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#FAD282]/55 border border-[#321E14]/35">
+          <div className="mt-4 sm:mt-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 p-3.5 rounded-2xl bg-[#FAD282]/55 border border-[#321E14]/35">
               <div>
                 <div className="text-xs font-semibold text-[#5B4435]">
                   {t.inviteCodeLabel}
@@ -543,23 +739,44 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                   {room.roomCode}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={handleCopyInvite}
-                className="h-11 px-4 rounded-2xl bg-[#321E14] text-[#FAF0DC] text-xs font-bold flex items-center gap-2 hover:bg-[#492C1E] cursor-pointer whitespace-nowrap"
-              >
-                {copied ? (
-                  <>
-                    <Check className="w-4 h-4 text-[#C3DCCA]" />
-                    {t.copiedInvite}
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-4 h-4" />
-                    {t.copyInvite}
-                  </>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleCopyCode}
+                  className="h-11 px-3.5 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/40 text-[#321E14] text-xs font-bold flex items-center gap-1.5 hover:bg-[#FFF9ED] cursor-pointer whitespace-nowrap"
+                >
+                  {copiedCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedCode ? t.copiedCodeOnly : t.copyCodeOnly}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyInvite}
+                  className="h-11 px-3.5 rounded-2xl bg-[#321E14] text-[#FAF0DC] text-xs font-bold flex items-center gap-1.5 hover:bg-[#492C1E] cursor-pointer whitespace-nowrap"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="w-4 h-4 text-[#C3DCCA]" />
+                      {t.copiedInvite}
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4" />
+                      {t.copyInvite}
+                    </>
+                  )}
+                </button>
+                {canNativeShare && (
+                  <button
+                    type="button"
+                    onClick={handleNativeShare}
+                    aria-label={t.shareInviteNative}
+                    className="h-11 px-3.5 rounded-2xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] text-xs font-bold flex items-center gap-1.5 hover:bg-[#DF4E46] cursor-pointer whitespace-nowrap"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    {t.shareInviteNative}
+                  </button>
                 )}
-              </button>
+              </div>
             </div>
 
             {onlineError && (
@@ -576,7 +793,9 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                 const info = room.seats[seat];
                 const seatName = t.seatNames[seat];
                 const isMine = mySeat === seat;
-                const isEmptyHuman = info.control === 'human' && !info.occupantClientId;
+                const isSeatHost =
+                  Boolean(info.occupantClientId) && info.occupantClientId === room.hostClientId;
+                const canClaim = !info.occupantClientId && info.control !== 'off';
 
                 return (
                   <div
@@ -598,6 +817,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                       <div className="min-w-0">
                         <div className="text-sm font-bold text-[#321E14] truncate">
                           {info.name} {isMine ? t.youTag : ''}
+                          {isSeatHost ? ` · ${t.hostTag}` : ''}
                         </div>
                         <div className="text-xs text-[#5B4435] truncate">
                           {seatName} · {t.characterNames[info.character ?? seatCharacters[seat]]} ·{' '}
@@ -615,11 +835,11 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
-                      {isEmptyHuman && !isMine && (
+                      {canClaim && !isMine && (
                         <button
                           type="button"
                           onClick={() => onClaimSeat(seat)}
-                          className="px-2.5 py-1.5 rounded-xl bg-[#FAF0DC] border border-[#321E14]/45 text-xs font-bold text-[#321E14] hover:bg-[#FAD282] cursor-pointer whitespace-nowrap"
+                          className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-[#FAF0DC] border border-[#321E14]/45 text-xs font-bold text-[#321E14] hover:bg-[#FAD282] cursor-pointer whitespace-nowrap"
                         >
                           {t.chooseSeat}
                         </button>
@@ -637,7 +857,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                                   : 'human'
                             )
                           }
-                          className="px-2.5 py-1.5 rounded-xl bg-[#E8EFCF] border border-[#321E14]/25 text-xs font-bold text-[#321E14] hover:bg-[#FAD282] cursor-pointer whitespace-nowrap"
+                          className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-[#E8EFCF] border border-[#321E14]/25 text-xs font-bold text-[#321E14] hover:bg-[#FAD282] cursor-pointer whitespace-nowrap"
                         >
                           {info.control === 'human'
                             ? t.seatWaitShort
