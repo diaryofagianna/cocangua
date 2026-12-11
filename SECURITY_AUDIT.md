@@ -23,7 +23,7 @@ The existing rules engine validates every submitted move against `getLegalMoves(
 | P2 | CI's step labeled TypeScript check only ran the Vite build. | Added an explicit `npm run lint` before the production build. |
 | P1 | Client writes could fabricate public leaderboard statistics. | Client SDK writes to the legacy leaderboard are denied; all client code paths that wrote it have been removed. Legacy rows remain unverified. |
 | P1 | Client-created match history could be mistaken for verified results. | New personal-history writes are tagged `client_reported` and `rankedEligible: false`; they are excluded from ranked scoring. |
-| P1 open | No trusted ranked result-verification or rating service exists yet. | Specified in `RANKED_MATCH_VERIFICATION.md`; Admin SDK persistence, replay verification, and atomic rating ledger remain unimplemented. |
+| P1 | Ranked result verification and rating service were missing. | Added Firebase Admin token/App Check verification, one-use WebSocket tickets, server-persisted event logs, deterministic replay, and transactionally idempotent rating ledger. Production deployment and Emulator/staging validation remain release blockers. |
 
 ## Session design
 
@@ -37,17 +37,18 @@ The existing rules engine validates every submitted move against `getLegalMoves(
 
 The legacy `/leaderboard/{uid}` collection is now client-read-only. The login, preference-save, and match-completion client paths no longer write leaderboard documents. Existing rows may still contain self-reported values and are explicitly labelled unverified in the UI; they must not be used as ranked rating seeds.
 
-Personal `/matches/{matchId}` history remains client-created for backward compatibility, but new documents must carry `integrity: client_reported` and `rankedEligible: false`. These records are not match evidence. Ranked-only collections (`rankedMatches`, event logs, `matchResults`, `ratingLedger`, and season entries) have no client write access. The trusted Admin SDK backend is not implemented in this change; see `RANKED_MATCH_VERIFICATION.md` for the target contract and release gates.
+Personal `/matches/{matchId}` history remains client-created for backward compatibility, but new documents must carry `integrity: client_reported` and `rankedEligible: false`. These records are not match evidence. Ranked-only collections (`rankedMatches`, event logs, `matchResults`, `ratingLedger`, and season entries) have no client write access. The trusted backend code is now present. Firebase Admin Auth/App Check verify identity while the Google Cloud Firestore Node client writes to the app's explicit named database using ADC. Ranked data collections remain inaccessible to client SDK writes. See `RANKED_MATCH_VERIFICATION.md` for the event/replay/ledger flow and remaining release gates.
 
 ## Verification boundary
 
 - Regression tests cover public-ID impersonation, missing/incorrect token, valid host recovery, token rotation/replay, superseded socket closure, valid dice shape, and Origin restriction/reconnect coverage inherited from latest `main`.
 - Static client-write guards assert there is no `doc(db, 'leaderboard', ...)` write path, Firestore Rules deny client writes, and client-reported history is explicitly non-ranked.
-- GitHub Actions passed on PR #3 head `986caae2`: `npm run lint`, `npm run build`, and `npm test` (25/25 tests, including three static leaderboard/ranked access regression guards). Run: https://github.com/diaryofagianna/cocangua/actions/runs/48779611248.
-- Firebase Emulator adversarial rules tests and live Railway configuration/cross-device smoke tests have not been run. Static source guards do not replace emulator tests.
+- GitHub Actions run #59 passed dependency installation, TypeScript check, production build and the unit/game/multiplayer suite (25 tests, 0 failures); its Firestore Emulator stage failed in the test-fixture setup before all Rules checks completed. The fixture has since been migrated to the app's named database with explicit Emulator auth tokens. The current branch head has not yet completed CI.
+- The Rules test suite now targets the app's actual named Firestore database as well as `(default)`. This configuration and the ranked Admin transaction integration test still require a successful CI run before they can be treated as verified.
+- Live Firebase Rules deployment, Railway ADC/Origin configuration and cross-device production smoke tests have not been run.
 - Set `WEBSOCKET_ALLOWED_ORIGINS=https://diaryofagianna.github.io` in Railway for the production GitHub Pages origin. The latest `main` implementation also rejects missing browser Origin when the allowlist is active.
 
 
 ## Ranked release gate
 
-Ranked beta remains disabled. The match verification, event log, Firebase identity ticket, replay validation, Elo-multi-v1 formula, and idempotent rating ledger are specified in `RANKED_MATCH_VERIFICATION.md`; their trusted backend implementation and deployment are still outstanding.
+Ranked beta remains disabled. The backend implementation now includes Firebase UID verification, one-use WebSocket tickets, event persistence, replay validation, Elo-multi-v1 and an atomic rating ledger. Remaining blockers are current-head Emulator CI, production Rules deployment, Railway ADC/App Check configuration, one-replica staging and live two-device validation. The ticket registry and room state are in process memory, so ranked is not safe for multiple server replicas.
