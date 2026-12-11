@@ -206,6 +206,7 @@ test('multiplayer security: public client IDs cannot resume seats without the pr
   const host = await connectClient(wsUrl);
   let intruder: TestClient | null = null;
   let resumedHost: TestClient | null = null;
+  let replay: TestClient | null = null;
 
   try {
     host.send({
@@ -271,6 +272,9 @@ test('multiplayer security: public client IDs cannot resume seats without the pr
       { type: 'room:joined' }
     >;
     assert.equal(resumed.mySeat, 3);
+    assert.match(resumed.resumeToken ?? '', /^[a-f0-9]{64}$/);
+    assert.notEqual(resumed.resumeToken, created.resumeToken);
+    assert.equal('resumeToken' in resumed.room, false);
     assert.equal(resumed.room.hostClientId, 'public_host_id');
     assert.equal(resumed.room.seats[3].connected, true);
 
@@ -283,6 +287,17 @@ test('multiplayer security: public client IDs cannot resume seats without the pr
     });
     assert.equal(host.ws.readyState, WebSocket.CLOSED);
 
+    replay = await connectClient(wsUrl);
+    replay.send({
+      type: 'room:join',
+      roomCode: created.roomCode,
+      playerName: 'Replay',
+      clientId: 'public_host_id',
+      resumeToken: created.resumeToken,
+    });
+    const replayDenied = await replay.waitFor((m) => m.type === 'room:error');
+    assert.match((replayDenied as Extract<ServerToClientMessage, { type: 'room:error' }>).message, /khôi phục phiên/i);
+
     resumedHost.send({ type: 'room:start' });
     const started = await resumedHost.waitFor(
       (m) => m.type === 'room:state' && m.room.status === 'PLAYING'
@@ -292,6 +307,7 @@ test('multiplayer security: public client IDs cannot resume seats without the pr
     await host.close();
     if (intruder) await intruder.close();
     if (resumedHost) await resumedHost.close();
+    if (replay) await replay.close();
     await srv.close();
   }
 });
