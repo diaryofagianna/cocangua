@@ -14,8 +14,8 @@ export interface FirebaseAdminServices {
 let singleton: FirebaseAdminServices | null = null;
 
 /**
- * Uses Application Default Credentials. On Railway, configure workload/service
- * credentials outside the repository; never commit a service-account JSON file.
+ * Uses Application Default Credentials. Configure credentials only on a trusted
+ * Node.js server outside the repository; never commit a service-account JSON file.
  */
 export function getFirebaseAdminServices(): FirebaseAdminServices {
   if (singleton) return singleton;
