@@ -28,9 +28,7 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Build static site
-        run: npm run build
-        env:
-          GITHUB_PAGES: 'true'
+        run: npm run build -- --base=/cocangua/
 
       - name: Publish dist to gh-pages
         uses: peaceiris/actions-gh-pages@v4
