@@ -235,4 +235,8 @@ test('client-created history must be marked client_reported and never ranked eli
     integrity: 'client_reported',
     rankedEligible: false,
   }));
+
+  // Backward compatibility: older published clients do not send markers.
+  // The /matches collection is never used as ranked evidence.
+  await assertSucceeds(setDoc(doc(user, 'matches/legacy-client-history'), base));
 });
