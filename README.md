@@ -3,10 +3,6 @@
 > *Vietnamese Ludo reimagined as a tactile 3D toy tabletop with 12 zodiac racers and real-time online rooms.*
 
 <p align="center">
-  <img src="public/assets/aistudio/676219257353061.6ad8e40927ef1_58b09215.jpg" alt="Cờ Cá Ngựa 3D — Cosmic 3D toy Earth and colorful racing horses" width="100%" />
-</p>
-
-<p align="center">
   <a href="https://diaryofagianna.github.io/cocangua/"><strong>✦ Open Live Demo</strong></a>
   &nbsp;·&nbsp;
   <a href="#preview">Preview</a>
