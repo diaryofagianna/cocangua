@@ -176,6 +176,34 @@ export interface Translations {
     move_gate: (actor: string, steps: number) => string;
     win: (actor: string) => string;
   };
+  recordsButton: string;
+  recordsModalTitle: string;
+  recordsCloseAria: string;
+  recordsTabProfile: string;
+  recordsTabHistory: string;
+  recordsTabLeaderboard: string;
+  recordsSignInGoogle: string;
+  recordsSignOut: string;
+  recordsGuestHint: string;
+  recordsCloudSynced: string;
+  recordsSaveProfile: string;
+  recordsSavedNotice: string;
+  recordsStatGames: string;
+  recordsStatWins: string;
+  recordsStatWinRate: string;
+  recordsStatKicks: string;
+  recordsHistoryEmpty: string;
+  recordsHistoryGuestNote: string;
+  recordsWonBadge: string;
+  recordsLostBadge: string;
+  recordsModeAi: string;
+  recordsModeLocal: string;
+  recordsModeOnline: string;
+  recordsDeleteMatch: string;
+  recordsLeaderboardEmpty: string;
+  recordsLeaderboardLoading: string;
+  recordsLeaderboardError: string;
+  recordsRefresh: string;
 }
 
 const VN: Translations = {
@@ -383,6 +411,34 @@ const VN: Translations = {
     move_gate: (actor, steps) => `${actor} tiến ${steps} bước tới cửa chuồng!`,
     win: (actor) => `${actor} đưa cả 4 quân về đích và chiến thắng!`,
   },
+  recordsButton: 'Hồ sơ & BXH',
+  recordsModalTitle: 'Hồ sơ, Lịch sử & Bảng xếp hạng',
+  recordsCloseAria: 'Đóng bảng hồ sơ và xếp hạng',
+  recordsTabProfile: 'Hồ sơ',
+  recordsTabHistory: 'Lịch sử đấu',
+  recordsTabLeaderboard: 'Xếp hạng',
+  recordsSignInGoogle: 'Đăng nhập Google để đồng bộ',
+  recordsSignOut: 'Đăng xuất',
+  recordsGuestHint: 'Đang lưu trên trình duyệt này. Đăng nhập Google để lưu lịch sử và lên bảng xếp hạng.',
+  recordsCloudSynced: 'Đã đồng bộ đám mây',
+  recordsSaveProfile: 'Lưu hồ sơ',
+  recordsSavedNotice: 'Đã lưu!',
+  recordsStatGames: 'Số trận',
+  recordsStatWins: 'Số thắng',
+  recordsStatWinRate: 'Tỉ lệ thắng',
+  recordsStatKicks: 'Số lần đá',
+  recordsHistoryEmpty: 'Chưa có trận đấu nào được ghi lại. Hoàn thành một ván để xem lịch sử tại đây!',
+  recordsHistoryGuestNote: 'Đang hiển thị lịch sử cục bộ trên thiết bị này.',
+  recordsWonBadge: 'Thắng',
+  recordsLostBadge: 'Về nhì/dưới',
+  recordsModeAi: 'Đấu với Máy',
+  recordsModeLocal: 'Cùng thiết bị',
+  recordsModeOnline: 'Trực tuyến',
+  recordsDeleteMatch: 'Xóa trận này',
+  recordsLeaderboardEmpty: 'Chưa có người chơi nào trên bảng xếp hạng.',
+  recordsLeaderboardLoading: 'Đang tải dữ liệu...',
+  recordsLeaderboardError: 'Không thể tải bảng xếp hạng lúc này.',
+  recordsRefresh: 'Làm mới',
 };
 
 const RU: Translations = {
@@ -590,6 +646,34 @@ const RU: Translations = {
     move_gate: (actor, steps) => `${actor} проходит ${steps} шагов к своему входу!`,
     win: (actor) => `${actor} заводит все 4 фигуры на финиш и побеждает!`,
   },
+  recordsButton: 'Профиль',
+  recordsModalTitle: 'Профиль, История и Рейтинг',
+  recordsCloseAria: 'Закрыть окно профиля и рейтинга',
+  recordsTabProfile: 'Профиль',
+  recordsTabHistory: 'История',
+  recordsTabLeaderboard: 'Рейтинг',
+  recordsSignInGoogle: 'Войти через Google',
+  recordsSignOut: 'Выйти',
+  recordsGuestHint: 'Сохраняется локально. Войдите через Google для облачной синхронизации и рейтинга.',
+  recordsCloudSynced: 'Синхронизировано',
+  recordsSaveProfile: 'Сохранить',
+  recordsSavedNotice: 'Сохранено!',
+  recordsStatGames: 'Матчи',
+  recordsStatWins: 'Победы',
+  recordsStatWinRate: 'Винрейт',
+  recordsStatKicks: 'Сбития',
+  recordsHistoryEmpty: 'Пока нет сыгранных матчей. Завершите партию, чтобы увидеть её здесь!',
+  recordsHistoryGuestNote: 'Показана локальная история на этом устройстве.',
+  recordsWonBadge: 'Победа',
+  recordsLostBadge: 'Поражение',
+  recordsModeAi: 'Против ИИ',
+  recordsModeLocal: 'На одном экране',
+  recordsModeOnline: 'Онлайн',
+  recordsDeleteMatch: 'Удалить запись',
+  recordsLeaderboardEmpty: 'Таблица лидеров пока пуста.',
+  recordsLeaderboardLoading: 'Загрузка...',
+  recordsLeaderboardError: 'Не удалось загрузить рейтинг.',
+  recordsRefresh: 'Обновить',
 };
 
 const EN: Translations = {
@@ -797,6 +881,34 @@ const EN: Translations = {
     move_gate: (actor, steps) => `${actor} moved ${steps} steps to the Home Gate!`,
     win: (actor) => `${actor} parked all 4 pieces and won!`,
   },
+  recordsButton: 'Profile & Ranks',
+  recordsModalTitle: 'Profile, Match History & Leaderboard',
+  recordsCloseAria: 'Close profile and leaderboard dialog',
+  recordsTabProfile: 'Profile',
+  recordsTabHistory: 'History',
+  recordsTabLeaderboard: 'Leaderboard',
+  recordsSignInGoogle: 'Sign in with Google',
+  recordsSignOut: 'Sign Out',
+  recordsGuestHint: 'Saved on this browser. Sign in with Google to sync match history and join the leaderboard.',
+  recordsCloudSynced: 'Cloud Synced',
+  recordsSaveProfile: 'Save Profile',
+  recordsSavedNotice: 'Saved!',
+  recordsStatGames: 'Matches',
+  recordsStatWins: 'Wins',
+  recordsStatWinRate: 'Win Rate',
+  recordsStatKicks: 'Kicks',
+  recordsHistoryEmpty: 'No completed matches recorded yet. Finish a game to see it here!',
+  recordsHistoryGuestNote: 'Showing local match history on this device.',
+  recordsWonBadge: 'Victory',
+  recordsLostBadge: 'Played',
+  recordsModeAi: 'vs AI',
+  recordsModeLocal: 'Pass & Play',
+  recordsModeOnline: 'Online',
+  recordsDeleteMatch: 'Remove entry',
+  recordsLeaderboardEmpty: 'No ranked players yet. Be the first on the board!',
+  recordsLeaderboardLoading: 'Loading...',
+  recordsLeaderboardError: 'Unable to load leaderboard right now.',
+  recordsRefresh: 'Refresh',
 };
 
 export const I18N: Record<Lang, Translations> = {

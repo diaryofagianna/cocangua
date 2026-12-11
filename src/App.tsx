@@ -18,12 +18,23 @@ import {
   writeStoredCharacters,
   type CharacterId,
 } from './game/characters.ts';
+import type { User } from 'firebase/auth';
 import {
+  appendLocalMatchHistory,
+  readLocalMatchHistory,
   readPlayerProfile,
   recordMatchOutcome,
   writePlayerProfile,
+  type LocalMatchRecord,
+  type MatchMode,
   type PlayerProfile,
 } from './game/playerProfile.ts';
+import { signInWithGoogle, signOutUser, subscribeAuthState } from './firebase.ts';
+import {
+  recordCompletedCloudMatch,
+  saveCloudProfilePreferences,
+  syncUserProfileOnLogin,
+} from './services/recordsService.ts';
 import {
   applyMove,
   applyRoll,
@@ -48,6 +59,7 @@ import { ScreenOverlays, type PreGameScreen } from './components/ScreenOverlays.
 import { HorsePiece } from './components/HorsePiece.tsx';
 import { DieFace } from './components/DiceTray.tsx';
 import { RulesModal } from './components/RulesModal.tsx';
+import { RecordsModal, type RecordsTab } from './components/RecordsModal.tsx';
 import { PauseModal, VictoryModal } from './components/GameModals.tsx';
 import { LanguageSwitcher } from './components/LanguageSwitcher.tsx';
 import { BootArtBackdrop, BootScreen } from './components/BootScreen.tsx';
@@ -65,7 +77,30 @@ import {
 type AppScreen = 'PREGAME' | 'PLAYING' | 'PAUSED';
 
 const ACTIVE_ROOM_KEY = 'co_ca_ngua_active_room';
-const ONLINE_ENABLED = Boolean(import.meta.env.VITE_WS_URL);
+function getSocketUrl(): string {
+  const configured = (import.meta.env.VITE_WS_URL as string | undefined)?.trim();
+  if (configured) return configured;
+  if (typeof window !== 'undefined' && import.meta.env.BASE_URL === '/') {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${protocol}//${window.location.host}/ws`;
+  }
+  return '';
+}
+function getApiBaseUrl(): string {
+  const configured = (import.meta.env.VITE_WS_URL as string | undefined)?.trim();
+  if (!configured) return '';
+  try {
+    const url = new URL(configured);
+    url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
+    return url.origin;
+  } catch {
+    return '';
+  }
+}
+const API_BASE_URL = getApiBaseUrl();
+const ONLINE_ENABLED =
+  Boolean((import.meta.env.VITE_WS_URL as string | undefined)?.trim()) ||
+  import.meta.env.BASE_URL === '/';
 
 function getOrCreateClientId(): string {
   const key = 'co_ca_ngua_client_id';
@@ -145,6 +180,14 @@ export default function App() {
   const [logOpen, setLogOpen] = useState(false);
   const [muted, setMuted] = useState(() => soundFx.muted);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [recordsOpen, setRecordsOpen] = useState(false);
+  const [recordsTab, setRecordsTab] = useState<RecordsTab>('PROFILE');
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [localHistory, setLocalHistory] = useState<LocalMatchRecord[]>(() =>
+    readLocalMatchHistory()
+  );
+  const [localMatchMode, setLocalMatchMode] = useState<'ai' | 'local'>('ai');
   const [sceneReady, setSceneReady] = useState(false);
   const [bootLeaving, setBootLeaving] = useState(false);
   const [showBootScreen, setShowBootScreen] = useState(() => {
@@ -219,7 +262,35 @@ export default function App() {
     document.title = I18N[lang].docTitle;
   }, [lang]);
 
-  // Record career match outcome once per completed match
+  // Subscribe to Firebase Auth state & sync player profile on sign-in
+  const seatCharMainRef = useRef<CharacterId>(seatCharacters[3]);
+  seatCharMainRef.current = seatCharacters[3];
+  useEffect(() => {
+    const unsubscribe = subscribeAuthState((user) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+      if (!user) return;
+      void syncUserProfileOnLogin(user, readPlayerProfile(), seatCharMainRef.current)
+        .then((cloudProf) => {
+          setPlayerProfile({
+            displayName: cloudProf.displayName,
+            botDifficulty: cloudProf.botDifficulty,
+            gamesPlayed: cloudProf.gamesPlayed,
+            wins: cloudProf.wins,
+            kicks: cloudProf.kicks,
+          });
+          if (cloudProf.displayName) {
+            setPlayerName(cloudProf.displayName);
+          }
+        })
+        .catch(() => {
+          // Ignore transient offline sync error; local profile remains available
+        });
+    });
+    return unsubscribe;
+  }, []);
+
+  // Record career match outcome & match history once per completed match
   useEffect(() => {
     if (screen === 'PREGAME' || activeGameState.phase !== 'GAME_OVER' || activeGameState.winner === null) {
       if (activeGameState.phase !== 'GAME_OVER') {
@@ -236,9 +307,65 @@ export default function App() {
     if (myPlayer && myPlayer.control === 'human') {
       const won = activeGameState.winner === myActiveSeat;
       const myKicks = activeGameState.stats.kicksBySeat[myActiveSeat] ?? 0;
-      setPlayerProfile(recordMatchOutcome(won, myKicks));
+      const nextProf = recordMatchOutcome(won, myKicks);
+      setPlayerProfile(nextProf);
+
+      const mode: MatchMode = isOnline ? 'online' : localMatchMode;
+      const participantNames = CLOCKWISE_SEATS.filter(
+        (s) => activeGameState.players[s].control !== 'off'
+      ).map((s) => activeGameState.players[s].name);
+      const winnerName = activeGameState.players[activeGameState.winner].name;
+      const roomCode = isOnline && room ? room.roomCode : '';
+
+      const updatedLocal = appendLocalMatchHistory({
+        mode,
+        diceMode: activeGameState.diceMode,
+        roomCode,
+        winnerSeat: activeGameState.winner,
+        winnerName,
+        playerSeat: myActiveSeat,
+        playerWon: won,
+        playerKicks: myKicks,
+        turns: activeGameState.stats.turns,
+        participantNames,
+      });
+      setLocalHistory(updatedLocal);
+
+      if (firebaseUser) {
+        void recordCompletedCloudMatch({
+          user: firebaseUser,
+          mode,
+          diceMode: activeGameState.diceMode,
+          roomCode,
+          winnerSeat: activeGameState.winner,
+          winnerName,
+          playerSeat: myActiveSeat,
+          playerWon: won,
+          playerKicks: myKicks,
+          turns: activeGameState.stats.turns,
+          participantNames,
+          nextProfile: nextProf,
+          favoriteCharacter: seatCharacters[myActiveSeat] ?? 'classic',
+        }).catch(() => {
+          // Local record already persisted if offline
+        });
+      }
     }
-  }, [screen, activeGameState.phase, activeGameState.winner, activeGameState.stats.turns, activeGameState.stats.kicksBySeat, activeGameState.players, isOnline, mySeat, room?.roomCode]);
+  }, [
+    screen,
+    activeGameState.phase,
+    activeGameState.winner,
+    activeGameState.stats.turns,
+    activeGameState.stats.kicksBySeat,
+    activeGameState.players,
+    activeGameState.diceMode,
+    isOnline,
+    mySeat,
+    room,
+    localMatchMode,
+    firebaseUser,
+    seatCharacters,
+  ]);
 
   // Play a gentle turn chime when it becomes the local human's turn to roll
   const prevTurnMarkerRef = useRef<string>('');
@@ -387,7 +514,7 @@ export default function App() {
 
       setWsConnecting(true);
       pendingActionRef.current = initialMsg;
-      const socketUrl = import.meta.env.VITE_WS_URL as string | undefined;
+      const socketUrl = getSocketUrl();
       if (!socketUrl) {
         setWsConnecting(false);
         setOnlineError('Chế độ chơi trực tuyến chưa được cấu hình cho bản GitHub Pages. Bạn vẫn có thể chơi với máy hoặc chơi nhiều người trên cùng thiết bị.');
@@ -741,6 +868,7 @@ export default function App() {
       playerProfile.displayName,
       playerProfile.botDifficulty
     );
+    setLocalMatchMode('ai');
     setLocalPlayers(aiPlayers);
     const fresh = createInitialGameState({
       diceMode: localDiceMode,
@@ -765,6 +893,7 @@ export default function App() {
         botDifficulty: playerProfile.botDifficulty,
       };
     });
+    setLocalMatchMode('local');
     const fresh = createInitialGameState({
       diceMode: localDiceMode,
       players: withChars,
@@ -851,6 +980,10 @@ export default function App() {
         if (e.key === 'Escape') setRulesOpen(false);
         return;
       }
+      if (recordsOpen) {
+        if (e.key === 'Escape') setRecordsOpen(false);
+        return;
+      }
 
       if (screen === 'PREGAME') {
         if (
@@ -897,6 +1030,7 @@ export default function App() {
   }, [
     showBootScreen,
     rulesOpen,
+    recordsOpen,
     screen,
     preGameScreen,
     room,
@@ -971,7 +1105,7 @@ export default function App() {
       </div>
 
       {/* SCREENS 01, 02, 03 — Home, Game Mode, Local Setup, Online Entry, Lobby */}
-      {screen === 'PREGAME' && !showBootScreen && (
+      {screen === 'PREGAME' && (!showBootScreen || bootLeaving) && (
         <ScreenOverlays
           lang={lang}
           onChangeLang={handleChangeLang}
@@ -995,6 +1129,10 @@ export default function App() {
           onStartVsAi={handleStartVsAiOrQuick}
           onStartLocalCustom={handleStartLocalCustom}
           onOpenRules={() => setRulesOpen(true)}
+          onOpenRecords={(tab = 'PROFILE') => {
+            setRecordsTab(tab);
+            setRecordsOpen(true);
+          }}
           muted={muted}
           onToggleMute={toggleMute}
           playerName={playerName}
@@ -1007,6 +1145,7 @@ export default function App() {
           onlineError={onlineError}
           wsConnecting={wsConnecting}
           onlineEnabled={ONLINE_ENABLED}
+          apiBaseUrl={API_BASE_URL}
           onCreateRoom={() =>
             ensureWsAndSend({
               type: 'room:create',
@@ -1304,7 +1443,7 @@ export default function App() {
                     {t.rulesButton}
                   </button>
                 </div>
-                <div className="max-h-36 overflow-y-auto space-y-1.5 text-xs text-[#321E14] pr-1">
+                <div className="max-h-36 overflow-y-auto custom-scrollbar space-y-1.5 text-xs text-[#321E14] pr-1.5">
                   {activeGameState.logs.slice(0, 12).map((entry) => (
                     <div key={entry.id} className="flex items-start gap-2">
                       <span
@@ -1334,7 +1473,7 @@ export default function App() {
                   ))}
                 </div>
                 {room.chat.length > 0 && (
-                  <div className="max-h-24 overflow-y-auto space-y-1 text-xs text-[#321E14]">
+                  <div className="max-h-24 overflow-y-auto custom-scrollbar space-y-1 text-xs text-[#321E14] pr-1.5">
                     {room.chat.slice(-6).map((msg) => (
                       <div key={msg.id}>
                         <strong>{msg.sender}:</strong> {msg.text}
@@ -1476,6 +1615,47 @@ export default function App() {
       )}
 
       <RulesModal open={rulesOpen} lang={lang} onClose={() => setRulesOpen(false)} />
+
+      <RecordsModal
+        open={recordsOpen}
+        initialTab={recordsTab}
+        lang={lang}
+        user={firebaseUser}
+        authReady={authReady}
+        playerProfile={playerProfile}
+        favoriteCharacter={seatCharacters[3]}
+        localHistory={localHistory}
+        onClose={() => setRecordsOpen(false)}
+        onSignIn={async () => {
+          await signInWithGoogle();
+        }}
+        onSignOut={async () => {
+          await signOutUser();
+        }}
+        onSaveProfile={async (name, diff) => {
+          const cleanName = name.replace(/\s+/g, ' ').trim().slice(0, 24);
+          const nextProf: PlayerProfile = {
+            ...playerProfile,
+            displayName: cleanName,
+            botDifficulty: diff,
+          };
+          setPlayerProfile(nextProf);
+          writePlayerProfile(nextProf);
+          if (cleanName) {
+            setPlayerName(cleanName);
+          }
+          setLocalPlayers((prev) => {
+            const next = { ...prev };
+            CLOCKWISE_SEATS.forEach((s) => {
+              next[s] = { ...next[s], botDifficulty: diff };
+            });
+            return next;
+          });
+          if (firebaseUser) {
+            await saveCloudProfilePreferences(firebaseUser, nextProf, seatCharacters[3]);
+          }
+        }}
+      />
 
       <PauseModal
         open={screen === 'PAUSED'}

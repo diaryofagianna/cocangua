@@ -9,6 +9,7 @@ import {
   MonitorSmartphone,
   Play,
   Share2,
+  Trophy,
   Users,
   Volume2,
   VolumeX,
@@ -23,6 +24,7 @@ import { I18N, type Lang } from '../i18n.ts';
 import { CharacterSelector } from './CharacterSelector.tsx';
 import { HorsePiece } from './HorsePiece.tsx';
 import { LanguageSwitcher } from './LanguageSwitcher.tsx';
+import type { RecordsTab } from './RecordsModal.tsx';
 import gameIconImg from '../assets/images/game_icon_cocangua_1796980152671.jpg';
 
 export type PreGameScreen = 'HOME' | 'MODE' | 'LOCAL_SETUP' | 'ONLINE_ENTRY' | 'LOBBY';
@@ -53,6 +55,7 @@ interface ScreenOverlaysProps {
   onStartVsAi: () => void;
   onStartLocalCustom: () => void;
   onOpenRules: () => void;
+  onOpenRecords: (tab?: RecordsTab) => void;
   muted: boolean;
   onToggleMute: () => void;
   // Online multiplayer props
@@ -66,6 +69,7 @@ interface ScreenOverlaysProps {
   onlineError: string | null;
   wsConnecting: boolean;
   onlineEnabled: boolean;
+  apiBaseUrl?: string;
   onCreateRoom: () => void;
   onJoinRoom: () => void;
   onLeaveRoom: () => void;
@@ -94,6 +98,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
   onStartVsAi,
   onStartLocalCustom,
   onOpenRules,
+  onOpenRecords,
   muted,
   onToggleMute,
   playerName,
@@ -106,6 +111,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
   onlineError,
   wsConnecting,
   onlineEnabled,
+  apiBaseUrl = '',
   onCreateRoom,
   onJoinRoom,
   onLeaveRoom,
@@ -143,7 +149,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const res = await fetch(`/api/rooms/${encodeURIComponent(clean)}`, {
+        const res = await fetch(`${apiBaseUrl}/api/rooms/${encodeURIComponent(clean)}`, {
           signal: controller.signal,
         });
         if (!res.ok) {
@@ -172,7 +178,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [onlineEnabled, preGameScreen, joinCodeInput]);
+  }, [onlineEnabled, apiBaseUrl, preGameScreen, joinCodeInput]);
 
   const handleCopyInvite = () => {
     if (!room) return;
@@ -277,6 +283,16 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
             <LanguageSwitcher lang={lang} onChange={onChangeLang} />
             <button
               type="button"
+              onClick={() => onOpenRecords('PROFILE')}
+              aria-label={t.recordsButton}
+              title={t.recordsButton}
+              className="h-11 px-3 sm:px-3.5 rounded-2xl bg-[#FAD282] border border-[#321E14]/45 text-[#321E14] font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-md hover:bg-[#F5C569] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Trophy className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">{t.recordsButton}</span>
+            </button>
+            <button
+              type="button"
               onClick={onOpenRules}
               className="h-11 px-3 sm:px-4 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] font-bold text-xs sm:text-sm flex items-center gap-1.5 sm:gap-2 shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer whitespace-nowrap"
             >
@@ -347,10 +363,10 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
 
   // SCREEN 02 — GAME MODE & SUB-SCREENS
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center p-3 sm:p-4 bg-[#321E14]/45 pointer-events-auto overflow-y-auto">
-      <div className="w-full max-w-2xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl p-4 sm:p-7 text-[#321E14]">
+    <div className="fixed inset-0 z-20 flex items-center justify-center p-3 sm:p-4 bg-[#321E14]/45 pointer-events-auto">
+      <div className="w-full max-w-2xl max-h-[calc(100dvh-1.5rem)] flex flex-col overflow-hidden bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl text-[#321E14]">
         {/* Header with Back */}
-        <div className="flex items-center justify-between gap-2 sm:gap-3 pb-3.5 sm:pb-4 border-b border-[#321E14]/20">
+        <div className="flex items-center justify-between gap-2 sm:gap-3 px-4 sm:px-7 pt-4 sm:pt-6 pb-3.5 sm:pb-4 border-b border-[#321E14]/20 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -383,6 +399,16 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
             <LanguageSwitcher lang={lang} onChange={onChangeLang} compact />
             <button
               type="button"
+              onClick={() => onOpenRecords('LEADERBOARD')}
+              aria-label={t.recordsButton}
+              title={t.recordsButton}
+              className="h-11 px-3 rounded-xl bg-[#C3DCCA] border border-[#321E14]/35 text-[#321E14] text-xs font-bold flex items-center gap-1.5 hover:bg-[#B2D3BC] cursor-pointer whitespace-nowrap"
+            >
+              <Trophy className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{t.recordsTabLeaderboard}</span>
+            </button>
+            <button
+              type="button"
               onClick={onOpenRules}
               className="h-11 px-3 sm:px-3.5 rounded-xl bg-[#FAD282] border border-[#321E14]/35 text-[#321E14] text-xs font-bold flex items-center gap-1.5 hover:bg-[#F5C569] cursor-pointer whitespace-nowrap"
             >
@@ -391,6 +417,8 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
             </button>
           </div>
         </div>
+
+        <div className="flex-1 overflow-y-auto custom-scrollbar px-4 sm:px-7 pb-4 sm:pb-6">
 
         {/* SCREEN 02: 4-Mode Cards + Dice Rule & AI Difficulty */}
         {preGameScreen === 'MODE' && (
@@ -957,8 +985,9 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
             )}
           </div>
         )}
+        </div>
 
-        <p className="mt-5 pt-3 border-t border-[#321E14]/15 text-center text-[11px] font-medium text-[#5B4435]">
+        <p className="px-4 sm:px-7 py-3 border-t border-[#321E14]/15 text-center text-[11px] font-medium text-[#5B4435] shrink-0">
           © 2026 diaryofagianna. All rights reserved.
         </p>
       </div>

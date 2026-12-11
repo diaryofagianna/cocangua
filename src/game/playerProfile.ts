@@ -1,4 +1,5 @@
-import type { BotDifficulty } from './rules.ts';
+import type { SeatIndex } from './boardGeometry.ts';
+import type { BotDifficulty, DiceMode } from './rules.ts';
 
 export interface PlayerProfile {
   displayName: string;
@@ -8,7 +9,26 @@ export interface PlayerProfile {
   kicks: number;
 }
 
+export type MatchMode = 'ai' | 'local' | 'online';
+
+export interface LocalMatchRecord {
+  id: string;
+  mode: MatchMode;
+  diceMode: DiceMode;
+  roomCode: string;
+  winnerSeat: SeatIndex;
+  winnerName: string;
+  playerSeat: SeatIndex;
+  playerWon: boolean;
+  playerKicks: number;
+  turns: number;
+  participantNames: string[];
+  playedAtMs: number;
+}
+
 const PROFILE_STORAGE_KEY = 'co_ca_ngua_profile';
+const HISTORY_STORAGE_KEY = 'co_ca_ngua_match_history';
+const MAX_LOCAL_HISTORY = 30;
 
 export const DEFAULT_PLAYER_PROFILE: PlayerProfile = {
   displayName: '',
@@ -73,4 +93,47 @@ export function recordMatchOutcome(won: boolean, kicks: number): PlayerProfile {
   };
   writePlayerProfile(next);
   return next;
+}
+
+export function readLocalMatchHistory(): LocalMatchRecord[] {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is LocalMatchRecord => {
+        if (!item || typeof item !== 'object') return false;
+        const rec = item as Partial<LocalMatchRecord>;
+        return (
+          typeof rec.id === 'string' &&
+          typeof rec.winnerName === 'string' &&
+          typeof rec.turns === 'number' &&
+          Array.isArray(rec.participantNames)
+        );
+      })
+      .slice(0, MAX_LOCAL_HISTORY);
+  } catch {
+    return [];
+  }
+}
+
+export function appendLocalMatchHistory(
+  entry: Omit<LocalMatchRecord, 'id' | 'playedAtMs'>
+): LocalMatchRecord[] {
+  const nextEntry: LocalMatchRecord = {
+    ...entry,
+    id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    playedAtMs: Date.now(),
+  };
+  const nextList = [nextEntry, ...readLocalMatchHistory()].slice(0, MAX_LOCAL_HISTORY);
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(nextList));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+  return nextList;
 }

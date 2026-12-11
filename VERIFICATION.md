@@ -1,25 +1,33 @@
-# Verification report — v0.4.0
+# Verification report — v0.5.0
 
 ## Automated test suite
 
-`npm test` completed successfully: **16 tests passed, 0 failed**.
+`npm test` (`node --import tsx --test src/game/rules.test.ts src/game/multiplayer.test.ts`) completed successfully: **20 tests passed, 0 failed**.
 
-Coverage:
-- Four players, sixteen pieces and 52 unique shared-route spaces.
-- Stable exit on six, legal movement and exact finish.
-- Safe start squares, capture and victory condition.
-- Audio preference persistence and procedural sound scheduling.
-- Twelve unique zodiac character IDs, classic-horse defaults and asset presence.
-- Zodiac ring showcase, single die, double-die model and cosmic art reference.
+### Coverage
 
-## Uploaded asset audit
+- **Game rules & geometry (`src/game/rules.test.ts` — 19 tests)**:
+  - 52 distinct outer track cells and symmetric finish gates.
+  - Two-dice deploy (1, 6, or doubles) and one-dice deploy (1 or 6) with bonus roll cap.
+  - No-jumping rule, gate overshoot prevention, friendly-piece protection, opponent kicks, finish-lane climbing (`3..6`), and win detection.
+  - `casual` and `smart` bot move selection and clockwise skipping of closed seats.
+  - Web Audio adapter safe fallback and mute persistence.
+  - `vn` / `en` / `ru` i18n key parity, log formatting, zodiac/classic character storage, and `PlayerProfile` persistence.
+- **WebSocket multiplayer integration (`src/game/multiplayer.test.ts` — 1 test, end-to-end)**:
+  - Health endpoint (`GET /api/health`) and CORS header (`Access-Control-Allow-Origin`) check.
+  - Two WebSocket clients connecting to `/ws`: Client A creates room, REST room lookup (`GET /api/rooms/:code`) returns active room metadata, Client B joins room.
+  - Real-time room chat broadcast from Client A to Client B.
+  - Host starts match, rolls dice, and executes a legal move with state broadcast to Client B.
+  - Client B disconnects (`connected: false` reflected on seat) and reconnects with the same `clientId`, restoring seat ownership and active `gameState`.
 
-- `12_con_giap_tung_con.zip` contains twelve separate GLB models.
-- Individual model dimensions are approximately 0.025–0.050 m high before runtime scaling; all twelve assets have no embedded animation clips. Runtime bob/tilt is therefore procedural.
-- `12_con_giap_vong_tron.glb` is copied to `public/models/zodiac/` and used as a slow rotating Home-stage showcase.
-- The uploaded `xuc_sac.glb` and `xuc_sac_cap_doi.glb` have the same SHA-256 hashes as the copies already in the project; they are retained as-is.
-- The supplied cosmic Earth/flying-horses image is stored under `public/art-reference/` as a design reference, not used as a flat gameplay background.
+## Type-checking, Build & Server Smoke Check
 
-## Build / browser limitation
+- `npm run lint` (`tsc --noEmit`): **passed with 0 errors**.
+- `npm run build` (`vite build`): **succeeded cleanly**.
+- Local server check (`tsx server.ts` on `0.0.0.0:3000`):
+  - `GET /api/health` returned `200 OK` with `{"ok":true,"activeRooms":0}` and CORS headers.
+  - `GET /` returned `200 OK`.
 
-A full Vite production build and visual browser QA are **not verified** in the prior build environment because `node_modules` was absent and the TypeScript project references `vite/client`, which is installed through the npm dependency tree. The code changes and runtime appearance still need a local `npm install`, `npm run build`, and browser test.
+## External deployment scope
+
+- Live Railway service provisioning, `VITE_WS_URL` GitHub repository variable setup, and physical two-phone playtesting over the public internet remain external operational steps outside the local container.

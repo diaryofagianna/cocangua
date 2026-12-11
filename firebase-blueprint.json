@@ -1,0 +1,217 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private player profile and gameplay preferences owned by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name shown in game lobbies and leaderboards.",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional avatar URL from Google profile.",
+          "maxLength": 500
+        },
+        "botDifficulty": {
+          "type": "string",
+          "description": "Preferred AI opponent difficulty.",
+          "enum": ["casual", "smart"]
+        },
+        "favoriteCharacter": {
+          "type": "string",
+          "description": "Preferred character piece skin ID.",
+          "maxLength": 24,
+          "pattern": "^[a-z_]+$"
+        },
+        "gamesPlayed": {
+          "type": "integer",
+          "description": "Total completed matches recorded for this player."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total matches won by this player."
+        },
+        "kicks": {
+          "type": "integer",
+          "description": "Total opponent pieces kicked back to stable."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "botDifficulty",
+        "favoriteCharacter",
+        "gamesPlayed",
+        "wins",
+        "kicks",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII player stats entry displayed on the shared leaderboard.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public player display name.",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "favoriteCharacter": {
+          "type": "string",
+          "description": "Public character skin ID.",
+          "maxLength": 24,
+          "pattern": "^[a-z_]+$"
+        },
+        "gamesPlayed": {
+          "type": "integer",
+          "description": "Total completed matches."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total wins."
+        },
+        "kicks": {
+          "type": "integer",
+          "description": "Total opponent kicks."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest leaderboard sync."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "favoriteCharacter",
+        "gamesPlayed",
+        "wins",
+        "kicks",
+        "updatedAt"
+      ]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Immutable completed match history record owned by the player who recorded it.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player who owns this match record.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "description": "Game mode played.",
+          "enum": ["ai", "local", "online"]
+        },
+        "diceMode": {
+          "type": "string",
+          "description": "Dice rule used in the match.",
+          "enum": ["one", "two"]
+        },
+        "roomCode": {
+          "type": "string",
+          "description": "Room code for online matches, empty string for local/AI matches.",
+          "maxLength": 12
+        },
+        "winnerSeat": {
+          "type": "integer",
+          "description": "Seat index (0..3) of the match winner."
+        },
+        "winnerName": {
+          "type": "string",
+          "description": "Display name of the match winner.",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "playerSeat": {
+          "type": "integer",
+          "description": "Seat index (0..3) of the local player."
+        },
+        "playerWon": {
+          "type": "boolean",
+          "description": "Whether the local player won the match."
+        },
+        "playerKicks": {
+          "type": "integer",
+          "description": "Kicks achieved by the local player in this match."
+        },
+        "turns": {
+          "type": "integer",
+          "description": "Total turns elapsed in the match."
+        },
+        "participantNames": {
+          "type": "array",
+          "description": "Bounded list (2..4) of active participant display names."
+        },
+        "playedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the match record was saved."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "mode",
+        "diceMode",
+        "roomCode",
+        "winnerSeat",
+        "winnerName",
+        "playerSeat",
+        "playerWon",
+        "playerKicks",
+        "turns",
+        "participantNames",
+        "playedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private player profile documents keyed by Firebase Auth UID."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public non-PII leaderboard entries keyed by Firebase Auth UID."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchRecord" },
+      "description": "Immutable match history records scoped to ownerUid."
+    }
+  }
+}

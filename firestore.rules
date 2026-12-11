@@ -1,0 +1,260 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidCharacter(c) {
+      return c is string && c.size() >= 2 && c.size() <= 24 && c.matches('^[a-z_]+$');
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'botDifficulty',
+          'favoriteCharacter',
+          'gamesPlayed',
+          'wins',
+          'kicks',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'photoUrl',
+          'botDifficulty',
+          'favoriteCharacter',
+          'gamesPlayed',
+          'wins',
+          'kicks',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 24
+        && (!data.keys().hasAny(['photoUrl']) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.botDifficulty in ['casual', 'smart']
+        && isValidCharacter(data.favoriteCharacter)
+        && data.gamesPlayed is int
+        && data.gamesPlayed >= 0
+        && data.gamesPlayed <= 1000000
+        && data.wins is int
+        && data.wins >= 0
+        && data.wins <= data.gamesPlayed
+        && data.kicks is int
+        && data.kicks >= 0
+        && data.kicks <= 10000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'favoriteCharacter',
+          'gamesPlayed',
+          'wins',
+          'kicks',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'favoriteCharacter',
+          'gamesPlayed',
+          'wins',
+          'kicks',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 24
+        && isValidCharacter(data.favoriteCharacter)
+        && data.gamesPlayed is int
+        && data.gamesPlayed >= 0
+        && data.gamesPlayed <= 1000000
+        && data.wins is int
+        && data.wins >= 0
+        && data.wins <= data.gamesPlayed
+        && data.kicks is int
+        && data.kicks >= 0
+        && data.kicks <= 10000000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMatchRecord(data) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'mode',
+          'diceMode',
+          'roomCode',
+          'winnerSeat',
+          'winnerName',
+          'playerSeat',
+          'playerWon',
+          'playerKicks',
+          'turns',
+          'participantNames',
+          'playedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid',
+          'mode',
+          'diceMode',
+          'roomCode',
+          'winnerSeat',
+          'winnerName',
+          'playerSeat',
+          'playerWon',
+          'playerKicks',
+          'turns',
+          'participantNames',
+          'playedAt'
+        ])
+        && data.ownerUid is string
+        && data.ownerUid == request.auth.uid
+        && data.mode in ['ai', 'local', 'online']
+        && data.diceMode in ['one', 'two']
+        && data.roomCode is string
+        && data.roomCode.size() <= 12
+        && data.winnerSeat is int
+        && data.winnerSeat >= 0
+        && data.winnerSeat <= 3
+        && data.winnerName is string
+        && data.winnerName.size() >= 1
+        && data.winnerName.size() <= 24
+        && data.playerSeat is int
+        && data.playerSeat >= 0
+        && data.playerSeat <= 3
+        && data.playerWon is bool
+        && data.playerKicks is int
+        && data.playerKicks >= 0
+        && data.playerKicks <= 200
+        && data.turns is int
+        && data.turns >= 1
+        && data.turns <= 5000
+        && data.participantNames is list
+        && data.participantNames.size() >= 2
+        && data.participantNames.size() <= 4
+        && data.participantNames[0] is string
+        && data.participantNames[0].size() >= 1
+        && data.participantNames[0].size() <= 24
+        && data.participantNames[1] is string
+        && data.participantNames[1].size() >= 1
+        && data.participantNames[1].size() <= 24
+        && (data.participantNames.size() < 3 || (data.participantNames[2] is string && data.participantNames[2].size() >= 1 && data.participantNames[2].size() <= 24))
+        && (data.participantNames.size() < 4 || (data.participantNames[3] is string && data.participantNames[3].size() >= 1 && data.participantNames[3].size() <= 24))
+        && data.playedAt is timestamp;
+    }
+
+    // Connection health probe used on startup (read-only single doc)
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // Private player profile (strictly owner-only)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'photoUrl',
+          'botDifficulty',
+          'favoriteCharacter',
+          'gamesPlayed',
+          'wins',
+          'kicks',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Public non-PII leaderboard entries
+    match /leaderboard/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if resource.data.gamesPlayed is int && resource.data.gamesPlayed >= 0;
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'favoriteCharacter',
+          'gamesPlayed',
+          'wins',
+          'kicks',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Immutable match history scoped to ownerUid
+    match /matches/{matchId} {
+      allow get: if isValidId(matchId) && isSignedIn() && existing().ownerUid == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isValidId(matchId)
+        && isVerifiedUser()
+        && isValidMatchRecord(incoming())
+        && incoming().playedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(matchId) && isVerifiedUser() && existing().ownerUid == request.auth.uid;
+    }
+  }
+}

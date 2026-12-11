@@ -205,7 +205,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
       </div>
 
       {/* Bottom Floating Results Card keeping Cosmic Earth + Orbiting Horses + Celebrating Nervous Goat visible */}
-      <div className="pointer-events-auto w-full max-w-xl max-h-[62dvh] overflow-y-auto bg-[#FAF0DC]/96 border-2 border-[#321E14] rounded-3xl shadow-2xl p-4 sm:p-6 text-[#321E14]">
+      <div className="pointer-events-auto w-full max-w-xl max-h-[62dvh] overflow-y-auto custom-scrollbar bg-[#FAF0DC]/96 border-2 border-[#321E14] rounded-3xl shadow-2xl p-4 sm:p-6 text-[#321E14]">
         <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-4">
           <div
             className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center shrink-0 border-2 border-[#321E14]"

@@ -70,7 +70,7 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
             </button>
           </div>
 
-          <div className="mt-2.5 grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-[38dvh] sm:max-h-64 overflow-y-auto pr-0.5">
+          <div className="mt-2.5 grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-[38dvh] sm:max-h-64 overflow-y-auto custom-scrollbar pr-1.5">
             {CHARACTER_IDS.map((charId) => {
               const isSelected = seatCharacters[activeTab] === charId;
               const imgUrl = gallery?.[charId];

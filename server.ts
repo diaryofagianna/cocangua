@@ -1,7 +1,8 @@
 import express from 'express';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { CLOCKWISE_SEATS, SEAT_THEMES, type SeatIndex } from './src/game/boardGeometry.ts';
 import { DEFAULT_SEAT_CHARACTERS, isCharacterId, type CharacterId } from './src/game/characters.ts';
@@ -277,7 +278,12 @@ const roomCleanupInterval = setInterval(() => {
   }
 }, 5 * 60 * 1000);
 
-async function startServer() {
+export interface StartServerOptions {
+  port?: number;
+  attachVite?: boolean;
+}
+
+export async function startServer(options: StartServerOptions = {}) {
   const app = express();
   const server = http.createServer(app);
   const wss = new WebSocketServer({
@@ -298,6 +304,17 @@ async function startServer() {
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+  app.use('/api', (req, res, next) => {
+    const allowedOrigin = process.env.CORS_ORIGIN?.trim() || '*';
+    res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
     next();
   });
   app.use(express.json({ limit: '32kb' }));
@@ -688,7 +705,8 @@ async function startServer() {
     });
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  const attachVite = options.attachVite ?? process.env.NODE_ENV !== 'production';
+  if (attachVite) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
@@ -700,40 +718,74 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(
-      express.static(distPath, {
-        setHeaders: (res, filePath) => {
-          if (filePath.endsWith('index.html')) {
-            res.setHeader('Cache-Control', 'no-cache');
-          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
-            res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
-          }
-        },
-      })
-    );
-    app.get('*', (_req, res) => {
-      res.setHeader('Cache-Control', 'no-cache');
-      res.sendFile(path.join(distPath, 'index.html'));
-    });
+    const distIndex = path.join(distPath, 'index.html');
+    if (fs.existsSync(distIndex)) {
+      app.use(
+        express.static(distPath, {
+          setHeaders: (res, filePath) => {
+            if (filePath.endsWith('index.html')) {
+              res.setHeader('Cache-Control', 'no-cache');
+            } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+              res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+            }
+          },
+        })
+      );
+      app.get('*', (_req, res) => {
+        res.setHeader('Cache-Control', 'no-cache');
+        res.sendFile(distIndex);
+      });
+    } else {
+      app.get('/', (_req, res) => {
+        res.json({ ok: true, service: 'cocangua-multiplayer', activeRooms: rooms.size });
+      });
+    }
   }
 
-  const port = Number(process.env.PORT || 3000);
-  server.listen(port, '0.0.0.0', () => {
-    console.log(`Co Ca Ngua server listening on http://localhost:${port}`);
+  const requestedPort = options.port ?? Number(process.env.PORT || 3000);
+  await new Promise<void>((resolve) => {
+    server.listen(requestedPort, '0.0.0.0', () => {
+      resolve();
+    });
   });
 
-  const shutdown = () => {
-    clearInterval(heartbeatInterval);
-    clearInterval(roomCleanupInterval);
-    for (const room of rooms.values()) {
-      clearRoomTimer(room);
-    }
-    wss.close(() => {
-      server.close(() => process.exit(0));
+  const address = server.address();
+  const activePort =
+    typeof address === 'object' && address !== null ? address.port : requestedPort;
+  if (options.port === undefined) {
+    console.log(`Co Ca Ngua server listening on http://localhost:${activePort}`);
+  }
+
+  const closeServer = () =>
+    new Promise<void>((resolve) => {
+      clearInterval(heartbeatInterval);
+      clearInterval(roomCleanupInterval);
+      for (const room of rooms.values()) {
+        clearRoomTimer(room);
+      }
+      for (const client of wss.clients) {
+        client.terminate();
+      }
+      wss.close(() => {
+        server.close(() => resolve());
+      });
     });
-  };
-  process.on('SIGTERM', shutdown);
-  process.on('SIGINT', shutdown);
+
+  return { app, server, wss, port: activePort, close: closeServer };
 }
 
-startServer();
+const isDirectEntry =
+  typeof process !== 'undefined' &&
+  Array.isArray(process.argv) &&
+  Boolean(process.argv[1]) &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isDirectEntry) {
+  startServer().then((handle) => {
+    const shutdown = () => {
+      handle.close().then(() => process.exit(0));
+    };
+    process.on('SIGTERM', shutdown);
+    process.on('SIGINT', shutdown);
+  });
+}

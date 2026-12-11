@@ -1,43 +1,28 @@
 # Changelog
 
-## 0.5.0 — Boot screen refinement
+## 0.5.0 — Real-time WebSocket Multiplayer, Two-Dice Rules & Split Deployment
 
-- Removed the Home screen controls from the initial boot layer to prevent duplicated logos, language switchers and buttons.
-- Reworked the boot layout into a compact branded header and a high-contrast loading/action panel while keeping the 3D scene visible.
-- Replaced timer-based percentage animation with an indeterminate loading indicator until the 3D scene reports readiness.
-- Improved responsive spacing, safe-area handling, keyboard access and reduced-motion behavior.
+- Added authoritative Express + WebSocket multiplayer backend (`server.ts`) supporting room creation, 6-character room codes, REST room lookup (`/api/rooms/:code`), health checks (`/api/health`), seat claiming, host reassignment, room chat, and 14-second disconnect/reconnect grace handling.
+- Added full two-dice and one-dice Vietnamese Cờ Cá Ngựa rules (`src/game/rules.ts`): deploy on 1, 6, or doubles; no-jumping rule; exact finish-lane climbing (`slots 3..6`); bonus-roll cap; and `casual` / `smart` AI bots.
+- Built full-viewport Three.js 3D board, toy horse & 12 zodiac figurine models, dice tray, capture FX, and cosmic victory celebration (`src/scene/`).
+- Added Vietnamese (`vn`), English (`en`), and Russian (`ru`) localization (`src/i18n.ts`) and local player profile stats persistence (`src/game/playerProfile.ts`).
+- Prepared split deployment for GitHub Pages + Railway:
+  - Added `railway.json` (`npm run build` / `npm run start`, `/api/health` healthcheck).
+  - Updated `.github/workflows/deploy-pages.yml` to inject `VITE_WS_URL` at build time.
+  - Added `/api` CORS headers in `server.ts` and derived HTTP API base URL from `VITE_WS_URL` in `src/App.tsx` / `src/components/ScreenOverlays.tsx`, with same-origin `/ws` fallback when hosted together.
+- Added automated two-client WebSocket integration test (`src/game/multiplayer.test.ts`) alongside 19 rules/audio/i18n/profile tests (`npm test`: 20/20 passing).
+
+## 0.4.0 — Twelve Zodiac Character Collection
+
+- Added all twelve individual zodiac character skins plus classic horse fallback.
+- Connected each player's selected character skin to all four pieces on the 3D board and persisted selections in `localStorage`.
 
 ## 0.3.0 — Audio, capture FX & expressive mascots
 
 - Added a Web Audio API sound layer with procedural dice roll/settle, selection, movement ticks, launch, capture impact, finish, victory fanfare, mascot chirp and UI feedback.
-- Added a persistent sound on/off toggle to Home, gameplay and Victory screens. Sound defaults to on; preferences are stored in localStorage.
-- Added a capture sequence: opposing horses perform a short upward spin/fall before returning to their stable; a glowing ring and particle burst mark the capture cell.
-- Added victory polish: CSS confetti, winner-coloured 3D halo, rotating orbit rings and a longer celebratory horse parade.
-- Made both goat mascots interactive: pointer hover draws their attention; click/tap triggers a wake-up or celebration reaction, animated ear/head/eye pivots and a short chirp.
-- Updated README, test suite and verification record.
+- Added a persistent sound on/off toggle to Home, gameplay and Victory screens.
+- Added capture sequence FX and victory confetti/halo polish.
 
 ## 0.2.0 — Mascot screens & expressive racers
 
-- Added a dedicated Home Screen with the supplied `goat_sleepy.glb`, a warm spotlight, a terracotta plinth and a Play CTA.
-- Added a Victory Screen with the supplied `goat_nervous.glb`, a procedural star field, stylized planet, floating horse GLBs, winner identity and replay/home actions.
-- Added runtime head pivots for each horse model and paired eye pivots around the provided static meshes.
-- Added procedural blinking, pupil glances, head tilt/nod, idle sway and bounce reactions; mint, coral, orange and purple each have a distinct signature gesture.
-- Added app screen flow: Home → Local Game → Victory; replay resets the game, and Home returns to the landing screen.
-
-## Verification
-
-- `npm test`: 12/12 passed, including 10 game model/rules tests and 2 Web Audio API adapter tests using a mocked AudioContext.
-- TypeScript/TSX syntax transpilation: checked separately; see `VERIFICATION.md`.
-- Full Vite build/browser rendering remains unverified because the environment cannot resolve `registry.npmjs.org` (EAI_AGAIN), so dependencies cannot be installed here.
-
-## v0.4.0 — Twelve Zodiac Character Collection
-
-- Added all twelve individual zodiac GLB models plus the combined zodiac ring model.
-- Added a collapsible Home Screen picker with four player tabs and classic-horse fallback.
-- Connected each player's selected zodiac skin to all four of that player's pieces in the 3D board.
-- Added model normalization, player-colour base rings, idle bob/tilt and legal/selected movement feedback for zodiac pieces.
-- Added the combined rotating zodiac wheel to the Home mascot stage.
-- Persisted per-player character selections in localStorage.
-- Saved the newly supplied cosmic Earth/flying-horses image as an art-direction reference.
-- Confirmed the newly uploaded single and double dice GLBs are byte-identical to the versions already in the project; no duplicate replacement was needed.
-- Added automated tests for the twelve-character catalogue and asset file presence.
+- Added dedicated Home and Victory mascot scenes, runtime head/eye animations, and screen flow: Home → Game → Victory.
