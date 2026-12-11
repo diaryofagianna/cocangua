@@ -36,14 +36,14 @@ test('Admin service persists, replays and rates a verified match exactly once in
 
     // Deterministic endgame fixture: the final legal move wins through the actual rules engine.
     state.phase = 'MOVE';
-    state.remainingDice = [6];
-    state.lastDice = [6];
-    state.horses[3][0] = { id: 0, seat: 3, zone: 'FINISH', progress: 3 };
-    state.horses[3][1] = { id: 1, seat: 3, zone: 'FINISH', progress: 4 };
-    state.horses[3][2] = { id: 2, seat: 3, zone: 'FINISH', progress: 5 };
-    state.horses[3][3] = { id: 3, seat: 3, zone: 'TRACK', progress: 51 };
+    state.remainingDice = [3];
+    state.lastDice = [3];
+    state.horses[3][0] = { id: 0, seat: 3, zone: 'FINISH', progress: 4 };
+    state.horses[3][1] = { id: 1, seat: 3, zone: 'FINISH', progress: 5 };
+    state.horses[3][2] = { id: 2, seat: 3, zone: 'FINISH', progress: 6 };
+    state.horses[3][3] = { id: 3, seat: 3, zone: 'FINISH', progress: 2 };
     const winningMove = getLegalMoves(state).find(
-      (move) => move.horseId === 3 && move.kind === 'ENTER_FINISH',
+      (move) => move.horseId === 3 && move.kind === 'CLIMB_FINISH',
     );
     assert.ok(winningMove);
     const finalState = applyMove(state, winningMove);
