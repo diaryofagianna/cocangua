@@ -99,7 +99,7 @@ A crash after the final event but before rating application is handled by startu
 | leaderboard/{uid} | Legacy unverified board | Public read only; all client writes denied |
 | matches/{matchId} | Personal client-reported history | Owner-scoped read; client create only when marked non-ranked |
 
-The app's named database is ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a. firebase.json now associates the same Rules file with both that named database and (default), so the emulator and Firebase CLI have an explicit ruleset for both. The production backend uses the stable @google-cloud/firestore Node client with the configured databaseId; Firebase Admin Auth and App Check use Application Default Credentials.
+The app's named production database is ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a. The Firestore Emulator v1.22 used in CI does not support multiple databases; firebase.json therefore configures one (default) emulator database for Rules tests. The separate firebase.deploy.json targets the named production database for an explicit deploy command. Emulator tests exercise the exact same firestore.rules source against (default); they do not prove that the named production database has received the rules. The production backend uses the stable @google-cloud/firestore Node client with the configured databaseId; Firebase Admin Auth and App Check use Application Default Credentials.
 
 Admin/server libraries bypass Firestore Security Rules. Production service-account or workload credentials must be provided through Railway secrets/ADC and never committed to Git. Backend IAM must restrict access to the intended project/database.
 
@@ -118,12 +118,12 @@ On Railway, set up ADC using a mounted service credential file or supported work
 
 ## 5. Test coverage and remaining release gates
 
-Automated unit coverage is included for Firebase token/revocation verification, verified-email enforcement, optional App Check, one-use ticket behavior and rate limits, and zero-sum multiplayer Elo. The Firestore Emulator suite targets the app's actual named database and tests public legacy reads, denial of all legacy leaderboard client writes, public ranked-entry reads, participant-only match/result reads, event/ledger privacy, and untrusted personal-history flags. A backend Emulator integration test creates a ranked match, appends and replays a winning move, tests command retry/payload-reuse handling, races two finalizers, and asserts exactly one rating increment per participant.
+Automated unit coverage is included for Firebase token/revocation verification, verified-email enforcement, optional App Check, one-use ticket behavior and rate limits, and zero-sum multiplayer Elo. The Firestore Emulator suite runs against the (default) emulator database because the emulator does not support multiple databases. It tests the exact firestore.rules source for public legacy reads, denial of all legacy leaderboard client writes, public ranked-entry reads, participant-only match/result reads, event/ledger privacy, and untrusted personal-history flags. firebase.deploy.json separately targets the named production database. A backend Emulator integration test creates a ranked match, appends and replays a winning move, tests command retry/payload-reuse handling, races two finalizers, and asserts exactly one rating increment per participant.
 
 Ranked beta must remain disabled until every item below passes:
 
 - [ ] CI TypeScript/build/unit tests pass on the final branch head.
-- [ ] Firestore Rules Emulator tests pass against the app's named database and the (default) database.
+- [ ] Firestore Rules Emulator tests pass against the (default) emulator database using the production firestore.rules source.
 - [ ] Ranked backend Emulator transaction/replay tests pass, including concurrent finalization and duplicate command behavior.
 - [ ] Deploy the updated Firestore Rules to the actual named production database and verify deployment in Firebase Console/CLI output. Do not assume editing firebase.json deployed anything.
 - [ ] Configure Railway ADC/service credentials and confirm backend is connected to the intended project and named database.
