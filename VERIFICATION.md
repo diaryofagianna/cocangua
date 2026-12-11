@@ -13,9 +13,10 @@ GitHub Actions run #59 passed:
 - Unit, game, multiplayer and static leaderboard security tests: **25 passed, 0 failed**
 
 Run #59 failed in the Firestore Emulator stage because the test harness used the wrong fixture context and targeted the default database rather than the app's named database. Those issues have since been addressed in source:
-- The Emulator config now binds firestore.rules to both (default) and the named app database.
-- Security tests now use Firebase client Firestore connected to the actual named database with Emulator mock auth tokens.
-- The ranked backend Emulator integration test also uses the same named database and tests a concurrent duplicate-finalization race.
+- Emulator runs a single (default) database because Firestore Emulator v1.22 does not support multiple databases.
+- Rules tests use Firebase client SDKs with Emulator mock auth tokens and load the production firestore.rules source into that emulator.
+- firebase.deploy.json separately targets the named production database; no production rules deployment is implied by Emulator CI.
+- The ranked backend Emulator integration test uses the emulator's default database and tests concurrent duplicate-finalization, duplicate roll intent and tamper rejection.
 
 **The current branch head has not yet completed CI. Do not treat the latest Rules Emulator suite as passed until a new run succeeds.**
 
