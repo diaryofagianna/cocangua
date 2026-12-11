@@ -152,6 +152,22 @@ test('ranked season entries can be read but never written by clients', async () 
   await assertFails(updateDoc(doc(user, 'rankedSeasons/season-test/entries/player-a'), { rating: 999999 }));
 });
 
+test('existing plural seasonal leaderboard path remains read-only', async () => {
+  const admin = makeClient('owner');
+  await setDoc(doc(admin, 'leaderboards/season-test/entries/player-a'), {
+    uid: 'player-a',
+    rating: 1200,
+    wins: 2,
+    matchesPlayed: 3,
+  });
+
+  const user = makeClient('player-a');
+  await assertSucceeds(getDoc(doc(user, 'leaderboards/season-test/entries/player-a')));
+  await assertFails(updateDoc(doc(user, 'leaderboards/season-test/entries/player-a'), {
+    rating: 999999,
+  }));
+});
+
 test('ranked match and result documents are readable by participants only', async () => {
   const admin = makeClient('owner');
   await setDoc(doc(admin, 'rankedMatches/match-a'), {
@@ -180,6 +196,8 @@ test('ranked events and rating ledger cannot be read or written by clients', asy
   await assertFails(setDoc(doc(user, 'rankedMatches/match-a/events/00000002'), { kind: 'move' }));
   await assertFails(getDoc(doc(user, 'ratingLedger/match-a')));
   await assertFails(setDoc(doc(user, 'ratingLedger/forged'), { ratings: [] }));
+  await assertFails(getDoc(doc(user, 'ratingEvents/match-a')));
+  await assertFails(setDoc(doc(user, 'ratingEvents/forged'), { ratings: [] }));
 });
 
 test('client-created history must be marked client_reported and never ranked eligible', async () => {
