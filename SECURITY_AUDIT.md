@@ -44,9 +44,9 @@ Personal `/matches/{matchId}` history remains client-created for backward compat
 
 - Regression tests cover public-ID impersonation, missing/incorrect token, valid host recovery, token rotation/replay, superseded socket closure, valid dice shape, and Origin restriction/reconnect coverage inherited from latest `main`.
 - Static client-write guards assert there is no `doc(db, 'leaderboard', ...)` write path, Firestore Rules deny client writes, and client-reported history is explicitly non-ranked.
-- GitHub Actions run #75 passed on final PR HEAD 634a7074: dependency installation, TypeScript check, production build, unit/game/multiplayer/security suite (33/33), Firestore Rules Emulator suite (5/5) and ranked backend Emulator integration test (1/1). See https://github.com/diaryofagianna/cocangua/actions/runs/48787494151.
+- GitHub Actions run #90 passed on PR code HEAD 92df68ad: dependency installation, TypeScript check, production build, unit/game/multiplayer/security suite (35/35), Firestore Rules Emulator suite (7/7) and ranked backend Emulator integration test (1/1). See https://github.com/diaryofagianna/cocangua/actions/runs/48796119198.
 - Firestore Emulator v1.22 does not support multiple databases. CI runs Rules tests against the (default) emulator database using the production firestore.rules source. `firebase.deploy.json` separately targets the named production database; live deployment is not performed by CI.
-- Live Firebase Rules deployment and cross-device production smoke tests have not been run.
+- The Rules text supplied from the Firebase Console has been compared with and reconciled into the PR source. A direct API confirmation of the active named-database release/ruleset, live Firebase Rules deployment and cross-device production smoke tests have not been run.
 - GitHub Pages does not host the WebSocket server. A future self-hosted Node.js backend must enforce `WEBSOCKET_ALLOWED_ORIGINS=https://diaryofagianna.github.io` for the production origin; the current static deployment keeps online rooms hidden because no WebSocket endpoint is configured.
 
 
