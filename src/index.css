@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Be Vietnam Pro", system-ui, sans-serif;
+  --font-sans: "Be Vietnam Pro", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #aa6048;
+    color: #11172c;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+@keyframes dice-tumble {
+  0% { transform: rotate(0deg) scale(1); }
+  25% { transform: rotate(-16deg) scale(1.1) translateY(-3px); }
+  50% { transform: rotate(14deg) scale(1.06) translateY(2px); }
+  75% { transform: rotate(-8deg) scale(1.08) translateY(-2px); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+
+.animate-dice-tumble {
+  animation: dice-tumble 0.36s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-dice-tumble {
+    animation: none !important;
+  }
+}

@@ -1,0 +1,552 @@
+import express from 'express';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer, WebSocket } from 'ws';
+import { CLOCKWISE_SEATS, SEAT_THEMES, type SeatIndex } from './src/game/boardGeometry.ts';
+import {
+  applyMove,
+  applyRoll,
+  chooseBotMove,
+  createInitialGameState,
+  resolveNoMoves,
+  rollDiceValues,
+  type DiceMode,
+  type GameState,
+  type PlayerConfig,
+  type SeatControl,
+} from './src/game/rules.ts';
+import type {
+  ChatMessage,
+  ClientToServerMessage,
+  RoomSeatInfo,
+  RoomSnapshot,
+  ServerToClientMessage,
+} from './src/game/protocol.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+interface ServerRoom {
+  roomCode: string;
+  hostClientId: string;
+  status: 'LOBBY' | 'PLAYING';
+  diceMode: DiceMode;
+  seats: Record<SeatIndex, RoomSeatInfo>;
+  gameState: GameState | null;
+  chat: ChatMessage[];
+  clients: Map<string, WebSocket>;
+  timer: NodeJS.Timeout | null;
+  updatedAt: number;
+}
+
+const rooms = new Map<string, ServerRoom>();
+
+function generateRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return rooms.has(code) ? generateRoomCode() : code;
+}
+
+function sendToSocket(ws: WebSocket, msg: ServerToClientMessage): void {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(msg));
+  }
+}
+
+function toSnapshot(room: ServerRoom): RoomSnapshot {
+  return {
+    roomCode: room.roomCode,
+    hostClientId: room.hostClientId,
+    status: room.status,
+    diceMode: room.diceMode,
+    seats: room.seats,
+    gameState: room.gameState,
+    chat: room.chat.slice(-20),
+  };
+}
+
+function broadcastRoom(
+  room: ServerRoom,
+  event?: 'rolled' | 'moved' | 'kicked' | 'won' | 'chat'
+): void {
+  room.updatedAt = Date.now();
+  const payload: ServerToClientMessage = {
+    type: 'room:state',
+    room: toSnapshot(room),
+    event,
+  };
+  for (const ws of room.clients.values()) {
+    sendToSocket(ws, payload);
+  }
+}
+
+function findSeatByClientId(room: ServerRoom, clientId: string): SeatIndex | null {
+  for (const seat of CLOCKWISE_SEATS) {
+    if (room.seats[seat].occupantClientId === clientId) {
+      return seat;
+    }
+  }
+  return null;
+}
+
+function clearRoomTimer(room: ServerRoom): void {
+  if (room.timer) {
+    clearTimeout(room.timer);
+    room.timer = null;
+  }
+}
+
+function scheduleServerAutomation(room: ServerRoom): void {
+  clearRoomTimer(room);
+  if (room.status !== 'PLAYING' || !room.gameState) return;
+  const gs = room.gameState;
+  if (gs.phase === 'GAME_OVER') return;
+
+  if (gs.phase === 'NO_MOVES') {
+    room.timer = setTimeout(() => {
+      if (!room.gameState || room.status !== 'PLAYING') return;
+      room.gameState = resolveNoMoves(room.gameState);
+      broadcastRoom(room);
+      scheduleServerAutomation(room);
+    }, 950);
+    return;
+  }
+
+  const currentPlayer = gs.players[gs.currentSeat];
+  if (currentPlayer.control === 'bot') {
+    if (gs.phase === 'ROLL') {
+      room.timer = setTimeout(() => {
+        if (!room.gameState || room.status !== 'PLAYING') return;
+        const dice = rollDiceValues(room.gameState.diceMode);
+        room.gameState = applyRoll(room.gameState, dice);
+        broadcastRoom(room, 'rolled');
+        scheduleServerAutomation(room);
+      }, 650);
+    } else if (gs.phase === 'MOVE') {
+      room.timer = setTimeout(() => {
+        if (!room.gameState || room.status !== 'PLAYING') return;
+        const move = chooseBotMove(room.gameState);
+        if (!move) {
+          room.gameState = resolveNoMoves({ ...room.gameState, phase: 'NO_MOVES' });
+          broadcastRoom(room);
+        } else {
+          const hadKick = Boolean(move.kicks);
+          room.gameState = applyMove(room.gameState, move);
+          const ev = room.gameState.winner !== null ? 'won' : hadKick ? 'kicked' : 'moved';
+          broadcastRoom(room, ev);
+        }
+        scheduleServerAutomation(room);
+      }, 700);
+    }
+  }
+}
+
+function createInitialRoomSeats(hostClientId: string, hostName: string): Record<SeatIndex, RoomSeatInfo> {
+  return {
+    3: {
+      seat: 3,
+      control: 'human',
+      name: hostName || 'Chủ phòng',
+      occupantClientId: hostClientId,
+      connected: true,
+    },
+    0: {
+      seat: 0,
+      control: 'human',
+      name: `Chờ bạn (${SEAT_THEMES[0].name})`,
+      occupantClientId: null,
+      connected: false,
+    },
+    1: {
+      seat: 1,
+      control: 'bot',
+      name: `Máy ${SEAT_THEMES[1].name}`,
+      occupantClientId: null,
+      connected: false,
+    },
+    2: {
+      seat: 2,
+      control: 'bot',
+      name: `Máy ${SEAT_THEMES[2].name}`,
+      occupantClientId: null,
+      connected: false,
+    },
+  };
+}
+
+function buildPlayersForRoom(seats: Record<SeatIndex, RoomSeatInfo>): Record<SeatIndex, PlayerConfig> {
+  const players = {} as Record<SeatIndex, PlayerConfig>;
+  for (const s of CLOCKWISE_SEATS) {
+    const info = seats[s];
+    // Unoccupied human seats automatically become bots when game starts
+    const effectiveControl: SeatControl =
+      info.control === 'human' && !info.occupantClientId ? 'bot' : info.control;
+    players[s] = {
+      seat: s,
+      name:
+        effectiveControl === 'bot' && info.control === 'human'
+          ? `Máy ${SEAT_THEMES[s].name}`
+          : info.name,
+      control: effectiveControl,
+    };
+  }
+  return players;
+}
+
+// Periodically clean up empty stale rooms (> 2 hours idle)
+setInterval(() => {
+  const now = Date.now();
+  for (const [code, room] of rooms.entries()) {
+    if (room.clients.size === 0 && now - room.updatedAt > 2 * 60 * 60 * 1000) {
+      clearRoomTimer(room);
+      rooms.delete(code);
+    }
+  }
+}, 5 * 60 * 1000);
+
+async function startServer() {
+  const app = express();
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ server, path: '/ws' });
+
+  app.use(express.json());
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, activeRooms: rooms.size });
+  });
+
+  app.get('/api/rooms/:code', (req, res) => {
+    const code = String(req.params.code || '').toUpperCase().trim();
+    const room = rooms.get(code);
+    if (!room) {
+      res.status(404).json({ exists: false });
+      return;
+    }
+    res.json({
+      exists: true,
+      status: room.status,
+      playersCount: CLOCKWISE_SEATS.filter((s) => room.seats[s].occupantClientId !== null).length,
+    });
+  });
+
+  wss.on('connection', (ws) => {
+    let activeRoomCode: string | null = null;
+    let activeClientId: string | null = null;
+
+    ws.on('message', (raw) => {
+      let msg: ClientToServerMessage;
+      try {
+        msg = JSON.parse(String(raw)) as ClientToServerMessage;
+      } catch {
+        sendToSocket(ws, { type: 'room:error', message: 'Dữ liệu không hợp lệ.' });
+        return;
+      }
+
+      if (msg.type === 'room:create') {
+        const cleanName = (msg.playerName || 'Người chơi').trim().slice(0, 24) || 'Người chơi';
+        const clientId = (msg.clientId || `c_${Date.now()}`).trim();
+        const roomCode = generateRoomCode();
+
+        const room: ServerRoom = {
+          roomCode,
+          hostClientId: clientId,
+          status: 'LOBBY',
+          diceMode: msg.diceMode === 'one' ? 'one' : 'two',
+          seats: createInitialRoomSeats(clientId, cleanName),
+          gameState: null,
+          chat: [
+            {
+              id: `sys_${Date.now()}`,
+              seat: null,
+              sender: 'Hệ thống',
+              text: `${cleanName} đã mở phòng ${roomCode}. Gửi mã phòng cho bạn bè để cùng chơi!`,
+              timestamp: Date.now(),
+            },
+          ],
+          clients: new Map([[clientId, ws]]),
+          timer: null,
+          updatedAt: Date.now(),
+        };
+
+        rooms.set(roomCode, room);
+        activeRoomCode = roomCode;
+        activeClientId = clientId;
+
+        sendToSocket(ws, {
+          type: 'room:joined',
+          roomCode,
+          clientId,
+          mySeat: 3,
+          room: toSnapshot(room),
+        });
+        return;
+      }
+
+      if (msg.type === 'room:join') {
+        const code = (msg.roomCode || '').toUpperCase().trim();
+        const room = rooms.get(code);
+        if (!room) {
+          sendToSocket(ws, {
+            type: 'room:error',
+            message: `Không tìm thấy phòng "${code}". Vui lòng kiểm tra lại mã phòng.`,
+          });
+          return;
+        }
+
+        const cleanName = (msg.playerName || 'Bạn mới').trim().slice(0, 24) || 'Bạn mới';
+        const clientId = (msg.clientId || `c_${Date.now()}`).trim();
+        room.clients.set(clientId, ws);
+        activeRoomCode = code;
+        activeClientId = clientId;
+
+        // Reconnect existing seat if any
+        let mySeat = findSeatByClientId(room, clientId);
+        if (mySeat !== null) {
+          room.seats[mySeat].connected = true;
+          room.seats[mySeat].name = cleanName;
+        } else if (room.status === 'LOBBY') {
+          // Find open human seat first, else convert a bot seat
+          const openHuman = CLOCKWISE_SEATS.find(
+            (s) => room.seats[s].control === 'human' && !room.seats[s].occupantClientId
+          );
+          const fallbackBot = CLOCKWISE_SEATS.find(
+            (s) => room.seats[s].control === 'bot' && !room.seats[s].occupantClientId
+          );
+          const chosen = openHuman ?? fallbackBot ?? null;
+          if (chosen !== null) {
+            room.seats[chosen] = {
+              seat: chosen,
+              control: 'human',
+              name: cleanName,
+              occupantClientId: clientId,
+              connected: true,
+            };
+            mySeat = chosen;
+          }
+        }
+
+        room.chat.push({
+          id: `join_${Date.now()}_${Math.random()}`,
+          seat: mySeat,
+          sender: cleanName,
+          text: mySeat !== null ? `${cleanName} đã vào bàn (${SEAT_THEMES[mySeat].name}).` : `${cleanName} đang xem trận đấu.`,
+          timestamp: Date.now(),
+        });
+
+        sendToSocket(ws, {
+          type: 'room:joined',
+          roomCode: code,
+          clientId,
+          mySeat,
+          room: toSnapshot(room),
+        });
+        broadcastRoom(room, 'chat');
+        return;
+      }
+
+      if (!activeRoomCode || !activeClientId) {
+        sendToSocket(ws, { type: 'room:error', message: 'Bạn chưa tham gia phòng nào.' });
+        return;
+      }
+      const room = rooms.get(activeRoomCode);
+      if (!room) {
+        sendToSocket(ws, { type: 'room:error', message: 'Phòng không còn tồn tại.' });
+        return;
+      }
+
+      if (msg.type === 'room:leave') {
+        const seat = findSeatByClientId(room, activeClientId);
+        if (seat !== null) {
+          room.seats[seat].occupantClientId = null;
+          room.seats[seat].connected = false;
+          if (room.status === 'LOBBY') {
+            room.seats[seat].name = `Chờ bạn (${SEAT_THEMES[seat].name})`;
+          } else if (room.gameState) {
+            room.gameState.players[seat].control = 'bot';
+            room.gameState.players[seat].name = `Máy (${SEAT_THEMES[seat].name})`;
+            scheduleServerAutomation(room);
+          }
+        }
+        room.clients.delete(activeClientId);
+        if (room.hostClientId === activeClientId) {
+          const nextClient = room.clients.keys().next().value;
+          if (nextClient) room.hostClientId = nextClient;
+        }
+        broadcastRoom(room);
+        activeRoomCode = null;
+        return;
+      }
+
+      if (msg.type === 'room:claim_seat' && room.status === 'LOBBY') {
+        const target = room.seats[msg.targetSeat];
+        if (!target || target.occupantClientId !== null || target.control === 'off') return;
+        const oldSeat = findSeatByClientId(room, activeClientId);
+        const myName = oldSeat !== null ? room.seats[oldSeat].name : 'Người chơi';
+        if (oldSeat !== null) {
+          room.seats[oldSeat] = {
+            seat: oldSeat,
+            control: 'human',
+            name: `Chờ bạn (${SEAT_THEMES[oldSeat].name})`,
+            occupantClientId: null,
+            connected: false,
+          };
+        }
+        room.seats[msg.targetSeat] = {
+          seat: msg.targetSeat,
+          control: 'human',
+          name: myName,
+          occupantClientId: activeClientId,
+          connected: true,
+        };
+        broadcastRoom(room);
+        return;
+      }
+
+      if (msg.type === 'room:configure_seat' && room.status === 'LOBBY') {
+        if (room.hostClientId !== activeClientId) return;
+        const info = room.seats[msg.seat];
+        if (!info || info.occupantClientId !== null) return;
+        info.control = msg.control;
+        info.name =
+          msg.control === 'bot'
+            ? `Máy ${SEAT_THEMES[msg.seat].name}`
+            : msg.control === 'off'
+              ? 'Trống'
+              : `Chờ bạn (${SEAT_THEMES[msg.seat].name})`;
+        broadcastRoom(room);
+        return;
+      }
+
+      if (msg.type === 'room:set_dice_mode' && room.status === 'LOBBY') {
+        if (room.hostClientId !== activeClientId) return;
+        room.diceMode = msg.diceMode === 'one' ? 'one' : 'two';
+        broadcastRoom(room);
+        return;
+      }
+
+      if (msg.type === 'room:start') {
+        if (room.hostClientId !== activeClientId) return;
+        const players = buildPlayersForRoom(room.seats);
+        const activeCount = CLOCKWISE_SEATS.filter((s) => players[s].control !== 'off').length;
+        if (activeCount < 2) {
+          sendToSocket(ws, { type: 'room:error', message: 'Cần ít nhất 2 người chơi hoặc máy để bắt đầu.' });
+          return;
+        }
+        room.status = 'PLAYING';
+        room.gameState = createInitialGameState({
+          diceMode: room.diceMode,
+          players,
+          startingSeat: 3,
+        });
+        broadcastRoom(room);
+        scheduleServerAutomation(room);
+        return;
+      }
+
+      if (msg.type === 'game:restart') {
+        if (room.hostClientId !== activeClientId) return;
+        clearRoomTimer(room);
+        if (msg.backToLobby) {
+          room.status = 'LOBBY';
+          room.gameState = null;
+          broadcastRoom(room);
+          return;
+        }
+        const players = buildPlayersForRoom(room.seats);
+        room.status = 'PLAYING';
+        room.gameState = createInitialGameState({
+          diceMode: room.diceMode,
+          players,
+          startingSeat: 3,
+        });
+        broadcastRoom(room);
+        scheduleServerAutomation(room);
+        return;
+      }
+
+      if (msg.type === 'game:roll') {
+        if (room.status !== 'PLAYING' || !room.gameState) return;
+        const gs = room.gameState;
+        const mySeat = findSeatByClientId(room, activeClientId);
+        if (mySeat === null || gs.currentSeat !== mySeat || gs.phase !== 'ROLL') return;
+
+        const dice = rollDiceValues(gs.diceMode);
+        room.gameState = applyRoll(gs, dice);
+        broadcastRoom(room, 'rolled');
+        scheduleServerAutomation(room);
+        return;
+      }
+
+      if (msg.type === 'game:move') {
+        if (room.status !== 'PLAYING' || !room.gameState) return;
+        const gs = room.gameState;
+        const mySeat = findSeatByClientId(room, activeClientId);
+        if (mySeat === null || gs.currentSeat !== mySeat || gs.phase !== 'MOVE') return;
+
+        try {
+          const hadKick = Boolean(msg.move.kicks);
+          room.gameState = applyMove(gs, msg.move);
+          const ev = room.gameState.winner !== null ? 'won' : hadKick ? 'kicked' : 'moved';
+          broadcastRoom(room, ev);
+          scheduleServerAutomation(room);
+        } catch {
+          sendToSocket(ws, { type: 'room:error', message: 'Nước đi không hợp lệ.' });
+        }
+        return;
+      }
+
+      if (msg.type === 'chat:send') {
+        const text = (msg.text || '').trim().slice(0, 140);
+        if (!text) return;
+        const seat = findSeatByClientId(room, activeClientId);
+        const sender = seat !== null ? room.seats[seat].name : 'Khán giả';
+        room.chat.push({
+          id: `c_${Date.now()}_${Math.random()}`,
+          seat,
+          sender,
+          text,
+          timestamp: Date.now(),
+        });
+        broadcastRoom(room, 'chat');
+      }
+    });
+
+    ws.on('close', () => {
+      if (!activeRoomCode || !activeClientId) return;
+      const room = rooms.get(activeRoomCode);
+      if (!room) return;
+      room.clients.delete(activeClientId);
+      const seat = findSeatByClientId(room, activeClientId);
+      if (seat !== null) {
+        room.seats[seat].connected = false;
+      }
+      broadcastRoom(room);
+    });
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  const port = Number(process.env.PORT || 3000);
+  server.listen(port, '0.0.0.0', () => {
+    console.log(`Co Ca Ngua server listening on http://localhost:${port}`);
+  });
+}
+
+startServer();

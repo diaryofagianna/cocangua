@@ -1,0 +1,6 @@
+{
+  "name": "Cờ Cá Ngựa Lạc Việt",
+  "description": "Trò chơi Cờ Cá Ngựa truyền thống mang bản sắc Việt Nam với bàn cờ sơn mài hiện đại, nhân vật ngựa dễ thương và chế độ chơi cùng bạn bè trực tuyến ngay trên trình duyệt.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

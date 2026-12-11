@@ -1,0 +1,46 @@
+import type { SeatIndex } from './boardGeometry.ts';
+import type { DiceMode, GameState, MoveOption, SeatControl } from './rules.ts';
+
+export interface RoomSeatInfo {
+  seat: SeatIndex;
+  control: SeatControl;
+  name: string;
+  occupantClientId: string | null;
+  connected: boolean;
+}
+
+export interface ChatMessage {
+  id: string;
+  seat: SeatIndex | null;
+  sender: string;
+  text: string;
+  timestamp: number;
+}
+
+export interface RoomSnapshot {
+  roomCode: string;
+  hostClientId: string;
+  status: 'LOBBY' | 'PLAYING';
+  diceMode: DiceMode;
+  seats: Record<SeatIndex, RoomSeatInfo>;
+  gameState: GameState | null;
+  chat: ChatMessage[];
+}
+
+export type ClientToServerMessage =
+  | { type: 'room:create'; playerName: string; diceMode: DiceMode; clientId: string }
+  | { type: 'room:join'; roomCode: string; playerName: string; clientId: string }
+  | { type: 'room:leave' }
+  | { type: 'room:claim_seat'; targetSeat: SeatIndex }
+  | { type: 'room:configure_seat'; seat: SeatIndex; control: SeatControl }
+  | { type: 'room:set_dice_mode'; diceMode: DiceMode }
+  | { type: 'room:start' }
+  | { type: 'game:roll' }
+  | { type: 'game:move'; move: MoveOption }
+  | { type: 'game:restart'; backToLobby?: boolean }
+  | { type: 'chat:send'; text: string };
+
+export type ServerToClientMessage =
+  | { type: 'room:joined'; roomCode: string; clientId: string; mySeat: SeatIndex | null; room: RoomSnapshot }
+  | { type: 'room:state'; room: RoomSnapshot; event?: 'rolled' | 'moved' | 'kicked' | 'won' | 'chat' }
+  | { type: 'room:error'; message: string };
