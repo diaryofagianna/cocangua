@@ -7,15 +7,14 @@ import type { Auth } from 'firebase-admin/auth';
 import type { AppCheck } from 'firebase-admin/app-check';
 
 const projectId = 'demo-cocangua';
-const databaseId = 'ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a';
 
-test('Admin service persists, replays and rates a verified match exactly once in the app database', async (t) => {
+test('Admin service persists, replays and rates a verified match exactly once in the Firestore Emulator', async (t) => {
   if (!process.env.FIRESTORE_EMULATOR_HOST) {
     t.skip('Run through npm run test:emulator.');
     return;
   }
 
-  const firestore = new Firestore({ projectId, databaseId });
+  const firestore = new Firestore({ projectId });
   try {
     const auth = {
       verifyIdToken: async () => ({ uid: 'player-a', email_verified: true }),
