@@ -634,11 +634,6 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
         {/* ONLINE ENTRY */}
         {preGameScreen === 'ONLINE_ENTRY' && onlineEnabled && (
           <div className="mt-5 space-y-5">
-            {!onlineEnabled && (
-              <div className="p-4 rounded-2xl bg-[#FAD282]/60 border border-[#321E14]/30 text-sm leading-relaxed text-[#321E14]">
-                <strong>Phiên bản GitHub Pages:</strong> hiện hỗ trợ chơi với máy và chơi nhiều người trên cùng thiết bị. Tạo phòng, mã mời và chat trực tuyến cần máy chủ multiplayer riêng.
-              </div>
-            )}
             <div>
               <label
                 htmlFor="online-player-name"
