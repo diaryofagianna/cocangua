@@ -203,6 +203,8 @@ export default function App() {
 
   const wsRef = useRef<WebSocket | null>(null);
   const pendingActionRef = useRef<ClientToServerMessage | null>(null);
+  const wsAuthPendingRef = useRef(false);
+  const queuedWsMessagesRef = useRef<ClientToServerMessage[]>([]);
   const intentionalLeaveRef = useRef(false);
   const activeRoomCodeRef = useRef<string | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
@@ -499,12 +501,22 @@ export default function App() {
   // WebSocket helper
   const sendWs = useCallback((msg: ClientToServerMessage) => {
     const ws = wsRef.current;
+    const outgoing: ClientToServerMessage =
+      msg.type === 'game:roll' || msg.type === 'game:move'
+        ? { ...msg, commandId: msg.commandId ?? globalThis.crypto.randomUUID() }
+        : msg;
+
     if (ws && ws.readyState === WebSocket.OPEN) {
-      const outgoing =
-        msg.type === 'game:roll' || msg.type === 'game:move'
-          ? { ...msg, commandId: msg.commandId ?? globalThis.crypto.randomUUID() }
-          : msg;
-      ws.send(JSON.stringify(outgoing));
+      if (wsAuthPendingRef.current) {
+        queuedWsMessagesRef.current.push(outgoing);
+      } else {
+        ws.send(JSON.stringify(outgoing));
+      }
+      return true;
+    }
+
+    if (ws && ws.readyState === WebSocket.CONNECTING) {
+      queuedWsMessagesRef.current.push(outgoing);
       return true;
     }
     return false;
@@ -537,9 +549,10 @@ export default function App() {
         setWsConnecting(false);
         setWsReconnecting(false);
         reconnectAttemptRef.current = 0;
+        // Hold outgoing messages until the optional authentication frame is sent first.
+        wsAuthPendingRef.current = Boolean(firebaseUser);
 
-        // Authenticate the socket with a short-lived, single-use server ticket.
-        // Casual rooms still work when a player is signed out or the Admin backend is disabled.
+        // Casual rooms still work when the Admin backend is disabled or a user is signed out.
         if (firebaseUser) {
           try {
             const idToken = await firebaseUser.getIdToken();
@@ -558,9 +571,16 @@ export default function App() {
           }
         }
 
-        if (pendingActionRef.current && ws.readyState === WebSocket.OPEN) {
+        wsAuthPendingRef.current = false;
+        if (ws.readyState !== WebSocket.OPEN) return;
+
+        if (pendingActionRef.current) {
           ws.send(JSON.stringify(pendingActionRef.current));
           pendingActionRef.current = null;
+        }
+        while (queuedWsMessagesRef.current.length > 0 && ws.readyState === WebSocket.OPEN) {
+          const queued = queuedWsMessagesRef.current.shift();
+          if (queued) ws.send(JSON.stringify(queued));
         }
       };
 
@@ -649,6 +669,7 @@ export default function App() {
       };
 
       ws.onclose = () => {
+        wsAuthPendingRef.current = false;
         setWsConnecting(false);
         if (wsRef.current === ws) {
           wsRef.current = null;
