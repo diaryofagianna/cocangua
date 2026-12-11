@@ -70,6 +70,7 @@ export interface RankedBackend {
     resultingState: GameState;
   }): Promise<RankedAppendResult>;
   verifyAndRateMatch(matchId: string): Promise<RankedFinalizationResult>;
+  recoverPendingMatches(): Promise<{ processed: number; failed: number }>;
   abortMatch(matchId: string, reason: string): Promise<void>;
 }
 
@@ -221,6 +222,7 @@ export function createRankedBackend(dependencies: {
   const { auth, appCheck, firestore } = dependencies;
   const requireAppCheck = dependencies.requireAppCheck ?? false;
   const tickets = new Map<string, { identity: VerifiedIdentity; expiresAt: number }>();
+  const ticketIssuance = new Map<string, { windowStartedAt: number; count: number }>();
 
   async function verifyIdentity(idToken: string, appCheckToken?: string): Promise<VerifiedIdentity> {
     if (!idToken || idToken.length > 8192) throw new Error('Missing Firebase ID token.');
@@ -241,6 +243,20 @@ export function createRankedBackend(dependencies: {
     for (const [token, item] of tickets) {
       if (item.expiresAt <= now) tickets.delete(token);
     }
+    for (const [uid, window] of ticketIssuance) {
+      if (now - window.windowStartedAt >= 60_000) ticketIssuance.delete(uid);
+    }
+    if (tickets.size >= 10_000) throw new Error('WebSocket ticket capacity reached.');
+    const currentWindow = ticketIssuance.get(identity.uid);
+    if (currentWindow && now - currentWindow.windowStartedAt < 60_000 && currentWindow.count >= 10) {
+      throw new Error('WebSocket ticket rate limit exceeded.');
+    }
+    ticketIssuance.set(
+      identity.uid,
+      currentWindow && now - currentWindow.windowStartedAt < 60_000
+        ? { ...currentWindow, count: currentWindow.count + 1 }
+        : { windowStartedAt: now, count: 1 },
+    );
     const ticket = randomBytes(32).toString('hex');
     tickets.set(ticket, { identity, expiresAt: now + TICKET_TTL_MS });
     return ticket;
@@ -552,6 +568,26 @@ export function createRankedBackend(dependencies: {
     });
   }
 
+  async function recoverPendingMatches(): Promise<{ processed: number; failed: number }> {
+    const pending = await firestore.collection('rankedMatches')
+      .where('status', '==', 'verification_pending')
+      .limit(50)
+      .get();
+    let processed = 0;
+    let failed = 0;
+    for (const document of pending.docs) {
+      try {
+        await verifyAndRateMatch(document.id);
+        processed += 1;
+      } catch {
+        // Do not discard pending evidence on transient Firestore errors.
+        // A later sweep retries; deterministic replay failures remain visible for review.
+        failed += 1;
+      }
+    }
+    return { processed, failed };
+  }
+
   async function abortMatch(matchId: string, reason: string): Promise<void> {
     const matchRef = firestore.collection('rankedMatches').doc(matchId);
     await firestore.runTransaction(async (transaction) => {
@@ -574,6 +610,7 @@ export function createRankedBackend(dependencies: {
     createMatch,
     appendEvent,
     verifyAndRateMatch,
+    recoverPendingMatches,
     abortMatch,
   };
 }
