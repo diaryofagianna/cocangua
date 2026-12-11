@@ -11,6 +11,7 @@ export interface CosmicVictoryHandle {
   nervousGoat: GoatMascotHandle;
   setCharacters: (chars: Record<SeatIndex, CharacterId>) => void;
   update: (elapsed: number, dt: number, winnerSeat: SeatIndex | null) => void;
+  updateBoot: (elapsed: number, dt: number) => void;
   dispose: () => void;
 }
 
@@ -227,6 +228,10 @@ export function createCosmicVictoryDiorama(
   const _winnerColor = new THREE.Color('#FAD282');
 
   const update = (elapsed: number, dt: number, winnerSeat: SeatIndex | null) => {
+    earthGroup.visible = true;
+    nervousGoat.group.visible = true;
+    confettiInstanced.visible = true;
+
     earthGroup.rotation.y += dt * 0.22;
     cloudsGroup.rotation.y += dt * 0.14;
     stars.rotation.y += dt * 0.02;
@@ -295,11 +300,48 @@ export function createCosmicVictoryDiorama(
     confettiInstanced.instanceMatrix.needsUpdate = true;
   };
 
+  const updateBoot = (elapsed: number, dt: number) => {
+    earthGroup.visible = false;
+    nervousGoat.group.visible = false;
+    confettiInstanced.visible = false;
+
+    stars.rotation.y += dt * 0.045;
+    stars.rotation.x = Math.sin(elapsed * 0.18) * 0.08;
+
+    _winnerColor.set('#FAD282');
+    victoryGlowLight.color.lerp(_winnerColor, 1 - Math.exp(-5 * dt));
+    orbitRingPrimaryMat.color.lerp(_winnerColor, 1 - Math.exp(-5 * dt));
+    orbitRingPrimaryMat.emissive.lerp(_winnerColor, 1 - Math.exp(-5 * dt));
+
+    orbitRingPrimary.rotation.z = elapsed * 0.42;
+    orbitRingSecondary.rotation.z = -elapsed * 0.3;
+
+    orbitHorses.forEach((h, i) => {
+      const speed = 0.62 + i * 0.07;
+      const angle = elapsed * speed + (i * Math.PI) / 2 + 0.4;
+      const rx = 5.2 + (i % 2) * 0.85;
+      const rz = 4.3 + ((i + 1) % 2) * 0.75;
+      const yOffset = Math.sin(elapsed * (1.25 + i * 0.22) + i * 1.4) * 1.35 + 0.15;
+      h.group.position.set(
+        Math.cos(angle) * rx,
+        yOffset,
+        Math.sin(angle) * rz
+      );
+      h.group.rotation.y = -angle + Math.sin(elapsed * 1.1 + i) * 0.22;
+      h.group.rotation.z = -0.2 + Math.sin(elapsed * 2.0 + i) * 0.12;
+      h.group.rotation.x = Math.cos(elapsed * 1.6 + i) * 0.1;
+      h.group.scale.setScalar(1.06);
+      h.setHighlighted(true, false, false);
+      h.updateExpression(elapsed, true, false, false);
+    });
+  };
+
   return {
     group,
     nervousGoat,
     setCharacters,
     update,
+    updateBoot,
     dispose: () => {
       orbitHorses.forEach((h) => h.dispose());
       nervousGoat.dispose();

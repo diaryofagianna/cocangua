@@ -38,12 +38,20 @@
 }
 
 @keyframes boot-drift {
-  0% { transform: scale(1); }
-  100% { transform: scale(1.045); }
+  0% {
+    transform: perspective(1200px) scale(1.06) translate3d(0px, 0px, 0px) rotateZ(-0.6deg);
+  }
+  50% {
+    transform: perspective(1200px) scale(1.13) translate3d(-1.2%, -1.4%, 18px) rotateZ(0.8deg);
+  }
+  100% {
+    transform: perspective(1200px) scale(1.06) translate3d(0.8%, 0.6%, 0px) rotateZ(-0.6deg);
+  }
 }
 
 .animate-boot-drift {
-  animation: boot-drift 6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: boot-drift 9s ease-in-out infinite;
+  will-change: transform;
 }
 
 @media (prefers-reduced-motion: reduce) {

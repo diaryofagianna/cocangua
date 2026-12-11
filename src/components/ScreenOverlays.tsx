@@ -23,6 +23,7 @@ import { I18N, type Lang } from '../i18n.ts';
 import { CharacterSelector } from './CharacterSelector.tsx';
 import { HorsePiece } from './HorsePiece.tsx';
 import { LanguageSwitcher } from './LanguageSwitcher.tsx';
+import gameIconImg from '../assets/images/game_icon_cocangua_1796980152671.jpg';
 
 export type PreGameScreen = 'HOME' | 'MODE' | 'LOCAL_SETUP' | 'ONLINE_ENTRY' | 'LOBBY';
 
@@ -116,6 +117,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [iconError, setIconError] = useState(false);
   const [roomLookup, setRoomLookup] = useState<RoomLookupState | null>(null);
   const t = I18N[lang];
 
@@ -219,29 +221,39 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
         {/* Top bar: Bold CỜ CÁ NGỰA emblem + language switcher + rules/mute buttons */}
         <header className="flex items-start justify-between gap-2 sm:gap-4">
           <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 min-w-0">
-            <svg viewBox="0 0 56 56" className="w-9 h-9 sm:w-11 sm:h-11 shrink-0" aria-hidden="true">
-              <rect
-                x="3"
-                y="3"
-                width="50"
-                height="50"
-                rx="14"
-                fill="#FAF0DC"
-                stroke="#321E14"
-                strokeWidth="2.5"
+            {!iconError ? (
+              <img
+                src={gameIconImg}
+                alt={t.brandTitle}
+                referrerPolicy="no-referrer"
+                onError={() => setIconError(true)}
+                className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl border-2 border-[#321E14] object-cover shadow-md shrink-0 bg-[#FAF0DC]"
               />
-              {[0, 90, 180, 270].map((deg, idx) => (
-                <path
-                  key={deg}
-                  d="M28 28 C23 21, 23 13, 28 10 C33 13, 33 21, 28 28 Z"
-                  transform={`rotate(${deg} 28 28)`}
-                  fill={['#FAD282', '#F5CAD9', '#F15F57', '#C3DCCA'][idx]}
+            ) : (
+              <svg viewBox="0 0 56 56" className="w-10 h-10 sm:w-12 sm:h-12 shrink-0" aria-hidden="true">
+                <rect
+                  x="3"
+                  y="3"
+                  width="50"
+                  height="50"
+                  rx="14"
+                  fill="#FAF0DC"
                   stroke="#321E14"
-                  strokeWidth="1.2"
+                  strokeWidth="2.5"
                 />
-              ))}
-              <circle cx="28" cy="28" r="4.5" fill="#321E14" />
-            </svg>
+                {[0, 90, 180, 270].map((deg, idx) => (
+                  <path
+                    key={deg}
+                    d="M28 28 C23 21, 23 13, 28 10 C33 13, 33 21, 28 28 Z"
+                    transform={`rotate(${deg} 28 28)`}
+                    fill={['#FAD282', '#F5CAD9', '#F15F57', '#C3DCCA'][idx]}
+                    stroke="#321E14"
+                    strokeWidth="1.2"
+                  />
+                ))}
+                <circle cx="28" cy="28" r="4.5" fill="#321E14" />
+              </svg>
+            )}
             <div className="min-w-0">
               <h1
                 className="font-display text-lg sm:text-4xl font-black tracking-tight text-[#FAF0DC] whitespace-nowrap"

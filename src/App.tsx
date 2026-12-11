@@ -50,7 +50,7 @@ import { DieFace } from './components/DiceTray.tsx';
 import { RulesModal } from './components/RulesModal.tsx';
 import { PauseModal, VictoryModal } from './components/GameModals.tsx';
 import { LanguageSwitcher } from './components/LanguageSwitcher.tsx';
-import { BootScreen } from './components/BootScreen.tsx';
+import { BootArtBackdrop, BootScreen } from './components/BootScreen.tsx';
 import { soundFx } from './utils/sound.ts';
 import {
   I18N,
@@ -146,6 +146,7 @@ export default function App() {
   const [muted, setMuted] = useState(() => soundFx.muted);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [sceneReady, setSceneReady] = useState(false);
+  const [bootLeaving, setBootLeaving] = useState(false);
   const [showBootScreen, setShowBootScreen] = useState(() => {
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
@@ -165,6 +166,7 @@ export default function App() {
   const langRef = useRef(lang);
   langRef.current = lang;
   const recordedWinRef = useRef<string | null>(null);
+  const bootParallaxRef = useRef<HTMLDivElement | null>(null);
 
   const isOnline = Boolean(room && room.status === 'PLAYING');
   const activeGameState: GameState =
@@ -172,6 +174,9 @@ export default function App() {
   const isHost = Boolean(room && room.hostClientId === clientId);
 
   const sceneMode: SceneMode = useMemo(() => {
+    if (showBootScreen && !bootLeaving) {
+      return 'BOOT';
+    }
     if (screen !== 'PREGAME' && activeGameState.phase === 'GAME_OVER') {
       return 'VICTORY';
     }
@@ -179,7 +184,7 @@ export default function App() {
       return 'PLAYING';
     }
     return 'SHOWCASE';
-  }, [screen, activeGameState.phase]);
+  }, [showBootScreen, bootLeaving, screen, activeGameState.phase]);
 
   // Unlock Web Audio API on first user gesture for mobile Safari/Chrome
   useEffect(() => {
@@ -936,8 +941,17 @@ export default function App() {
 
   return (
     <div className="relative w-screen h-[100dvh] overflow-hidden bg-[#AA6048] select-none">
+      {/* Animated Cosmic Artwork Backdrop behind transparent 3D orbit canvas during boot */}
+      {showBootScreen && !bootLeaving && (
+        <BootArtBackdrop alt={t.bootImageAlt} parallaxRef={bootParallaxRef} />
+      )}
+
       {/* Full-Viewport 3D Toy Tabletop & Cosmic Victory Canvas */}
-      <div className="fixed inset-0 z-0">
+      <div
+        className={`fixed inset-0 ${
+          showBootScreen && !bootLeaving ? 'z-10 pointer-events-none' : 'z-0'
+        }`}
+      >
         <ThreeBoardCanvas
           lang={lang}
           sceneMode={sceneMode}
@@ -1495,6 +1509,8 @@ export default function App() {
           lang={lang}
           onChangeLang={handleChangeLang}
           sceneReady={sceneReady}
+          parallaxRef={bootParallaxRef}
+          onStartLeave={() => setBootLeaving(true)}
           onComplete={() => setShowBootScreen(false)}
         />
       )}

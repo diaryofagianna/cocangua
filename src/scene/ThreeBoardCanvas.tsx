@@ -32,7 +32,7 @@ import { createGoatMascot } from './goatMascotModel.ts';
 import { soundFx } from '../utils/sound.ts';
 import { I18N, type Lang } from '../i18n.ts';
 
-export type SceneMode = 'SHOWCASE' | 'PLAYING' | 'VICTORY';
+export type SceneMode = 'BOOT' | 'SHOWCASE' | 'PLAYING' | 'VICTORY';
 
 interface ThreeBoardCanvasProps {
   lang?: Lang;
@@ -209,6 +209,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     try {
       renderer = new THREE.WebGLRenderer({
         antialias: !isSoftwareGl,
+        alpha: true,
         powerPreference: 'high-performance',
       });
     } catch {
@@ -249,8 +250,9 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     const bgTerracotta = new THREE.Color('#9E533B');
     const bgCosmic = new THREE.Color(BOARD_PALETTE.cosmicMidnight);
     const currentBg = bgTerracotta.clone();
+    const sceneFog = new THREE.FogExp2(currentBg.getHex(), 0.012);
     scene.background = currentBg;
-    scene.fog = new THREE.FogExp2(currentBg.getHex(), 0.012);
+    scene.fog = sceneFog;
 
     // Mandatory Studio Environment Reflection on all devices
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -960,12 +962,13 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
         prevMode = mode;
       }
 
-      // Toggle tabletop vs cosmic outro visibility
+      // Toggle tabletop vs showcase vs boot/cosmic diorama visibility
+      const isBoot = mode === 'BOOT';
       const isVictory = mode === 'VICTORY';
       const isShowcase = mode === 'SHOWCASE';
-      tabletopGroup.visible = !isVictory;
+      tabletopGroup.visible = !isVictory && !isBoot;
       showcaseMascotsGroup.visible = isShowcase;
-      cosmicHandle.group.visible = isVictory;
+      cosmicHandle.group.visible = isVictory || isBoot;
 
       // Position Hero Sleepy Goat mascot + slowly rotating 12-Zodiac showcase ring
       if (isShowcase) {
@@ -986,15 +989,28 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
         });
       }
 
-      // Smooth sky/fog transition
-      const desiredBg = isVictory ? bgCosmic : bgTerracotta;
-      currentBg.lerp(desiredBg, 1 - Math.exp(-5 * dt));
-      if (scene.fog instanceof THREE.FogExp2) {
-        scene.fog.color.copy(currentBg);
-        scene.fog.density = isVictory ? 0.008 : 0.014;
+      // Smooth sky/fog transition (transparent over BootScreen cosmic illustration when in BOOT mode)
+      if (isBoot) {
+        scene.background = null;
+        scene.fog = null;
+        renderer.setClearColor(0x000000, 0);
+      } else {
+        scene.background = currentBg;
+        scene.fog = sceneFog;
+        renderer.setClearColor(currentBg, 1);
+        const desiredBg = isVictory ? bgCosmic : bgTerracotta;
+        currentBg.lerp(desiredBg, 1 - Math.exp(-5 * dt));
+        sceneFog.color.copy(currentBg);
+        sceneFog.density = isVictory ? 0.008 : 0.014;
       }
 
-      if (isVictory) {
+      if (isBoot) {
+        cosmicHandle.updateBoot(elapsed, dt);
+        const swayX = Math.sin(elapsed * 0.45) * 0.65;
+        const swayY = 1.15 + Math.cos(elapsed * 0.38) * 0.35;
+        camera.position.set(swayX, swayY, 11.4);
+        controls.target.set(0, 0.15, 0);
+      } else if (isVictory) {
         cosmicHandle.update(elapsed, dt, gs.winner);
         if (camTransitionActive) {
           _targetCamPos.set(0, 2.2, 11.2);
