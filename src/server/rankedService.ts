@@ -324,6 +324,7 @@ export function createRankedBackend(dependencies: {
     actorSeat: SeatIndex;
     expectedSeq: number;
     event: RankedEventInput;
+    intent?: RankedCommandIntent;
     resultingState: GameState;
   }): Promise<RankedAppendResult> {
     validateCommandId(input.commandId);
