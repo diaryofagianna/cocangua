@@ -140,7 +140,9 @@ cocangua/
 │   └── i18n.ts           # Vietnamese, English, and Russian dictionaries
 ├── server.ts             # Express server, /api/health, /api/rooms/:code, and /ws multiplayer engine
 ├── firebase-blueprint.json & firestore.rules  # Firestore data schema and hardened security rules
-├── railway.json          # Railway Railpack build, start, and healthcheck config
+├── render.yaml           # Render Free Web Service Blueprint for multiplayer
+├── .node-version         # Pinned Node.js runtime for reproducible Render builds
+├── railway.json          # Legacy config retained for history; not used by this deployment
 └── package.json          # Scripts, dependencies, and Node >=22.18 engine requirement
 ```
 
