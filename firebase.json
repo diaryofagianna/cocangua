@@ -1,14 +1,7 @@
 {
-  "firestore": [
-    {
-      "database": "(default)",
-      "rules": "firestore.rules"
-    },
-    {
-      "database": "ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a",
-      "rules": "firestore.rules"
-    }
-  ],
+  "firestore": {
+    "rules": "firestore.rules"
+  },
   "emulators": {
     "firestore": {
       "host": "127.0.0.1",
