@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Firestore } from '@google-cloud/firestore';
-import { createInitialGameState, applyMove, getLegalMoves } from '../game/rules.ts';
+import { createInitialGameState, applyMove, applyRoll, getLegalMoves } from '../game/rules.ts';
 import { createRankedBackend } from './rankedService.ts';
 import type { Auth } from 'firebase-admin/auth';
 import type { AppCheck } from 'firebase-admin/app-check';
@@ -124,6 +124,86 @@ test('Admin service persists, replays and rates a verified match exactly once in
     assert.equal(loser.data()?.matchesPlayed, 1);
     assert.equal(loser.data()?.losses, 1);
     assert.equal((await firestore.collection('rankedMatches').doc(matchId).get()).data()?.status, 'rated');
+
+    // Reusing a roll command after an acknowledgement loss must not generate a second event,
+    // even though the server's fresh RNG draw would produce a different dice value.
+    const rollMatchId = `ranked-roll-retry-${Date.now()}`;
+    const rollInitial = createInitialGameState({
+      players: {
+        3: { control: 'human', name: 'A' },
+        0: { control: 'human', name: 'B' },
+        1: { control: 'off' },
+        2: { control: 'off' },
+      },
+      startingSeat: 3,
+    });
+    await backend.createMatch({
+      matchId: rollMatchId,
+      seasonId: 'season-emulator',
+      participants: [
+        { uid: 'player-a', seat: 3, displayName: 'A' },
+        { uid: 'player-b', seat: 0, displayName: 'B' },
+      ],
+      diceMode: 'two',
+      initialState: rollInitial,
+      serverVersion: 'emulator',
+    });
+    const firstDiceState = applyRoll(rollInitial, [6, 2]);
+    const replayDiceState = applyRoll(rollInitial, [3, 4]);
+    await backend.appendEvent({
+      matchId: rollMatchId,
+      commandId: 'command-roll-retry-001',
+      actorUid: 'player-a',
+      actorSeat: 3,
+      expectedSeq: 0,
+      event: { kind: 'roll', dice: [6, 2] },
+      intent: { kind: 'roll' },
+      resultingState: firstDiceState,
+    });
+    const duplicateRoll = await backend.appendEvent({
+      matchId: rollMatchId,
+      commandId: 'command-roll-retry-001',
+      actorUid: 'player-a',
+      actorSeat: 3,
+      expectedSeq: 0,
+      event: { kind: 'roll', dice: [3, 4] },
+      intent: { kind: 'roll' },
+      resultingState: replayDiceState,
+    });
+    assert.equal(duplicateRoll.duplicate, true);
+    assert.equal(duplicateRoll.seq, 1);
+    await backend.abortMatch(rollMatchId, 'test cleanup');
+
+    // Tampering with a persisted event digest must prevent finalization and rating.
+    const tamperedMatchId = `ranked-tampered-${Date.now()}`;
+    await backend.createMatch({
+      matchId: tamperedMatchId,
+      seasonId: 'season-emulator',
+      participants: [
+        { uid: 'player-a', seat: 3, displayName: 'A' },
+        { uid: 'player-b', seat: 0, displayName: 'B' },
+      ],
+      diceMode: 'two',
+      initialState: state,
+      serverVersion: 'emulator',
+    });
+    await backend.appendEvent({
+      matchId: tamperedMatchId,
+      commandId: 'command-tamper-test-001',
+      actorUid: 'player-a',
+      actorSeat: 3,
+      expectedSeq: 0,
+      event: { kind: 'move', move: winningMove },
+      resultingState: finalState,
+    });
+    await firestore.collection('rankedMatches').doc(tamperedMatchId)
+      .collection('events').doc('00000001').update({ eventHash: '0'.repeat(64) });
+    await assert.rejects(
+      () => backend.verifyAndRateMatch(tamperedMatchId),
+      /event digest mismatch/i,
+    );
+    assert.equal((await firestore.collection('ratingLedger').doc(tamperedMatchId).get()).exists, false);
+    await backend.abortMatch(tamperedMatchId, 'tampered event test cleanup');
   } finally {
     await firestore.terminate();
   }
