@@ -1,21 +1,26 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { SeatIndex } from '../game/boardGeometry.ts';
+import { CHARACTER_IDS, type CharacterId } from '../game/characters.ts';
 import { createSceneMaterials } from './materials.ts';
-import { createHorseSharedGeometries, createToyHorse } from './horseModel.ts';
+import { createHorseSharedGeometries } from './horseModel.ts';
+import { createCharacterPiece } from './zodiacModels.ts';
 
-let cachedAvatars: Record<SeatIndex, string> | null = null;
-let attempted = false;
+const avatarCache = new Map<string, string>();
+let renderDisabled = false;
+
+function makeKey(seat: SeatIndex, character: CharacterId): string {
+  return `${seat}:${character}`;
+}
 
 /**
- * Render high-resolution transparent PNG portraits of all 4 team 3D toy horses
- * using the actual Three.js sculpted horse model + PBR glossy clearcoat materials.
- * Runs once on demand using a single short-lived WebGL context and disposes cleanly.
+ * Render crisp transparent PNG portraits for requested (seat, character) pairs
+ * using a single short-lived WebGL context and clean disposal.
  */
-export function getHorseAvatar3DMap(): Record<SeatIndex, string> | null {
-  if (cachedAvatars) return cachedAvatars;
-  if (attempted || typeof document === 'undefined') return null;
-  attempted = true;
+function renderBatch(entries: { seat: SeatIndex; character: CharacterId }[]): void {
+  if (renderDisabled || typeof document === 'undefined') return;
+  const pending = entries.filter((e) => !avatarCache.has(makeKey(e.seat, e.character)));
+  if (pending.length === 0) return;
 
   try {
     const size = 256;
@@ -39,8 +44,8 @@ export function getHorseAvatar3DMap(): Record<SeatIndex, string> | null {
     pmrem.dispose();
 
     const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
-    camera.position.set(0.55, 0.32, 2.12);
-    camera.lookAt(0.02, 0.04, 0.05);
+    camera.position.set(0.52, 0.34, 2.25);
+    camera.lookAt(0.0, 0.06, 0.04);
 
     const hemi = new THREE.HemisphereLight(0xfff4e2, 0x54291b, 0.68);
     scene.add(hemi);
@@ -55,21 +60,20 @@ export function getHorseAvatar3DMap(): Record<SeatIndex, string> | null {
 
     const mats = createSceneMaterials(renderer);
     const geos = createHorseSharedGeometries();
-    const result = {} as Record<SeatIndex, string>;
 
-    ([0, 1, 2, 3] as SeatIndex[]).forEach((seat) => {
-      const horse = createToyHorse(seat, 0, mats, geos, false);
-      horse.shadowMesh.visible = false;
-      horse.haloMesh.visible = false;
-      horse.group.position.set(0, -0.58, 0);
-      horse.group.rotation.y = 0.85;
-      scene.add(horse.group);
+    pending.forEach(({ seat, character }) => {
+      const piece = createCharacterPiece(character, seat, 0, mats, geos, false);
+      piece.shadowMesh.visible = false;
+      piece.haloMesh.visible = false;
+      piece.group.position.set(0, -0.58, 0);
+      piece.group.rotation.y = 0.68;
+      scene.add(piece.group);
 
       renderer.render(scene, camera);
-      result[seat] = renderer.domElement.toDataURL('image/png');
+      avatarCache.set(makeKey(seat, character), renderer.domElement.toDataURL('image/png'));
 
-      scene.remove(horse.group);
-      horse.dispose();
+      scene.remove(piece.group);
+      piece.dispose();
     });
 
     geos.dispose();
@@ -78,10 +82,45 @@ export function getHorseAvatar3DMap(): Record<SeatIndex, string> | null {
     const gl = renderer.getContext();
     renderer.dispose();
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-
-    cachedAvatars = result;
-    return cachedAvatars;
   } catch {
-    return null;
+    renderDisabled = true;
   }
+}
+
+export function getCharacterAvatar3D(
+  seat: SeatIndex,
+  character: CharacterId = 'classic'
+): string | null {
+  const k = makeKey(seat, character);
+  if (!avatarCache.has(k) && !renderDisabled) {
+    // Batch-render all 4 seats for this character or classic to minimize WebGL contexts
+    renderBatch(([0, 1, 2, 3] as SeatIndex[]).map((s) => ({ seat: s, character })));
+  }
+  return avatarCache.get(k) ?? null;
+}
+
+export function getSeatCharacterGallery3D(
+  seat: SeatIndex
+): Record<CharacterId, string> | null {
+  if (renderDisabled) return null;
+  renderBatch(CHARACTER_IDS.map((character) => ({ seat, character })));
+  if (renderDisabled) return null;
+  const out = {} as Record<CharacterId, string>;
+  for (const ch of CHARACTER_IDS) {
+    const url = avatarCache.get(makeKey(seat, ch));
+    if (!url) return null;
+    out[ch] = url;
+  }
+  return out;
+}
+
+export function getHorseAvatar3DMap(): Record<SeatIndex, string> | null {
+  if (renderDisabled) return null;
+  renderBatch(([0, 1, 2, 3] as SeatIndex[]).map((seat) => ({ seat, character: 'classic' })));
+  if (renderDisabled) return null;
+  const result = {} as Record<SeatIndex, string>;
+  ([0, 1, 2, 3] as SeatIndex[]).forEach((seat) => {
+    result[seat] = avatarCache.get(makeKey(seat, 'classic')) ?? '';
+  });
+  return result;
 }

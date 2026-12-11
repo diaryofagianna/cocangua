@@ -1,11 +1,15 @@
 import React, { useState } from 'react';
-import { RotateCcw, Home, Play, Share2, Check, Trophy } from 'lucide-react';
+import { RotateCcw, Home, Play, Share2, Check, Trophy, Volume2, VolumeX } from 'lucide-react';
 import { CLOCKWISE_SEATS, SEAT_THEMES, type SeatIndex } from '../game/boardGeometry.ts';
 import type { GameState } from '../game/rules.ts';
+import { I18N, type Lang } from '../i18n.ts';
 import { HorsePiece } from './HorsePiece.tsx';
+import { LanguageSwitcher } from './LanguageSwitcher.tsx';
 
 interface PauseModalProps {
   open: boolean;
+  lang: Lang;
+  onChangeLang: (lang: Lang) => void;
   isOnline: boolean;
   isHost: boolean;
   onResume: () => void;
@@ -15,6 +19,8 @@ interface PauseModalProps {
 
 export const PauseModal: React.FC<PauseModalProps> = ({
   open,
+  lang,
+  onChangeLang,
   isOnline,
   isHost,
   onResume,
@@ -22,6 +28,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onQuitToTitle,
 }) => {
   if (!open) return null;
+  const t = I18N[lang];
 
   return (
     <div
@@ -32,42 +39,44 @@ export const PauseModal: React.FC<PauseModalProps> = ({
     >
       <div className="w-full max-w-sm bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl p-6 text-center text-[#321E14]">
         <h2 id="pause-title" className="font-display text-2xl font-extrabold text-[#321E14]">
-          Tạm dừng ván cờ
+          {t.pauseModalTitle}
         </h2>
         <p className="mt-1.5 text-sm text-[#5B4435]">
-          {isOnline
-            ? 'Phòng chơi trực tuyến vẫn đang mở kết nối.'
-            : 'Vị trí các quân ngựa 3D vẫn được giữ nguyên.'}
+          {isOnline ? t.pauseOnlineNote : t.pauseLocalNote}
         </p>
 
-        <div className="mt-6 flex flex-col gap-2.5">
+        <div className="mt-4 flex justify-center">
+          <LanguageSwitcher lang={lang} onChange={onChangeLang} compact />
+        </div>
+
+        <div className="mt-5 flex flex-col gap-2.5">
           <button
             type="button"
             onClick={onResume}
-            className="w-full h-12 px-4 rounded-2xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] font-bold text-sm flex items-center justify-center gap-2 hover:bg-[#DF4E46] transition-colors cursor-pointer"
+            className="w-full h-12 px-4 rounded-2xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] font-bold text-sm flex items-center justify-center gap-2 hover:bg-[#DF4E46] transition-colors cursor-pointer whitespace-nowrap"
           >
             <Play className="w-4 h-4 fill-current" />
-            Tiếp tục chơi
+            {t.resumeGame}
           </button>
 
           {(!isOnline || isHost) && (
             <button
               type="button"
               onClick={onRestart}
-              className="w-full h-12 px-4 rounded-2xl bg-[#FAD282] border border-[#321E14]/40 text-[#321E14] font-bold text-sm flex items-center justify-center gap-2 hover:bg-[#F5C569] transition-colors cursor-pointer"
+              className="w-full h-12 px-4 rounded-2xl bg-[#FAD282] border border-[#321E14]/40 text-[#321E14] font-bold text-sm flex items-center justify-center gap-2 hover:bg-[#F5C569] transition-colors cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="w-4 h-4" />
-              Chơi lại từ đầu
+              {t.restartGame}
             </button>
           )}
 
           <button
             type="button"
             onClick={onQuitToTitle}
-            className="w-full h-12 px-4 rounded-2xl border border-[#321E14]/40 text-[#321E14] font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#E8EFCF] transition-colors cursor-pointer"
+            className="w-full h-12 px-4 rounded-2xl border border-[#321E14]/40 text-[#321E14] font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#E8EFCF] transition-colors cursor-pointer whitespace-nowrap"
           >
             <Home className="w-4 h-4" />
-            Về Home
+            {t.backToHome}
           </button>
         </div>
       </div>
@@ -76,25 +85,35 @@ export const PauseModal: React.FC<PauseModalProps> = ({
 };
 
 interface VictoryModalProps {
+  lang: Lang;
+  onChangeLang: (lang: Lang) => void;
   gameState: GameState;
   isOnline: boolean;
   isHost: boolean;
+  muted: boolean;
+  onToggleMute: () => void;
   onPlayAgain: () => void;
   onQuitToTitle: () => void;
 }
 
 export const VictoryModal: React.FC<VictoryModalProps> = ({
+  lang,
+  onChangeLang,
   gameState,
   isOnline,
   isHost,
+  muted,
+  onToggleMute,
   onPlayAgain,
   onQuitToTitle,
 }) => {
   const [shared, setShared] = useState(false);
 
   if (gameState.phase !== 'GAME_OVER' || gameState.winner === null) return null;
+  const t = I18N[lang];
   const winnerSeat: SeatIndex = gameState.winner;
   const winnerTheme = SEAT_THEMES[winnerSeat];
+  const winnerColorName = t.seatNames[winnerSeat];
   const winnerName = gameState.players[winnerSeat].name;
   const kicks = gameState.stats.kicksBySeat[winnerSeat] ?? 0;
 
@@ -118,7 +137,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
     .sort((a, b) => b.score - a.score);
 
   const handleShare = () => {
-    const summary = `Chiến thắng Cờ Cá Ngựa 3D! ${winnerName} (${winnerTheme.name}) về nhất sau ${gameState.stats.turns} lượt với ${kicks} pha đá ngựa.`;
+    const summary = t.shareSummary(winnerName, winnerColorName, gameState.stats.turns, kicks);
     navigator.clipboard?.writeText(summary).catch(() => {});
     setShared(true);
     setTimeout(() => setShared(false), 2000);
@@ -131,17 +150,33 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
       aria-labelledby="victory-title"
       className="fixed inset-0 z-40 flex flex-col items-center justify-between p-4 sm:p-8 pointer-events-none"
     >
-      {/* Top Cosmic Mint Title Lockup inspired by video outro (00:13-00:16) */}
-      <div className="mt-2 text-center select-none">
-        <div
-          className="font-display text-4xl sm:text-6xl font-black tracking-tight text-[#C3DCCA]"
-          style={{ textShadow: '0 4px 20px rgba(8, 14, 36, 0.9)' }}
-        >
-          CỜ CÁ NGỰA
+      {/* Top Cosmic Mint Title Lockup + Victory Language & Audio Controls */}
+      <div className="relative w-full flex items-start justify-center mt-2 select-none">
+        <div className="text-center px-16 sm:px-36">
+          <div
+            className="font-display text-3xl sm:text-6xl font-black tracking-tight text-[#C3DCCA]"
+            style={{ textShadow: '0 4px 20px rgba(8, 14, 36, 0.9)' }}
+          >
+            {t.brandTitle}
+          </div>
+          <div className="mt-1 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold uppercase tracking-widest text-[#FAD282]">
+            <Trophy className="w-4 h-4 shrink-0" />
+            <span>{t.victoryKicker}</span>
+          </div>
         </div>
-        <div className="mt-1 inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold uppercase tracking-widest text-[#FAD282]">
-          <Trophy className="w-4 h-4" />
-          <span>Mùi Đá Ngọ · Vinh danh nhà vô địch</span>
+        <div className="pointer-events-auto absolute right-0 top-0 flex items-center gap-1.5">
+          <div className="hidden sm:block">
+            <LanguageSwitcher lang={lang} onChange={onChangeLang} compact />
+          </div>
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-label={muted ? t.muteOn : t.muteOff}
+            title={muted ? `${t.muteOn} (M)` : `${t.muteOff} (M)`}
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] flex items-center justify-center shadow-lg hover:bg-[#FAD282] transition-colors cursor-pointer"
+          >
+            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          </button>
         </div>
       </div>
 
@@ -152,7 +187,14 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
             className="w-16 h-16 rounded-2xl flex items-center justify-center shrink-0 border-2 border-[#321E14]"
             style={{ backgroundColor: winnerTheme.light }}
           >
-            <HorsePiece seat={winnerSeat} horseId={0} size={46} justMoved />
+            <HorsePiece
+              seat={winnerSeat}
+              horseId={0}
+              character={gameState.players[winnerSeat].character ?? 'classic'}
+              size={46}
+              justMoved
+              lang={lang}
+            />
           </div>
 
           <div className="flex-1 text-center sm:text-left min-w-0">
@@ -160,14 +202,18 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
               id="victory-title"
               className="font-display text-2xl font-extrabold text-[#321E14] truncate"
             >
-              {winnerName} chiến thắng!
+              {t.victoryWinner(winnerName)}
             </h2>
             <div className="mt-1 text-xs sm:text-sm text-[#5B4435] flex flex-wrap justify-center sm:justify-start items-center gap-2 font-semibold">
-              <span>{winnerTheme.name}</span>
+              <span>{winnerColorName}</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{gameState.stats.turns} lượt</span>
+              <span className="font-mono tabular-nums">
+                {t.victoryStatsTurns(gameState.stats.turns)}
+              </span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{kicks} pha đá ngựa</span>
+              <span className="font-mono tabular-nums">
+                {t.victoryStatsKicks(kicks)}
+              </span>
             </div>
           </div>
         </div>
@@ -180,7 +226,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
               className="rounded-xl px-3 py-2 bg-[#FFF9ED] border border-[#321E14]/25 flex items-center justify-between gap-2"
             >
               <div className="min-w-0">
-                <div className="text-[11px] font-bold text-[#F15F57]">Hạng {idx + 1}</div>
+                <div className="text-[11px] font-bold text-[#F15F57]">{t.rankLabel(idx + 1)}</div>
                 <div className="text-xs font-bold truncate text-[#321E14]">{row.name}</div>
               </div>
               <span className="font-mono text-xs font-extrabold tabular-nums text-[#321E14]">
@@ -196,27 +242,27 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
               type="button"
               data-start="true"
               onClick={onPlayAgain}
-              className="flex-1 min-w-[130px] h-12 px-4 rounded-2xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] font-bold text-sm flex items-center justify-center gap-2 hover:bg-[#DF4E46] transition-colors cursor-pointer"
+              className="flex-1 min-w-[130px] h-12 px-4 rounded-2xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] font-bold text-sm flex items-center justify-center gap-2 hover:bg-[#DF4E46] transition-colors cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="w-4 h-4" />
-              Chơi lại
+              {t.playAgain}
             </button>
           )}
           <button
             type="button"
             onClick={handleShare}
-            className="h-12 px-4 rounded-2xl bg-[#FAD282] border border-[#321E14]/45 text-[#321E14] font-bold text-sm flex items-center justify-center gap-2 hover:bg-[#F5C569] transition-colors cursor-pointer"
+            className="h-12 px-4 rounded-2xl bg-[#FAD282] border border-[#321E14]/45 text-[#321E14] font-bold text-sm flex items-center justify-center gap-2 hover:bg-[#F5C569] transition-colors cursor-pointer whitespace-nowrap"
           >
             {shared ? <Check className="w-4 h-4 text-[#321E14]" /> : <Share2 className="w-4 h-4" />}
-            {shared ? 'Đã chép kết quả' : 'Chia sẻ kết quả'}
+            {shared ? t.copiedResult : t.shareResult}
           </button>
           <button
             type="button"
             onClick={onQuitToTitle}
-            className="h-12 px-4 rounded-2xl bg-[#321E14] text-[#FAF0DC] font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#4A2E20] transition-colors cursor-pointer"
+            className="h-12 px-4 rounded-2xl bg-[#321E14] text-[#FAF0DC] font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#4A2E20] transition-colors cursor-pointer whitespace-nowrap"
           >
             <Home className="w-4 h-4" />
-            Về Home
+            {t.backToHome}
           </button>
         </div>
       </div>

@@ -1,19 +1,24 @@
 import * as THREE from 'three';
-import type { SeatIndex } from '../game/boardGeometry.ts';
+import { SEAT_THEMES, type SeatIndex } from '../game/boardGeometry.ts';
+import { DEFAULT_SEAT_CHARACTERS, type CharacterId } from '../game/characters.ts';
 import type { SceneMaterialLibrary } from './materials.ts';
-import { createToyHorse, type HorseMeshHandle, type HorseSharedGeometries } from './horseModel.ts';
+import { type HorseMeshHandle, type HorseSharedGeometries } from './horseModel.ts';
+import { createCharacterPiece } from './zodiacModels.ts';
 import { createGoatMascot, type GoatMascotHandle } from './goatMascotModel.ts';
 
 export interface CosmicVictoryHandle {
   group: THREE.Group;
+  nervousGoat: GoatMascotHandle;
+  setCharacters: (chars: Record<SeatIndex, CharacterId>) => void;
   update: (elapsed: number, dt: number, winnerSeat: SeatIndex | null) => void;
   dispose: () => void;
 }
 
 /**
- * Screen 05 Cosmic Victory Diorama directly inspired by the Behance video outro (00:10-00:16):
- * Midnight space backdrop, 3D Earth with continents & clouds, orbiting cute toy horses,
- * and twinkling stars + confetti.
+ * Screen 05 Cosmic Victory Diorama:
+ * Midnight space backdrop, 3D Earth with continents & clouds, rotating tilted orbital rings,
+ * winner-tinted celebration lighting, 4 orbiting toy horses with individual flight motion,
+ * continuously falling confetti, and interactive celebrating Nervous Goat mascot.
  */
 export function createCosmicVictoryDiorama(
   mats: SceneMaterialLibrary,
@@ -93,6 +98,39 @@ export function createCosmicVictoryDiorama(
     cloudsGroup.add(cloud);
   }
 
+  // 1b. Rotating Orbital Rings around Earth + Winner-Colored Celebration Lighting
+  const orbitRingPrimaryGeo = new THREE.TorusGeometry(3.45, 0.036, 12, 72);
+  const orbitRingSecondaryGeo = new THREE.TorusGeometry(4.15, 0.025, 12, 72);
+  geometries.push(orbitRingPrimaryGeo, orbitRingSecondaryGeo);
+
+  const orbitRingPrimaryMat = new THREE.MeshStandardMaterial({
+    color: '#FAD282',
+    emissive: '#FAD282',
+    emissiveIntensity: 0.55,
+    roughness: 0.25,
+    metalness: 0.35,
+  });
+  const orbitRingSecondaryMat = new THREE.MeshStandardMaterial({
+    color: '#C3DCCA',
+    emissive: '#C3DCCA',
+    emissiveIntensity: 0.42,
+    roughness: 0.3,
+    metalness: 0.3,
+  });
+  materials.push(orbitRingPrimaryMat, orbitRingSecondaryMat);
+
+  const orbitRingPrimary = new THREE.Mesh(orbitRingPrimaryGeo, orbitRingPrimaryMat);
+  orbitRingPrimary.rotation.set(Math.PI / 2 - 0.36, 0.24, 0);
+  group.add(orbitRingPrimary);
+
+  const orbitRingSecondary = new THREE.Mesh(orbitRingSecondaryGeo, orbitRingSecondaryMat);
+  orbitRingSecondary.rotation.set(Math.PI / 2 + 0.42, -0.3, 0);
+  group.add(orbitRingSecondary);
+
+  const victoryGlowLight = new THREE.PointLight('#FAD282', 3.4, 20, 1.5);
+  victoryGlowLight.position.set(0, 3.6, 4.8);
+  group.add(victoryGlowLight);
+
   // 2. Twinkling Starfield
   const starCount = 260;
   const starPositions = new Float32Array(starCount * 3);
@@ -116,20 +154,36 @@ export function createCosmicVictoryDiorama(
   const stars = new THREE.Points(starGeo, starMat);
   group.add(stars);
 
-  // 3. All 4 Cute Toy Horses flying around Earth + Hero Nervous Goat mascot celebrating!
-  const orbitHorses: HorseMeshHandle[] = ([3, 0, 1, 2] as SeatIndex[]).map(
-    (seat, idx) => {
-      const h = createToyHorse(seat, idx, mats, horseGeos, false);
-      group.add(h.group);
-      return h;
-    }
-  );
+  // 3. All 4 Cute Team Figurines flying around Earth + Hero Nervous Goat mascot celebrating!
+  const orbitSeats: SeatIndex[] = [3, 0, 1, 2];
+  const currentChars: Record<SeatIndex, CharacterId> = { ...DEFAULT_SEAT_CHARACTERS };
+  let orbitHorses: HorseMeshHandle[] = orbitSeats.map((seat, idx) => {
+    const h = createCharacterPiece(currentChars[seat], seat, idx, mats, horseGeos, false);
+    h.shadowMesh.visible = false;
+    group.add(h.group);
+    return h;
+  });
+
+  const setCharacters = (nextChars: Record<SeatIndex, CharacterId>) => {
+    orbitSeats.forEach((seat, idx) => {
+      const targetChar = nextChars[seat] ?? 'classic';
+      if (currentChars[seat] === targetChar) return;
+      currentChars[seat] = targetChar;
+      const old = orbitHorses[idx];
+      group.remove(old.group);
+      old.dispose();
+      const fresh = createCharacterPiece(targetChar, seat, idx, mats, horseGeos, false);
+      fresh.shadowMesh.visible = false;
+      group.add(fresh.group);
+      orbitHorses[idx] = fresh;
+    });
+  };
 
   const nervousGoat: GoatMascotHandle = createGoatMascot('nervous', mats, horseGeos, false);
   group.add(nervousGoat.group);
 
-  // 4. Floating Celebration Confetti Chips (InstancedMesh)
-  const confettiCount = 60;
+  // 4. Continuously Falling Celebration Confetti Chips (InstancedMesh)
+  const confettiCount = 90;
   const confettiGeo = new THREE.BoxGeometry(0.14, 0.03, 0.22);
   geometries.push(confettiGeo);
   const confettiMat = new THREE.MeshStandardMaterial({
@@ -141,12 +195,16 @@ export function createCosmicVictoryDiorama(
   const confettiInstanced = new THREE.InstancedMesh(confettiGeo, confettiMat, confettiCount);
   confettiInstanced.frustumCulled = false;
 
-  const confettiData = Array.from({ length: confettiCount }, () => ({
-    angle: Math.random() * Math.PI * 2,
-    radius: 3.2 + Math.random() * 4.5,
-    y: (Math.random() - 0.5) * 5.0,
-    speed: 0.4 + Math.random() * 0.7,
-    spin: Math.random() * 3,
+  const confettiData = Array.from({ length: confettiCount }, (_, i) => ({
+    x: (Math.random() - 0.5) * 14,
+    z: (Math.random() - 0.5) * 9 + 1.2,
+    yStart: -4.5 + (i / confettiCount) * 10.5,
+    fallSpeed: 1.05 + Math.random() * 1.15,
+    swayAmp: 0.35 + Math.random() * 0.45,
+    swaySpeed: 1.2 + Math.random() * 1.4,
+    spinX: (Math.random() - 0.5) * 5,
+    spinY: (Math.random() - 0.5) * 5,
+    phase: Math.random() * Math.PI * 2,
   }));
 
   const confettiPalette = [
@@ -154,7 +212,8 @@ export function createCosmicVictoryDiorama(
     new THREE.Color('#EF5751'),
     new THREE.Color('#F1A044'),
     new THREE.Color('#7741B8'),
-    new THREE.Color('#F3C75F'),
+    new THREE.Color('#FAD282'),
+    new THREE.Color('#F5CAD9'),
   ];
   for (let i = 0; i < confettiCount; i++) {
     confettiInstanced.setColorAt(i, confettiPalette[i % confettiPalette.length]);
@@ -165,25 +224,41 @@ export function createCosmicVictoryDiorama(
   group.add(confettiInstanced);
 
   const _dummy = new THREE.Object3D();
+  const _winnerColor = new THREE.Color('#FAD282');
 
   const update = (elapsed: number, dt: number, winnerSeat: SeatIndex | null) => {
     earthGroup.rotation.y += dt * 0.22;
     cloudsGroup.rotation.y += dt * 0.14;
     stars.rotation.y += dt * 0.02;
 
+    // Tint victory celebration light and primary orbital ring by winning player's color
+    const themeColor =
+      winnerSeat !== null ? SEAT_THEMES[winnerSeat].primary : '#FAD282';
+    _winnerColor.set(themeColor);
+    victoryGlowLight.color.lerp(_winnerColor, 1 - Math.exp(-5 * dt));
+    orbitRingPrimaryMat.color.lerp(_winnerColor, 1 - Math.exp(-5 * dt));
+    orbitRingPrimaryMat.emissive.lerp(_winnerColor, 1 - Math.exp(-5 * dt));
+
+    // Rotate tilted orbital rings smoothly around Earth
+    orbitRingPrimary.rotation.z = elapsed * 0.38;
+    orbitRingSecondary.rotation.z = -elapsed * 0.26;
+
+    // 4 Toy horses flying with distinct orbital speeds & playful vertical weaves
     orbitHorses.forEach((h, i) => {
       const isWinner = winnerSeat === h.seat;
-      const angle = elapsed * 0.65 + (i * Math.PI) / 2;
-      const radius = isWinner ? 3.55 : 4.25;
-      const yOffset = Math.sin(elapsed * 1.4 + i) * 0.65 + (isWinner ? 0.5 : -0.1);
+      const speed = isWinner ? 0.72 : 0.55 + i * 0.04;
+      const angle = elapsed * speed + (i * Math.PI) / 2;
+      const radius = isWinner ? 3.45 : 4.25;
+      const yOffset =
+        Math.sin(elapsed * (1.3 + i * 0.25) + i) * 0.7 + (isWinner ? 0.55 : -0.1);
       h.group.position.set(
         Math.cos(angle) * radius,
         yOffset,
         Math.sin(angle) * radius
       );
       h.group.rotation.y = -angle;
-      h.group.rotation.z = -0.18;
-      const scale = isWinner ? 1.32 : 0.92;
+      h.group.rotation.z = -0.18 + Math.sin(elapsed * 2.1 + i) * 0.08;
+      const scale = isWinner ? 1.32 : 0.94;
       h.group.scale.setScalar(scale);
       h.setHighlighted(isWinner, isWinner);
       h.updateExpression(elapsed, isWinner, isWinner);
@@ -192,19 +267,28 @@ export function createCosmicVictoryDiorama(
     // Hero Nervous Goat mascot celebrating with excited hops & tilts in front of Earth
     nervousGoat.group.position.set(
       Math.sin(elapsed * 0.9) * 0.65,
-      -2.3 + Math.abs(Math.sin(elapsed * 3.8)) * 0.25,
-      4.3
+      -2.25 + Math.abs(Math.sin(elapsed * 3.8)) * 0.22,
+      4.35
     );
     nervousGoat.group.rotation.y = Math.sin(elapsed * 1.8) * 0.28;
-    nervousGoat.group.rotation.z = Math.sin(elapsed * 3.8) * 0.1;
+    nervousGoat.group.rotation.z = Math.sin(elapsed * 3.8) * 0.08;
     nervousGoat.group.scale.setScalar(1.38);
     nervousGoat.update(elapsed, dt);
 
+    // Continuous falling confetti loop (top y = +6.0 down to y = -4.5)
+    const span = 10.5;
     confettiData.forEach((c, i) => {
-      const a = c.angle + elapsed * c.speed * 0.4;
-      const y = c.y + Math.sin(elapsed * c.speed + i) * 0.6;
-      _dummy.position.set(Math.cos(a) * c.radius, y, Math.sin(a) * c.radius);
-      _dummy.rotation.set(elapsed * c.spin, elapsed * 1.4, i);
+      const yProgress = ((c.yStart - elapsed * c.fallSpeed + 4.5) % span + span) % span;
+      const y = yProgress - 4.5;
+      const swayX = Math.sin(elapsed * c.swaySpeed + c.phase) * c.swayAmp;
+      const swayZ = Math.cos(elapsed * c.swaySpeed * 0.8 + c.phase) * c.swayAmp * 0.5;
+
+      _dummy.position.set(c.x + swayX, y, c.z + swayZ);
+      _dummy.rotation.set(
+        elapsed * c.spinX + c.phase,
+        elapsed * c.spinY,
+        elapsed * 1.6 + i
+      );
       _dummy.updateMatrix();
       confettiInstanced.setMatrixAt(i, _dummy.matrix);
     });
@@ -213,6 +297,8 @@ export function createCosmicVictoryDiorama(
 
   return {
     group,
+    nervousGoat,
+    setCharacters,
     update,
     dispose: () => {
       orbitHorses.forEach((h) => h.dispose());

@@ -12,11 +12,15 @@ import {
 } from 'lucide-react';
 import { CLOCKWISE_SEATS, SEAT_THEMES, type SeatIndex } from './game/boardGeometry.ts';
 import {
+  readStoredCharacters,
+  writeStoredCharacters,
+  type CharacterId,
+} from './game/characters.ts';
+import {
   applyMove,
   applyRoll,
   chooseBotMove,
   createInitialGameState,
-  createInitialPlayers,
   getLegalMoves,
   resolveNoMoves,
   rollDiceValues,
@@ -35,11 +39,18 @@ import { ScreenOverlays, type PreGameScreen } from './components/ScreenOverlays.
 import { HorsePiece } from './components/HorsePiece.tsx';
 import { RulesModal } from './components/RulesModal.tsx';
 import { PauseModal, VictoryModal } from './components/GameModals.tsx';
+import { LanguageSwitcher } from './components/LanguageSwitcher.tsx';
 import { soundFx } from './utils/sound.ts';
+import {
+  I18N,
+  LANG_OPTIONS,
+  createLocalizedPlayers,
+  readStoredLang,
+  writeStoredLang,
+  type Lang,
+} from './i18n.ts';
 
 type AppScreen = 'PREGAME' | 'PLAYING' | 'PAUSED';
-
-const QUICK_REACTIONS = ['Hay quá!', 'Xin nhẹ tay!', 'Đá bay chuồng!', 'Hên xì!'];
 
 function getOrCreateClientId(): string {
   const key = 'co_ca_ngua_client_id';
@@ -51,24 +62,33 @@ function getOrCreateClientId(): string {
 }
 
 export default function App() {
+  const [lang, setLang] = useState<Lang>(() => readStoredLang());
+  const t = I18N[lang];
+
   const [screen, setScreen] = useState<AppScreen>('PREGAME');
   const [preGameScreen, setPreGameScreen] = useState<PreGameScreen>('HOME');
 
+  const [seatCharacters, setSeatCharacters] = useState<Record<SeatIndex, CharacterId>>(() =>
+    readStoredCharacters()
+  );
   const [localPlayers, setLocalPlayers] = useState<Record<SeatIndex, PlayerConfig>>(() =>
-    createInitialPlayers()
+    createLocalizedPlayers(readStoredLang(), readStoredCharacters())
   );
   const [localDiceMode, setLocalDiceMode] = useState<DiceMode>('two');
 
   // Local game state
   const [localGameState, setLocalGameState] = useState<GameState>(() =>
-    createInitialGameState({ diceMode: 'two' })
+    createInitialGameState({
+      diceMode: 'two',
+      players: createLocalizedPlayers(readStoredLang(), readStoredCharacters()),
+    })
   );
 
   // Online multiplayer state
   const [clientId] = useState<string>(() =>
     typeof window !== 'undefined' ? getOrCreateClientId() : 'server'
   );
-  const [playerName, setPlayerName] = useState('Người chơi');
+  const [playerName, setPlayerName] = useState(() => I18N[readStoredLang()].defaultOnlinePlayer);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [mySeat, setMySeat] = useState<SeatIndex | null>(null);
@@ -87,7 +107,7 @@ export default function App() {
   } | null>(null);
   const [selectedDieFilter, setSelectedDieFilter] = useState<number | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(() => soundFx.muted);
   const [rulesOpen, setRulesOpen] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -121,6 +141,51 @@ export default function App() {
     }
   }, [screen, activeGameState.phase]);
 
+  // Sync document lang & title whenever language changes
+  useEffect(() => {
+    const opt = LANG_OPTIONS.find((o) => o.code === lang);
+    if (opt) {
+      document.documentElement.lang = opt.htmlLang;
+    }
+    document.title = I18N[lang].docTitle;
+  }, [lang]);
+
+  const handleChangeLang = useCallback(
+    (nextLang: Lang) => {
+      writeStoredLang(nextLang);
+      setLang(nextLang);
+      setLocalPlayers(createLocalizedPlayers(nextLang, seatCharacters));
+      setPlayerName((prev) => {
+        const defaults = new Set(Object.values(I18N).map((item) => item.defaultOnlinePlayer));
+        return defaults.has(prev) ? I18N[nextLang].defaultOnlinePlayer : prev;
+      });
+    },
+    [seatCharacters]
+  );
+
+  const handleChangeSeatCharacter = useCallback(
+    (seat: SeatIndex, character: CharacterId) => {
+      soundFx.playSelect();
+      setSeatCharacters((prev) => {
+        const next = { ...prev, [seat]: character };
+        writeStoredCharacters(next);
+        return next;
+      });
+      setLocalPlayers((prev) => ({
+        ...prev,
+        [seat]: { ...prev[seat], character, seat },
+      }));
+      setLocalGameState((prev) => ({
+        ...prev,
+        players: {
+          ...prev.players,
+          [seat]: { ...prev.players[seat], character },
+        },
+      }));
+    },
+    []
+  );
+
   // Handle ?autostart=1 and ?room=CODE query parameters on load
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -133,7 +198,7 @@ export default function App() {
     if (params.get('autostart') === '1') {
       const fresh = createInitialGameState({
         diceMode: 'two',
-        players: createInitialPlayers(),
+        players: createLocalizedPlayers(readStoredLang(), readStoredCharacters()),
       });
       setLocalGameState(fresh);
       setScreen('PLAYING');
@@ -242,7 +307,7 @@ export default function App() {
 
       ws.onerror = () => {
         setWsConnecting(false);
-        setOnlineError('Không thể kết nối máy chủ phòng chơi.');
+        setOnlineError(I18N[lang].wsConnectError);
       };
 
       ws.onclose = () => {
@@ -401,6 +466,7 @@ export default function App() {
         return;
       }
 
+      soundFx.playSelect();
       setSelectedHorse((prev) =>
         prev && prev.seat === seat && prev.horseId === horseId
           ? null
@@ -418,7 +484,7 @@ export default function App() {
   );
 
   const handleStartVsAiOrQuick = useCallback(() => {
-    const aiPlayers = createInitialPlayers();
+    const aiPlayers = createLocalizedPlayers(lang, seatCharacters);
     setLocalPlayers(aiPlayers);
     const fresh = createInitialGameState({
       diceMode: localDiceMode,
@@ -431,12 +497,16 @@ export default function App() {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-  }, [localDiceMode]);
+  }, [localDiceMode, lang, seatCharacters]);
 
   const handleStartLocalCustom = useCallback(() => {
+    const withChars = { ...localPlayers };
+    CLOCKWISE_SEATS.forEach((s) => {
+      withChars[s] = { ...withChars[s], character: seatCharacters[s] };
+    });
     const fresh = createInitialGameState({
       diceMode: localDiceMode,
-      players: localPlayers,
+      players: withChars,
     });
     setLocalGameState(fresh);
     setSelectedHorse(null);
@@ -445,7 +515,7 @@ export default function App() {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-  }, [localDiceMode, localPlayers]);
+  }, [localDiceMode, localPlayers, seatCharacters]);
 
   const handleRestart = useCallback(() => {
     setSelectedHorse(null);
@@ -455,13 +525,17 @@ export default function App() {
       setScreen('PLAYING');
       return;
     }
+    const withChars = { ...localPlayers };
+    CLOCKWISE_SEATS.forEach((s) => {
+      withChars[s] = { ...withChars[s], character: seatCharacters[s] };
+    });
     const fresh = createInitialGameState({
       diceMode: localDiceMode,
-      players: localPlayers,
+      players: withChars,
     });
     setLocalGameState(fresh);
     setScreen('PLAYING');
-  }, [isOnline, sendWs, localDiceMode, localPlayers]);
+  }, [isOnline, sendWs, localDiceMode, localPlayers, seatCharacters]);
 
   const handleQuitToTitle = useCallback(() => {
     setSelectedHorse(null);
@@ -568,15 +642,28 @@ export default function App() {
 
   const currentTheme = SEAT_THEMES[activeGameState.currentSeat];
   const currentPlayer = activeGameState.players[activeGameState.currentSeat];
-  const latestLog = activeGameState.logs[0];
+
+  const activeSeatCharacters: Record<SeatIndex, CharacterId> = useMemo(() => {
+    if (room) {
+      return {
+        0: room.seats[0].character ?? seatCharacters[0],
+        1: room.seats[1].character ?? seatCharacters[1],
+        2: room.seats[2].character ?? seatCharacters[2],
+        3: room.seats[3].character ?? seatCharacters[3],
+      };
+    }
+    return seatCharacters;
+  }, [room, seatCharacters]);
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#AA6048] select-none">
       {/* Full-Viewport 3D Toy Tabletop & Cosmic Victory Canvas */}
       <div className="fixed inset-0 z-0">
         <ThreeBoardCanvas
+          lang={lang}
           sceneMode={sceneMode}
           gameState={activeGameState}
+          seatCharacters={activeSeatCharacters}
           legalMoves={legalMoves}
           canHumanAct={canHumanAct}
           selectedHorse={selectedHorse}
@@ -592,8 +679,12 @@ export default function App() {
       {/* SCREENS 01, 02, 03 — Home, Game Mode, Local Setup, Online Entry, Lobby */}
       {screen === 'PREGAME' && (
         <ScreenOverlays
+          lang={lang}
+          onChangeLang={handleChangeLang}
           preGameScreen={preGameScreen}
           onNavigate={setPreGameScreen}
+          seatCharacters={seatCharacters}
+          onChangeSeatCharacter={handleChangeSeatCharacter}
           localPlayers={localPlayers}
           onUpdateLocalPlayer={(seat, patch) =>
             setLocalPlayers((prev) => ({
@@ -621,16 +712,17 @@ export default function App() {
           onCreateRoom={() =>
             ensureWsAndSend({
               type: 'room:create',
-              playerName: playerName || 'Chủ phòng',
+              playerName: playerName || t.defaultOnlinePlayer,
               diceMode: localDiceMode,
               clientId,
+              seatCharacters,
             })
           }
           onJoinRoom={() =>
             ensureWsAndSend({
               type: 'room:join',
               roomCode: joinCodeInput.trim().toUpperCase(),
-              playerName: playerName || 'Người chơi',
+              playerName: playerName || t.defaultOnlinePlayer,
               clientId,
             })
           }
@@ -641,6 +733,10 @@ export default function App() {
           onConfigureRoomSeat={(seat, control) =>
             sendWs({ type: 'room:configure_seat', seat, control })
           }
+          onSetRoomSeatCharacter={(seat, character) => {
+            soundFx.playSelect();
+            sendWs({ type: 'room:set_seat_character', seat, character });
+          }}
           onSetRoomDiceMode={(diceMode) =>
             sendWs({ type: 'room:set_dice_mode', diceMode })
           }
@@ -663,7 +759,13 @@ export default function App() {
                   className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border border-[#321E14]/15"
                   style={{ backgroundColor: currentTheme.light }}
                 >
-                  <HorsePiece seat={activeGameState.currentSeat} horseId={0} size={28} />
+                  <HorsePiece
+                    seat={activeGameState.currentSeat}
+                    horseId={0}
+                    character={currentPlayer.character ?? activeSeatCharacters[activeGameState.currentSeat]}
+                    size={28}
+                    lang={lang}
+                  />
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#5B4435]">
@@ -672,16 +774,16 @@ export default function App() {
                       style={{ backgroundColor: currentTheme.primary }}
                       aria-hidden="true"
                     />
-                    <span className="whitespace-nowrap">Lượt {activeGameState.stats.turns}</span>
+                    <span className="whitespace-nowrap">{t.turnLabel(activeGameState.stats.turns)}</span>
                     {activeGameState.grantedBonusRoll && (
                       <span className="px-1.5 py-0.5 rounded bg-[#FAB4B4]/55 text-[#321E14] text-[10px] font-extrabold whitespace-nowrap">
-                        +1 Lượt
+                        {t.bonusRollBadge}
                       </span>
                     )}
                   </div>
                   <div className="font-display text-sm sm:text-base font-extrabold text-[#321E14] truncate">
                     {currentPlayer.name}
-                    {isOnline && mySeat === activeGameState.currentSeat ? ' (Bạn)' : ''}
+                    {isOnline && mySeat === activeGameState.currentSeat ? ` ${t.youTag}` : ''}
                   </div>
                 </div>
 
@@ -698,12 +800,12 @@ export default function App() {
                       {copiedRoomLink ? (
                         <>
                           <Check className="w-3.5 h-3.5" />
-                          Đã chép
+                          {t.copiedShort}
                         </>
                       ) : (
                         <>
                           <Copy className="w-3.5 h-3.5" />
-                          Mời bạn
+                          {t.inviteShort}
                         </>
                       )}
                     </button>
@@ -732,7 +834,13 @@ export default function App() {
                         borderColor: isActive ? theme.primary : '#321E14',
                       }}
                     >
-                      <HorsePiece seat={seat} horseId={0} size={24} />
+                      <HorsePiece
+                        seat={seat}
+                        horseId={0}
+                        character={player.character ?? activeSeatCharacters[seat]}
+                        size={24}
+                        lang={lang}
+                      />
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-[#321E14] max-w-[96px] truncate">
                           {player.name}
@@ -740,10 +848,10 @@ export default function App() {
                         <div className="text-[11px] font-semibold text-[#5B4435] flex items-center gap-1 whitespace-nowrap">
                           {isActive ? (
                             <span style={{ color: theme.dark }} className="font-extrabold">
-                              Đang đi
+                              {t.playingStatus}
                             </span>
                           ) : (
-                            <span>{theme.name}</span>
+                            <span>{t.seatNames[seat]}</span>
                           )}
                           <span>·</span>
                           <span className="font-mono tabular-nums font-bold text-[#321E14]">
@@ -758,30 +866,33 @@ export default function App() {
 
               {/* Right Utility Buttons */}
               <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+                <div className="hidden sm:block">
+                  <LanguageSwitcher lang={lang} onChange={handleChangeLang} compact />
+                </div>
                 <button
                   type="button"
                   onClick={() => setCameraResetSignal((n) => n + 1)}
-                  aria-label="Đặt lại góc nhìn 3D"
-                  title="Đặt lại góc nhìn (R)"
-                  className="w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
+                  aria-label={t.resetCameraTitle}
+                  title={t.resetCameraTitle}
+                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
                 >
                   <Compass className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
                   onClick={() => setRulesOpen(true)}
-                  aria-label="Luật chơi"
-                  title="Luật chơi"
-                  className="w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
+                  aria-label={t.rulesButton}
+                  title={t.rulesButton}
+                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
                 >
                   <BookOpen className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
                   onClick={toggleMute}
-                  aria-label={muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
-                  title={muted ? 'Bật âm thanh (M)' : 'Tắt âm thanh (M)'}
-                  className="w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
+                  aria-label={muted ? t.muteOn : t.muteOff}
+                  title={muted ? `${t.muteOn} (M)` : `${t.muteOff} (M)`}
+                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
                 >
                   {muted ? (
                     <VolumeX className="w-4 h-4" />
@@ -792,9 +903,9 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setScreen('PAUSED')}
-                  aria-label="Tạm dừng"
-                  title="Tạm dừng (P)"
-                  className="w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
+                  aria-label={t.pauseTitle}
+                  title={t.pauseTitle}
+                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
                 >
                   <Pause className="w-4 h-4" />
                 </button>
@@ -812,7 +923,7 @@ export default function App() {
                       key={seat}
                       className="px-2 py-1 rounded-xl border border-[#321E14]/25 bg-[#FAF0DC]/70 text-[11px] font-semibold text-[#5B4435] text-center truncate opacity-60"
                     >
-                      Đóng
+                      {t.closedSeat}
                     </div>
                   );
                 }
@@ -820,14 +931,6 @@ export default function App() {
                 const finCount = activeGameState.horses[seat].filter(
                   (h) => h.zone === 'FINISH' && h.progress >= 3
                 ).length;
-                const shortName =
-                  seat === 3
-                    ? 'Xanh'
-                    : seat === 0
-                      ? 'Cam'
-                      : seat === 1
-                        ? 'Tím'
-                        : 'Đỏ';
 
                 return (
                   <div
@@ -844,8 +947,8 @@ export default function App() {
                       style={{ backgroundColor: theme.primary }}
                       aria-hidden="true"
                     />
-                    <span className="text-[11px] font-bold text-[#321E14] whitespace-nowrap">
-                      {shortName}
+                    <span className="text-[11px] font-bold text-[#321E14] whitespace-nowrap truncate">
+                      {t.seatShortNames[seat]}
                     </span>
                     <span className="font-mono text-[10px] font-extrabold text-[#5B4435] tabular-nums shrink-0">
                       {finCount}/4
@@ -861,7 +964,7 @@ export default function App() {
                   onClick={handleCopyRoomLink}
                   className="px-3 py-1 rounded-xl bg-[#FAF0DC] border border-[#321E14]/35 text-[11px] font-mono font-extrabold text-[#321E14] cursor-pointer whitespace-nowrap shadow-sm"
                 >
-                  {copiedRoomLink ? 'Đã chép link mời' : `Phòng ${room.roomCode} · Mời bạn`}
+                  {copiedRoomLink ? t.copiedInvite : t.roomInviteMobile(room.roomCode)}
                 </button>
               </div>
             )}
@@ -872,7 +975,7 @@ export default function App() {
             {isOnline && room && chatOpen && (
               <div className="pointer-events-auto w-full max-w-md bg-[#FAF0DC] border-2 border-[#321E14] rounded-2xl p-3 shadow-xl space-y-2">
                 <div className="flex flex-wrap gap-1.5">
-                  {QUICK_REACTIONS.map((phrase) => (
+                  {t.quickReactions.map((phrase) => (
                     <button
                       key={phrase}
                       type="button"
@@ -904,13 +1007,13 @@ export default function App() {
                     value={chatInput}
                     maxLength={120}
                     onChange={(e) => setChatInput(e.target.value)}
-                    placeholder="Nhắn với bạn bè..."
-                    aria-label="Nhắn với bạn bè"
+                    placeholder={t.chatPlaceholder}
+                    aria-label={t.chatPlaceholder}
                     className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-[#321E14]/35 bg-[#FFF9ED] text-xs font-medium text-[#321E14] focus:outline-none focus:border-[#321E14]"
                   />
                   <button
                     type="submit"
-                    aria-label="Gửi tin nhắn"
+                    aria-label={t.chatSendAria}
                     className="w-11 h-10 rounded-xl bg-[#321E14] text-[#FAF0DC] flex items-center justify-center hover:bg-[#462B1D] cursor-pointer shrink-0"
                   >
                     <Send className="w-4 h-4" />
@@ -933,16 +1036,16 @@ export default function App() {
                 />
                 <span>
                   {canHumanAct && activeGameState.phase === 'ROLL'
-                    ? 'Chạm thẳng vào xúc xắc giữa bàn để tung'
+                    ? t.promptRollDice
                     : canHumanAct && activeGameState.phase === 'MOVE'
                       ? selectedHorse
-                        ? 'Chạm ô sáng để đi quân'
-                        : `Đã tung ${activeGameState.remainingDice.join(' & ')} · Chạm ngựa sáng để đi`
+                        ? t.promptChooseCell
+                        : t.promptPickHorse(activeGameState.remainingDice.join(' & '))
                       : activeGameState.phase === 'NO_MOVES'
-                        ? 'Hết nước đi hợp lệ, đang chuyển lượt...'
+                        ? t.promptNoMoves
                         : currentPlayer.control === 'bot'
-                          ? `${currentPlayer.name} đang đi quân...`
-                          : latestLog?.message ?? `Đang chờ ${currentPlayer.name}...`}
+                          ? t.promptBotThinking(currentPlayer.name)
+                          : t.promptWaitingPlayer(currentPlayer.name)}
                 </span>
 
                 {/* Compact optional die-filter pills only when human has 2 different dice */}
@@ -963,7 +1066,7 @@ export default function App() {
                               ? 'bg-[#F15F57] text-[#FAF0DC]'
                               : 'bg-[#FAD282] text-[#321E14] hover:bg-[#F5C569]'
                           }`}
-                          title={`Chỉ đi bằng xúc xắc ${d}`}
+                          title={t.dieFilterTitle(d)}
                         >
                           {d}
                         </button>
@@ -983,7 +1086,7 @@ export default function App() {
                   }`}
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
-                  Trò chuyện
+                  {t.chatButton}
                 </button>
               )}
             </div>
@@ -991,10 +1094,12 @@ export default function App() {
         </div>
       )}
 
-      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      <RulesModal open={rulesOpen} lang={lang} onClose={() => setRulesOpen(false)} />
 
       <PauseModal
         open={screen === 'PAUSED'}
+        lang={lang}
+        onChangeLang={handleChangeLang}
         isOnline={isOnline}
         isHost={isHost}
         onResume={() => setScreen('PLAYING')}
@@ -1004,9 +1109,13 @@ export default function App() {
 
       {screen !== 'PREGAME' && (
         <VictoryModal
+          lang={lang}
+          onChangeLang={handleChangeLang}
           gameState={activeGameState}
           isOnline={isOnline}
           isHost={isHost}
+          muted={muted}
+          onToggleMute={toggleMute}
           onPlayAgain={handleRestart}
           onQuitToTitle={handleQuitToTitle}
         />

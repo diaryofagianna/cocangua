@@ -1,10 +1,12 @@
 import type { SeatIndex } from './boardGeometry.ts';
+import type { CharacterId } from './characters.ts';
 import type { DiceMode, GameState, MoveOption, SeatControl } from './rules.ts';
 
 export interface RoomSeatInfo {
   seat: SeatIndex;
   control: SeatControl;
   name: string;
+  character?: CharacterId;
   occupantClientId: string | null;
   connected: boolean;
 }
@@ -28,11 +30,18 @@ export interface RoomSnapshot {
 }
 
 export type ClientToServerMessage =
-  | { type: 'room:create'; playerName: string; diceMode: DiceMode; clientId: string }
+  | {
+      type: 'room:create';
+      playerName: string;
+      diceMode: DiceMode;
+      clientId: string;
+      seatCharacters?: Record<SeatIndex, CharacterId>;
+    }
   | { type: 'room:join'; roomCode: string; playerName: string; clientId: string }
   | { type: 'room:leave' }
   | { type: 'room:claim_seat'; targetSeat: SeatIndex }
   | { type: 'room:configure_seat'; seat: SeatIndex; control: SeatControl }
+  | { type: 'room:set_seat_character'; seat: SeatIndex; character: CharacterId }
   | { type: 'room:set_dice_mode'; diceMode: DiceMode }
   | { type: 'room:start' }
   | { type: 'game:roll' }

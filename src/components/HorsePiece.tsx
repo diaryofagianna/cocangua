@@ -1,10 +1,14 @@
 import React, { useMemo } from 'react';
 import { SEAT_THEMES, type SeatIndex } from '../game/boardGeometry.ts';
-import { getHorseAvatar3DMap } from '../scene/horseAvatarSnapshots.ts';
+import type { CharacterId } from '../game/characters.ts';
+import { getCharacterAvatar3D } from '../scene/horseAvatarSnapshots.ts';
+
+import { I18N, type Lang } from '../i18n.ts';
 
 interface HorsePieceProps {
   seat: SeatIndex;
   horseId: number;
+  character?: CharacterId;
   size?: number | 'fluid';
   selectable?: boolean;
   selected?: boolean;
@@ -12,11 +16,13 @@ interface HorsePieceProps {
   facingLeft?: boolean;
   onClick?: () => void;
   ariaLabel?: string;
+  lang?: Lang;
 }
 
 export const HorsePiece: React.FC<HorsePieceProps> = ({
   seat,
   horseId,
+  character = 'classic',
   size = 40,
   selectable = false,
   selected = false,
@@ -24,15 +30,17 @@ export const HorsePiece: React.FC<HorsePieceProps> = ({
   facingLeft = false,
   onClick,
   ariaLabel,
+  lang = 'vn',
 }) => {
   const theme = SEAT_THEMES[seat];
+  const t = I18N[lang];
   const gradId = `horse-grad-${seat}-${horseId}`;
   const shineId = `horse-shine-${seat}-${horseId}`;
   const isFluid = size === 'fluid';
-  const avatar3dUrl = useMemo(() => {
-    const map = getHorseAvatar3DMap();
-    return map ? map[seat] : null;
-  }, [seat]);
+  const avatar3dUrl = useMemo(
+    () => getCharacterAvatar3D(seat, character),
+    [seat, character]
+  );
 
   const content = (
     <div
@@ -62,7 +70,10 @@ export const HorsePiece: React.FC<HorsePieceProps> = ({
       {avatar3dUrl ? (
         <img
           src={avatar3dUrl}
-          alt={ariaLabel ?? `Ngựa 3D ${theme.name}`}
+          alt={
+            ariaLabel ??
+            t.pieceAria(t.characterNames[character], t.seatNames[seat], horseId + 1)
+          }
           draggable={false}
           className={`w-full h-full object-contain drop-shadow-[0_3px_4px_rgba(17,23,44,0.3)] transition-transform duration-150 ${
             facingLeft ? '-scale-x-100' : ''
@@ -136,7 +147,7 @@ export const HorsePiece: React.FC<HorsePieceProps> = ({
           strokeLinejoin="round"
         />
 
-        {/* Braided Vietnamese silk collar / bridle */}
+        {/* Braided gold silk collar / bridle */}
         <path
           d="M23 44 Q33 47 42 44"
           fill="none"
@@ -189,7 +200,10 @@ export const HorsePiece: React.FC<HorsePieceProps> = ({
       type="button"
       onClick={onClick}
       disabled={!selectable}
-      aria-label={ariaLabel ?? `Ngựa ${theme.name} số ${horseId + 1}`}
+      aria-label={
+        ariaLabel ??
+        t.pieceAria(t.characterNames[character], t.seatNames[seat], horseId + 1)
+      }
       className={`group relative flex items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2A1812] ${
         selectable ? 'cursor-pointer' : 'cursor-default'
       }`}

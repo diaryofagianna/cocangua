@@ -1,9 +1,52 @@
-class SoundEffects {
+const MUTE_STORAGE_KEY = 'co_ca_ngua_muted';
+
+function readStoredMute(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
+    return window.localStorage.getItem(MUTE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredMute(muted: boolean): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(MUTE_STORAGE_KEY, muted ? '1' : '0');
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+export class SoundEffects {
   private ctx: AudioContext | null = null;
-  public muted = false;
+  private _muted: boolean;
+
+  constructor() {
+    this._muted = readStoredMute();
+  }
+
+  get muted(): boolean {
+    return this._muted;
+  }
+
+  set muted(val: boolean) {
+    this._muted = Boolean(val);
+    writeStoredMute(this._muted);
+  }
+
+  setMuted(val: boolean): boolean {
+    this.muted = val;
+    return this._muted;
+  }
+
+  toggleMuted(): boolean {
+    this.muted = !this._muted;
+    return this._muted;
+  }
 
   private getContext(): AudioContext | null {
-    if (this.muted || typeof window === 'undefined') return null;
+    if (this._muted || typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -21,13 +64,13 @@ class SoundEffects {
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    // Wooden bowl dice rattle: 4 short crisp wood-block clicks
-    [0, 0.06, 0.13, 0.21].forEach((offset, i) => {
+    // Wooden bowl dice rattle: crisp colliding clicks
+    [0, 0.055, 0.12, 0.195].forEach((offset, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(260 + i * 55 + Math.random() * 40, now + offset);
-      osc.frequency.exponentialRampToValueAtTime(110, now + offset + 0.045);
+      osc.frequency.setValueAtTime(270 + i * 55 + Math.random() * 40, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(115, now + offset + 0.045);
       gain.gain.setValueAtTime(0.14, now + offset);
       gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.05);
       osc.connect(gain);
@@ -35,6 +78,41 @@ class SoundEffects {
       osc.start(now + offset);
       osc.stop(now + offset + 0.055);
     });
+  }
+
+  playDiceLand(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Crisp wooden-ceramic settle click locking the dice result
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(240, now + 0.06);
+    gain.gain.setValueAtTime(0.13, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.08);
+  }
+
+  playSelect(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(760, now + 0.065);
+    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.09);
   }
 
   playHop(): void {
@@ -76,17 +154,32 @@ class SoundEffects {
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(480, now);
-    osc.frequency.exponentialRampToValueAtTime(120, now + 0.22);
-    gain.gain.setValueAtTime(0.18, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.25);
+    // Impact punch + downward whoosh
+    const thump = ctx.createOscillator();
+    const thumpGain = ctx.createGain();
+    thump.type = 'sawtooth';
+    thump.frequency.setValueAtTime(480, now);
+    thump.frequency.exponentialRampToValueAtTime(110, now + 0.22);
+    thumpGain.gain.setValueAtTime(0.18, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    thump.connect(thumpGain);
+    thumpGain.connect(ctx.destination);
+    thump.start(now);
+    thump.stop(now + 0.25);
+
+    // Sparkle shimmer burst
+    [880, 1174.66, 1567.98].forEach((freq, idx) => {
+      const spk = ctx.createOscillator();
+      const spkGain = ctx.createGain();
+      spk.type = 'sine';
+      spk.frequency.setValueAtTime(freq, now + 0.04 + idx * 0.04);
+      spkGain.gain.setValueAtTime(0.09, now + 0.04 + idx * 0.04);
+      spkGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18 + idx * 0.04);
+      spk.connect(spkGain);
+      spkGain.connect(ctx.destination);
+      spk.start(now + 0.04 + idx * 0.04);
+      spk.stop(now + 0.2 + idx * 0.04);
+    });
   }
 
   playFinishSlot(): void {
@@ -112,18 +205,37 @@ class SoundEffects {
     const ctx = this.getContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const notes = [523.25, 587.33, 783.99, 880, 1046.5];
+    const notes = [523.25, 587.33, 783.99, 880, 1046.5, 1318.51];
     notes.forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'triangle';
+      osc.type = i === notes.length - 1 ? 'sine' : 'triangle';
       osc.frequency.setValueAtTime(freq, now + i * 0.09);
-      gain.gain.setValueAtTime(0.17, now + i * 0.09);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.42);
+      gain.gain.setValueAtTime(0.16, now + i * 0.09);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.48);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(now + i * 0.09);
-      osc.stop(now + i * 0.09 + 0.45);
+      osc.stop(now + i * 0.09 + 0.52);
+    });
+  }
+
+  playMascotChime(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Playful wooden bell / marimba double chime
+    [659.25, 987.77].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.075);
+      gain.gain.setValueAtTime(0.13, now + idx * 0.075);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.075 + 0.26);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.075);
+      osc.stop(now + idx * 0.075 + 0.28);
     });
   }
 }

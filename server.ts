@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { CLOCKWISE_SEATS, SEAT_THEMES, type SeatIndex } from './src/game/boardGeometry.ts';
+import { DEFAULT_SEAT_CHARACTERS, isCharacterId, type CharacterId } from './src/game/characters.ts';
 import {
   applyMove,
   applyRoll,
@@ -145,12 +146,21 @@ function scheduleServerAutomation(room: ServerRoom): void {
   }
 }
 
-function createInitialRoomSeats(hostClientId: string, hostName: string): Record<SeatIndex, RoomSeatInfo> {
+function createInitialRoomSeats(
+  hostClientId: string,
+  hostName: string,
+  seatCharacters?: Record<SeatIndex, CharacterId>
+): Record<SeatIndex, RoomSeatInfo> {
+  const pickChar = (s: SeatIndex): CharacterId =>
+    seatCharacters && isCharacterId(seatCharacters[s])
+      ? seatCharacters[s]
+      : DEFAULT_SEAT_CHARACTERS[s];
   return {
     3: {
       seat: 3,
       control: 'human',
       name: hostName || 'Chủ phòng',
+      character: pickChar(3),
       occupantClientId: hostClientId,
       connected: true,
     },
@@ -158,6 +168,7 @@ function createInitialRoomSeats(hostClientId: string, hostName: string): Record<
       seat: 0,
       control: 'human',
       name: `Chờ bạn (${SEAT_THEMES[0].name})`,
+      character: pickChar(0),
       occupantClientId: null,
       connected: false,
     },
@@ -165,6 +176,7 @@ function createInitialRoomSeats(hostClientId: string, hostName: string): Record<
       seat: 1,
       control: 'bot',
       name: `Máy ${SEAT_THEMES[1].name}`,
+      character: pickChar(1),
       occupantClientId: null,
       connected: false,
     },
@@ -172,6 +184,7 @@ function createInitialRoomSeats(hostClientId: string, hostName: string): Record<
       seat: 2,
       control: 'bot',
       name: `Máy ${SEAT_THEMES[2].name}`,
+      character: pickChar(2),
       occupantClientId: null,
       connected: false,
     },
@@ -192,6 +205,7 @@ function buildPlayersForRoom(seats: Record<SeatIndex, RoomSeatInfo>): Record<Sea
           ? `Máy ${SEAT_THEMES[s].name}`
           : info.name,
       control: effectiveControl,
+      character: isCharacterId(info.character) ? info.character : DEFAULT_SEAT_CHARACTERS[s],
     };
   }
   return players;
@@ -256,7 +270,7 @@ async function startServer() {
           hostClientId: clientId,
           status: 'LOBBY',
           diceMode: msg.diceMode === 'one' ? 'one' : 'two',
-          seats: createInitialRoomSeats(clientId, cleanName),
+          seats: createInitialRoomSeats(clientId, cleanName, msg.seatCharacters),
           gameState: null,
           chat: [
             {
@@ -322,6 +336,7 @@ async function startServer() {
               seat: chosen,
               control: 'human',
               name: cleanName,
+              character: room.seats[chosen].character ?? DEFAULT_SEAT_CHARACTERS[chosen],
               occupantClientId: clientId,
               connected: true,
             };
@@ -391,6 +406,7 @@ async function startServer() {
             seat: oldSeat,
             control: 'human',
             name: `Chờ bạn (${SEAT_THEMES[oldSeat].name})`,
+            character: room.seats[oldSeat].character ?? DEFAULT_SEAT_CHARACTERS[oldSeat],
             occupantClientId: null,
             connected: false,
           };
@@ -399,6 +415,7 @@ async function startServer() {
           seat: msg.targetSeat,
           control: 'human',
           name: myName,
+          character: room.seats[msg.targetSeat].character ?? DEFAULT_SEAT_CHARACTERS[msg.targetSeat],
           occupantClientId: activeClientId,
           connected: true,
         };
@@ -417,6 +434,17 @@ async function startServer() {
             : msg.control === 'off'
               ? 'Trống'
               : `Chờ bạn (${SEAT_THEMES[msg.seat].name})`;
+        broadcastRoom(room);
+        return;
+      }
+
+      if (msg.type === 'room:set_seat_character' && room.status === 'LOBBY') {
+        const info = room.seats[msg.seat];
+        if (!info || !isCharacterId(msg.character)) return;
+        const canEdit =
+          room.hostClientId === activeClientId || info.occupantClientId === activeClientId;
+        if (!canEdit) return;
+        info.character = msg.character;
         broadcastRoom(room);
         return;
       }

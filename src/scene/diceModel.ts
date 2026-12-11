@@ -13,7 +13,8 @@ export interface Dice3DHandle {
     visibleCount: number,
     canRoll?: boolean,
     isHovered?: boolean,
-    elapsed?: number
+    elapsed?: number,
+    onLand?: () => void
   ) => boolean;
   dispose: () => void;
 }
@@ -103,7 +104,8 @@ export function create3DDice(
     visibleCount: number,
     canRoll = false,
     isHovered = false,
-    elapsed = 0
+    elapsed = 0,
+    onLand?: () => void
   ): boolean => {
     cueRing.visible = canRoll && !rolling;
     if (cueRing.visible) {
@@ -175,6 +177,7 @@ export function create3DDice(
         mesh.position.y = restY;
         shadowMeshes[idx].scale.setScalar(1);
       });
+      onLand?.();
     }
 
     return true;

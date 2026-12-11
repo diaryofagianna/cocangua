@@ -14,22 +14,31 @@ import {
   type SeatIndex,
 } from '../game/boardGeometry.ts';
 import type { GameState, HorseZone, MoveOption } from '../game/rules.ts';
+import {
+  DEFAULT_SEAT_CHARACTERS,
+  ZODIAC_IDS,
+  type CharacterId,
+} from '../game/characters.ts';
 import { createSceneMaterials } from './materials.ts';
 import {
   createHorseSharedGeometries,
-  createToyHorse,
   type HorseMeshHandle,
 } from './horseModel.ts';
+import { createCharacterPiece } from './zodiacModels.ts';
 import { createToyBoard } from './boardModel.ts';
 import { create3DDice } from './diceModel.ts';
 import { createCosmicVictoryDiorama } from './cosmicVictory.ts';
 import { createGoatMascot } from './goatMascotModel.ts';
+import { soundFx } from '../utils/sound.ts';
+import { I18N, type Lang } from '../i18n.ts';
 
 export type SceneMode = 'SHOWCASE' | 'PLAYING' | 'VICTORY';
 
 interface ThreeBoardCanvasProps {
+  lang?: Lang;
   sceneMode: SceneMode;
   gameState: GameState;
+  seatCharacters?: Record<SeatIndex, CharacterId>;
   legalMoves: MoveOption[];
   canHumanAct: boolean;
   selectedHorse: { seat: SeatIndex; horseId: number } | null;
@@ -115,8 +124,10 @@ function getHorseFacingAngle(
 }
 
 export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
+  lang = 'vn',
   sceneMode,
   gameState,
+  seatCharacters = DEFAULT_SEAT_CHARACTERS,
   legalMoves,
   canHumanAct,
   selectedHorse,
@@ -134,6 +145,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
   const latestRef = useRef({
     sceneMode,
     gameState,
+    seatCharacters,
     legalMoves,
     canHumanAct,
     selectedHorse,
@@ -145,6 +157,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
   latestRef.current = {
     sceneMode,
     gameState,
+    seatCharacters,
     legalMoves,
     canHumanAct,
     selectedHorse,
@@ -157,6 +170,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
   const diceTriggerRef = useRef<((vals: number[]) => void) | null>(null);
   const cameraResetFnRef = useRef<(() => void) | null>(null);
   const rebuildTargetsRef = useRef<(() => void) | null>(null);
+  const syncCharactersRef = useRef<(() => void) | null>(null);
 
   // Trigger 3D dice animation whenever rollSignal increments
   useEffect(() => {
@@ -176,6 +190,11 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
   useEffect(() => {
     rebuildTargetsRef.current?.();
   }, [selectedHorse, selectedDieFilter, legalMoves, canHumanAct, sceneMode]);
+
+  // Swap board & victory piece models whenever seat characters change
+  useEffect(() => {
+    syncCharactersRef.current?.();
+  }, [seatCharacters, gameState.players, sceneMode]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -282,12 +301,34 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
 
     const horsesMap = new Map<string, HorseMeshHandle>();
     const animTracks = new Map<string, HorseAnimTrack>();
-    const horseHitMeshes: THREE.Mesh[] = [];
+    let horseHitMeshes: THREE.Mesh[] = [];
+    const activeSeatChars: Record<SeatIndex, CharacterId> = {
+      ...DEFAULT_SEAT_CHARACTERS,
+    };
 
+    const resolveDesiredCharacters = (): Record<SeatIndex, CharacterId> => {
+      const { gameState: gs, seatCharacters: propChars } = latestRef.current;
+      return {
+        0: gs.players[0]?.character ?? propChars[0] ?? 'classic',
+        1: gs.players[1]?.character ?? propChars[1] ?? 'classic',
+        2: gs.players[2]?.character ?? propChars[2] ?? 'classic',
+        3: gs.players[3]?.character ?? propChars[3] ?? 'classic',
+      };
+    };
+
+    const initialChars = resolveDesiredCharacters();
     CLOCKWISE_SEATS.forEach((seat) => {
+      activeSeatChars[seat] = initialChars[seat];
       for (let horseId = 0; horseId < 4; horseId++) {
         const key = `${seat}-${horseId}`;
-        const handle = createToyHorse(seat, horseId, mats, horseGeos, !isSoftwareGl);
+        const handle = createCharacterPiece(
+          activeSeatChars[seat],
+          seat,
+          horseId,
+          mats,
+          horseGeos,
+          !isSoftwareGl
+        );
         const startPos = getHorseWorldPos(seat, horseId, 'STABLE', -1);
         const startAngle = getHorseFacingAngle(seat, 'STABLE', -1);
         handle.group.position.copy(startPos);
@@ -316,7 +357,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
 
     scene.add(tabletopGroup);
 
-    // Home / Showcase Stage for Hero Sleepy Goat Mascot ("Sân khấu spotlight, đế đất nung")
+    // Home / Showcase Stage for Hero Sleepy Goat Mascot + Rotating 12-Zodiac Halo Ring
     const showcaseMascotsGroup = new THREE.Group();
     const mascotPadGeo = new THREE.CylinderGeometry(0.52, 0.58, 0.16, 32);
     const spotlightHaloGeo = new THREE.CircleGeometry(0.78, 36);
@@ -344,10 +385,166 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     sleepyGoat.group.rotation.y = 0.34;
 
     showcaseMascotsGroup.add(sleepyGoat.group);
+
+    // 12-Zodiac Rotating Carousel Ring around the Home board showcase
+    const zodiacRingGroup = new THREE.Group();
+    const zodiacOrbitTorusGeo = new THREE.TorusGeometry(9.45, 0.045, 10, 84);
+    const zodiacOrbitTorusMat = new THREE.MeshStandardMaterial({
+      color: '#FAD282',
+      roughness: 0.3,
+      metalness: 0.25,
+    });
+    const zodiacOrbitTorus = new THREE.Mesh(zodiacOrbitTorusGeo, zodiacOrbitTorusMat);
+    zodiacOrbitTorus.rotation.x = Math.PI / 2;
+    zodiacOrbitTorus.position.y = 0.92;
+    zodiacRingGroup.add(zodiacOrbitTorus);
+
+    const zodiacPadGeo = new THREE.CylinderGeometry(0.42, 0.48, 0.11, 20);
+    const zodiacShowcasePieces: {
+      handle: HorseMeshHandle;
+      baseAngle: number;
+      pad: THREE.Mesh;
+    }[] = ZODIAC_IDS.map((zodiacId, idx) => {
+      const seatColor = (idx % 4) as SeatIndex;
+      const baseAngle = (idx / ZODIAC_IDS.length) * Math.PI * 2;
+      const radius = 9.45;
+      const x = Math.cos(baseAngle) * radius;
+      const z = Math.sin(baseAngle) * radius;
+
+      const pad = new THREE.Mesh(zodiacPadGeo, mats.seatPad[seatColor]);
+      pad.position.set(x, 0.92, z);
+      zodiacRingGroup.add(pad);
+
+      const handle = createCharacterPiece(zodiacId, seatColor, idx, mats, horseGeos, false);
+      handle.shadowMesh.visible = false;
+      handle.group.position.set(x, 0.98, z);
+      handle.group.scale.setScalar(0.86);
+      handle.group.rotation.y = Math.atan2(x, z);
+      zodiacRingGroup.add(handle.group);
+
+      return { handle, baseAngle, pad };
+    });
+
+    showcaseMascotsGroup.add(zodiacRingGroup);
     scene.add(showcaseMascotsGroup);
 
     const cosmicHandle = createCosmicVictoryDiorama(mats, horseGeos);
+    cosmicHandle.setCharacters(initialChars);
     scene.add(cosmicHandle.group);
+
+    const syncCharacters = () => {
+      const desired = resolveDesiredCharacters();
+      let swappedAny = false;
+      CLOCKWISE_SEATS.forEach((seat) => {
+        if (activeSeatChars[seat] === desired[seat]) return;
+        activeSeatChars[seat] = desired[seat];
+        swappedAny = true;
+        for (let horseId = 0; horseId < 4; horseId++) {
+          const key = `${seat}-${horseId}`;
+          const oldHandle = horsesMap.get(key);
+          const track = animTracks.get(key);
+          const freshHandle = createCharacterPiece(
+            desired[seat],
+            seat,
+            horseId,
+            mats,
+            horseGeos,
+            !isSoftwareGl
+          );
+          if (oldHandle) {
+            freshHandle.group.position.copy(oldHandle.group.position);
+            freshHandle.group.rotation.copy(oldHandle.group.rotation);
+            freshHandle.group.visible = oldHandle.group.visible;
+            tabletopGroup.remove(oldHandle.group);
+            oldHandle.dispose();
+          } else if (track) {
+            freshHandle.group.position.copy(track.settledPos);
+            freshHandle.group.rotation.y = track.facingAngle;
+          }
+          tabletopGroup.add(freshHandle.group);
+          horsesMap.set(key, freshHandle);
+        }
+      });
+
+      if (swappedAny) {
+        horseHitMeshes = [];
+        CLOCKWISE_SEATS.forEach((seat) => {
+          for (let horseId = 0; horseId < 4; horseId++) {
+            const h = horsesMap.get(`${seat}-${horseId}`);
+            if (h) horseHitMeshes.push(h.hitMesh);
+          }
+        });
+        cosmicHandle.setCharacters(desired);
+      }
+    };
+    syncCharactersRef.current = syncCharacters;
+
+    // Kick impact VFX pool (shockwave ring + bursting sparkle particles)
+    const kickVfxGroup = new THREE.Group();
+    tabletopGroup.add(kickVfxGroup);
+
+    const shockwaveGeo = new THREE.RingGeometry(0.28, 0.44, 32);
+    const shockwaveMat = new THREE.MeshBasicMaterial({
+      color: '#FAD282',
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const shockwaveMesh = new THREE.Mesh(shockwaveGeo, shockwaveMat);
+    shockwaveMesh.rotation.x = -Math.PI / 2;
+    shockwaveMesh.visible = false;
+    kickVfxGroup.add(shockwaveMesh);
+
+    const sparkCount = 16;
+    const sparkGeo = new THREE.OctahedronGeometry(0.11, 0);
+    const sparkMat = new THREE.MeshBasicMaterial({
+      color: '#ffffff',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const sparkInstanced = new THREE.InstancedMesh(sparkGeo, sparkMat, sparkCount);
+    sparkInstanced.visible = false;
+    sparkInstanced.frustumCulled = false;
+    kickVfxGroup.add(sparkInstanced);
+
+    const sparkPalette = [
+      new THREE.Color('#FAD282'),
+      new THREE.Color('#F15F57'),
+      new THREE.Color('#FFF8EC'),
+      new THREE.Color('#49BBA4'),
+    ];
+    for (let i = 0; i < sparkCount; i++) {
+      sparkInstanced.setColorAt(i, sparkPalette[i % sparkPalette.length]);
+    }
+    if (sparkInstanced.instanceColor) {
+      sparkInstanced.instanceColor.needsUpdate = true;
+    }
+
+    const sparkVels = Array.from({ length: sparkCount }, (_, i) => {
+      const a = (i / sparkCount) * Math.PI * 2 + (i % 2) * 0.18;
+      const spd = 2.4 + (i % 4) * 0.65;
+      return {
+        vx: Math.cos(a) * spd,
+        vy: 3.1 + (i % 3) * 0.85,
+        vz: Math.sin(a) * spd,
+      };
+    });
+
+    const _vfxDummy = new THREE.Object3D();
+    let kickVfxAge = -1;
+    const kickVfxDuration = 0.62;
+    const kickVfxOrigin = new THREE.Vector3();
+
+    const triggerKickVfx = (pos: THREE.Vector3, accentHex: string) => {
+      kickVfxOrigin.copy(pos);
+      kickVfxAge = 0;
+      shockwaveMat.color.set(accentHex);
+      shockwaveMesh.position.set(pos.x, BOARD_3D_SURFACE_Y + 0.06, pos.z);
+      shockwaveMesh.visible = true;
+      sparkInstanced.visible = true;
+    };
 
     // Target destination 3D discs (created on demand when a horse is selected)
     const targetDiscGeo = new THREE.CylinderGeometry(0.46, 0.48, 0.09, 24);
@@ -456,10 +653,30 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
         onExecuteMove: moveCb,
       } = latestRef.current;
 
-      if (mode !== 'PLAYING' || !canAct) return;
-
       updatePointerNdc(e.clientX, e.clientY);
       _raycaster.setFromCamera(_pointer, camera);
+
+      // Interactive mascots on Home (Sleepy Goat) & Victory (Nervous Goat)
+      if (mode === 'SHOWCASE') {
+        const goatHits = _raycaster.intersectObject(sleepyGoat.hitMesh, false);
+        if (goatHits.length > 0) {
+          sleepyGoat.triggerInteraction();
+          soundFx.playMascotChime();
+          return;
+        }
+      } else if (mode === 'VICTORY') {
+        const goatHits = _raycaster.intersectObject(
+          cosmicHandle.nervousGoat.hitMesh,
+          false
+        );
+        if (goatHits.length > 0) {
+          cosmicHandle.nervousGoat.triggerInteraction();
+          soundFx.playMascotChime();
+          return;
+        }
+      }
+
+      if (mode !== 'PLAYING' || !canAct) return;
 
       // Direct click on 3D Dice rolls automatically when in ROLL phase
       if (gs.phase === 'ROLL') {
@@ -511,9 +728,24 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
       if (mode !== 'PLAYING') {
         diceHovered = false;
         hoveredHorseKey = null;
-        renderer.domElement.style.cursor = 'grab';
+        updatePointerNdc(e.clientX, e.clientY);
+        _raycaster.setFromCamera(_pointer, camera);
+        if (mode === 'SHOWCASE') {
+          const hit = _raycaster.intersectObject(sleepyGoat.hitMesh, false).length > 0;
+          sleepyGoat.setHovered(hit);
+          cosmicHandle.nervousGoat.setHovered(false);
+          renderer.domElement.style.cursor = hit ? 'pointer' : 'grab';
+        } else {
+          const hit =
+            _raycaster.intersectObject(cosmicHandle.nervousGoat.hitMesh, false).length > 0;
+          cosmicHandle.nervousGoat.setHovered(hit);
+          sleepyGoat.setHovered(false);
+          renderer.domElement.style.cursor = hit ? 'pointer' : 'grab';
+        }
         return;
       }
+      sleepyGoat.setHovered(false);
+      cosmicHandle.nervousGoat.setHovered(false);
 
       updatePointerNdc(e.clientX, e.clientY);
       _raycaster.setFromCamera(_pointer, camera);
@@ -627,8 +859,9 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
             let isKickReturn = false;
 
             if (track.lastZone === 'TRACK' && horse.zone === 'STABLE') {
-              // Kicked back to stable!
+              // Kicked back to stable! Trigger collision shockwave & sparkles at track cell
               isKickReturn = true;
+              triggerKickVfx(handle.group.position, SEAT_THEMES[seat].primary);
               stepsQueue.push(
                 getHorseWorldPos(seat, horse.id, 'STABLE', -1)
               );
@@ -661,8 +894,8 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
               track.segmentFrom.copy(handle.group.position);
               track.segmentTo.copy(nextWp);
               track.segmentT = 0;
-              track.segmentDuration = isKickReturn ? 0.45 : 0.14;
-              track.hopHeight = isKickReturn ? 2.4 : 0.52;
+              track.segmentDuration = isKickReturn ? 0.56 : 0.14;
+              track.hopHeight = isKickReturn ? 2.65 : 0.52;
             }
 
             track.lastZone = horse.zone;
@@ -703,15 +936,23 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
       showcaseMascotsGroup.visible = isShowcase;
       cosmicHandle.group.visible = isVictory;
 
-      // Position Hero Sleepy Goat mascot on terracotta spotlight stage beside/in front of board
+      // Position Hero Sleepy Goat mascot + slowly rotating 12-Zodiac showcase ring
       if (isShowcase) {
         const aspect = camera.aspect || 1;
         const isPortrait = aspect < 0.9;
-        sleepyGoat.group.position.set(isPortrait ? 0 : -8.5, 0.16, isPortrait ? 9.7 : 6.1);
-        const mScale = isPortrait ? 1.65 : 1.82;
+        sleepyGoat.group.position.set(isPortrait ? 0 : -9.1, 0.16, isPortrait ? 10.7 : 6.4);
+        const mScale = isPortrait ? 1.55 : 1.78;
         sleepyGoat.group.scale.setScalar(mScale);
         spotlightHaloMat.opacity = 0.28 + Math.sin(elapsed * 2.2) * 0.08;
         sleepyGoat.update(elapsed, dt);
+
+        zodiacRingGroup.rotation.y = elapsed * 0.1;
+        zodiacShowcasePieces.forEach(({ handle, pad }, idx) => {
+          const bob = Math.sin(elapsed * 1.9 + idx * 0.55) * 0.09;
+          pad.position.y = 0.92 + bob;
+          handle.group.position.y = 0.98 + bob;
+          handle.updateExpression(elapsed, false, false, false);
+        });
       }
 
       // Smooth sky/fog transition
@@ -787,9 +1028,11 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
               const arcY = Math.sin(t * Math.PI) * track.hopHeight;
               handle.group.position.set(_tmpVec.x, _tmpVec.y + arcY, _tmpVec.z);
 
-              // Dramatic kick spin vs forward facing
+              // Dramatic kick spin & shrink vs forward facing
               if (track.isKickReturn) {
-                handle.bodyGroup.rotation.y += dt * 13.0;
+                handle.bodyGroup.rotation.y += dt * 15.0;
+                const shrink = 1 - Math.sin(t * Math.PI) * 0.46;
+                handle.bodyGroup.scale.setScalar(shrink);
               } else {
                 const dx = track.segmentTo.x - track.segmentFrom.x;
                 const dz = track.segmentTo.z - track.segmentFrom.z;
@@ -797,11 +1040,9 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
                   const moveAngle = Math.atan2(dx, dz);
                   handle.group.rotation.y = moveAngle;
                 }
+                const stretch = Math.sin(t * Math.PI) * 0.12;
+                handle.bodyGroup.scale.set(1 - stretch * 0.45, 1 + stretch, 1 - stretch * 0.45);
               }
-
-              // Stretch slightly at hop apex
-              const stretch = Math.sin(t * Math.PI) * 0.12;
-              handle.bodyGroup.scale.set(1 - stretch * 0.45, 1 + stretch, 1 - stretch * 0.45);
 
               if (track.segmentT >= 1) {
                 if (track.waypoints.length > 0) {
@@ -877,6 +1118,38 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
             BOARD_3D_SURFACE_Y + 0.09 + Math.sin(elapsed * 4.5 + idx) * 0.03;
         });
 
+        // Update kick impact VFX (shockwave ring + sparkle burst)
+        if (kickVfxAge >= 0) {
+          kickVfxAge += dt;
+          const vt = Math.min(1, kickVfxAge / kickVfxDuration);
+          const easeOut = 1 - Math.pow(1 - vt, 3);
+          shockwaveMesh.scale.setScalar(0.6 + easeOut * 3.4);
+          shockwaveMat.opacity = (1 - vt) * 0.9;
+
+          sparkMat.opacity = 1 - vt;
+          sparkVels.forEach((sv, idx) => {
+            const sx = kickVfxOrigin.x + sv.vx * kickVfxAge;
+            const sy =
+              kickVfxOrigin.y +
+              0.35 +
+              sv.vy * kickVfxAge -
+              4.6 * kickVfxAge * kickVfxAge;
+            const sz = kickVfxOrigin.z + sv.vz * kickVfxAge;
+            _vfxDummy.position.set(sx, Math.max(BOARD_3D_SURFACE_Y + 0.05, sy), sz);
+            _vfxDummy.rotation.set(elapsed * 8 + idx, elapsed * 6, idx);
+            _vfxDummy.scale.setScalar(Math.max(0.05, 1 - vt * 0.85));
+            _vfxDummy.updateMatrix();
+            sparkInstanced.setMatrixAt(idx, _vfxDummy.matrix);
+          });
+          sparkInstanced.instanceMatrix.needsUpdate = true;
+
+          if (vt >= 1) {
+            kickVfxAge = -1;
+            shockwaveMesh.visible = false;
+            sparkInstanced.visible = false;
+          }
+        }
+
         // Update 3D dice animation + inviting click-to-roll pulse
         const canRollNow = mode === 'PLAYING' && canAct && gs.phase === 'ROLL';
         diceHandle.update(
@@ -884,7 +1157,8 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
           gs.diceMode === 'one' ? 1 : 2,
           canRollNow,
           diceHovered,
-          elapsed
+          elapsed,
+          () => soundFx.playDiceLand()
         );
       }
 
@@ -916,6 +1190,10 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
       }
 
       horsesMap.forEach((h) => h.dispose());
+      zodiacShowcasePieces.forEach((p) => p.handle.dispose());
+      zodiacOrbitTorusGeo.dispose();
+      zodiacOrbitTorusMat.dispose();
+      zodiacPadGeo.dispose();
       sleepyGoat.dispose();
       mascotPadGeo.dispose();
       spotlightHaloGeo.dispose();
@@ -929,20 +1207,25 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
       targetDiscGeo.dispose();
       targetDiscMat.dispose();
       targetKickMat.dispose();
+      shockwaveGeo.dispose();
+      shockwaveMat.dispose();
+      sparkGeo.dispose();
+      sparkMat.dispose();
       envTex.dispose();
       renderer.dispose();
     };
   }, []);
 
   if (webglError) {
+    const t = I18N[lang];
     return (
       <div className="w-full h-full flex items-center justify-center bg-[#AA6048] text-[#FFF8EC] p-6 text-center">
         <div className="max-w-sm rounded-3xl bg-[#7C3E2B] border border-[#F3C75F] p-6">
           <h2 className="font-display text-xl font-bold">
-            Trình duyệt chưa hỗ trợ WebGL 3D
+            {t.webglErrorTitle}
           </h2>
           <p className="mt-2 text-sm opacity-90">
-            Vui lòng bật tăng tốc phần cứng trong trình duyệt để hiển thị bàn cờ 3D.
+            {t.webglErrorDesc}
           </p>
         </div>
       </div>

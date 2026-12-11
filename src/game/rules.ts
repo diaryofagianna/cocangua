@@ -4,6 +4,7 @@ import {
   getGlobalTrackIndex,
   type SeatIndex,
 } from './boardGeometry.ts';
+import { DEFAULT_SEAT_CHARACTERS, type CharacterId } from './characters.ts';
 
 export type DiceMode = 'two' | 'one';
 export type SeatControl = 'human' | 'bot' | 'off';
@@ -26,6 +27,7 @@ export interface PlayerConfig {
   seat: SeatIndex;
   name: string;
   control: SeatControl;
+  character?: CharacterId;
 }
 
 export interface MoveOption {
@@ -75,10 +77,10 @@ export function createInitialPlayers(
   overrides?: Partial<Record<SeatIndex, Partial<PlayerConfig>>>
 ): Record<SeatIndex, PlayerConfig> {
   const defaults: Record<SeatIndex, PlayerConfig> = {
-    3: { seat: 3, name: 'Bạn (Xanh Ngọc)', control: 'human' },
-    0: { seat: 0, name: 'Máy Cam Quýt', control: 'bot' },
-    1: { seat: 1, name: 'Máy Tím Hoàng Gia', control: 'bot' },
-    2: { seat: 2, name: 'Máy Đỏ San Hô', control: 'bot' },
+    3: { seat: 3, name: 'Bạn (Xanh Ngọc)', control: 'human', character: DEFAULT_SEAT_CHARACTERS[3] },
+    0: { seat: 0, name: 'Máy Cam Quýt', control: 'bot', character: DEFAULT_SEAT_CHARACTERS[0] },
+    1: { seat: 1, name: 'Máy Tím Hoàng Gia', control: 'bot', character: DEFAULT_SEAT_CHARACTERS[1] },
+    2: { seat: 2, name: 'Máy Đỏ San Hô', control: 'bot', character: DEFAULT_SEAT_CHARACTERS[2] },
   };
   if (!overrides) return defaults;
   for (const seat of CLOCKWISE_SEATS) {
