@@ -203,6 +203,9 @@ service cloud.firestore {
         && isVerifiedUser()
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
+        && incoming().gamesPlayed == 0
+        && incoming().wins == 0
+        && incoming().kicks == 0
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
@@ -211,15 +214,15 @@ service cloud.firestore {
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
+        && incoming().gamesPlayed == existing().gamesPlayed
+        && incoming().wins == existing().wins
+        && incoming().kicks == existing().kicks
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName',
           'photoUrl',
           'botDifficulty',
           'favoriteCharacter',
-          'gamesPlayed',
-          'wins',
-          'kicks',
           'updatedAt'
         ]);
       allow delete: if false;
@@ -230,8 +233,18 @@ service cloud.firestore {
     // Admin SDK writes bypass Rules and must only be performed by trusted backend code.
     match /leaderboard/{userId} {
       allow get: if isValidId(userId);
-      allow list: if true;
+      allow list: if request.query.limit != null && request.query.limit <= 25;
       allow write: if false;
+    }
+
+    // Retain the existing plural seasonal leaderboard path as read-only.
+    // The ranked backend's canonical write path is rankedSeasons.
+    match /leaderboards/{seasonId}/entries/{uid} {
+      allow get: if isValidId(seasonId) && isValidId(uid);
+      allow list: if isValidId(seasonId)
+        && request.query.limit != null
+        && request.query.limit <= 25;
+      allow create, update, delete: if false;
     }
 
     // Immutable match history scoped to ownerUid
@@ -269,6 +282,11 @@ service cloud.firestore {
     }
 
     match /ratingLedger/{matchId} {
+      allow read, write: if false;
+    }
+
+    // Retain the previously named rating audit path as backend-only.
+    match /ratingEvents/{matchId} {
       allow read, write: if false;
     }
 
