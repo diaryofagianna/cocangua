@@ -204,6 +204,9 @@ export interface Translations {
   recordsLeaderboardLoading: string;
   recordsLeaderboardError: string;
   recordsRefresh: string;
+  recordsAuthPopupBlocked: string;
+  recordsAuthUnauthorizedDomain: string;
+  recordsAuthFailed: string;
 }
 
 const VN: Translations = {
@@ -439,6 +442,9 @@ const VN: Translations = {
   recordsLeaderboardLoading: 'Đang tải dữ liệu...',
   recordsLeaderboardError: 'Không thể tải bảng xếp hạng lúc này.',
   recordsRefresh: 'Làm mới',
+  recordsAuthPopupBlocked: 'Trình duyệt đã chặn cửa sổ đăng nhập Google. Vui lòng cho phép pop-up và thử lại.',
+  recordsAuthUnauthorizedDomain: 'Tên miền hiện tại chưa được cấp phép đăng nhập Google.',
+  recordsAuthFailed: 'Đăng nhập Google chưa thành công. Vui lòng thử lại.',
 };
 
 const RU: Translations = {
@@ -674,6 +680,9 @@ const RU: Translations = {
   recordsLeaderboardLoading: 'Загрузка...',
   recordsLeaderboardError: 'Не удалось загрузить рейтинг.',
   recordsRefresh: 'Обновить',
+  recordsAuthPopupBlocked: 'Браузер заблокировал всплывающее окно Google. Разрешите pop-up и повторите попытку.',
+  recordsAuthUnauthorizedDomain: 'Текущий домен не разрешён для входа через Google.',
+  recordsAuthFailed: 'Не удалось выполнить вход через Google. Попробуйте ещё раз.',
 };
 
 const EN: Translations = {
@@ -909,6 +918,9 @@ const EN: Translations = {
   recordsLeaderboardLoading: 'Loading...',
   recordsLeaderboardError: 'Unable to load leaderboard right now.',
   recordsRefresh: 'Refresh',
+  recordsAuthPopupBlocked: 'Your browser blocked the Google sign-in popup. Please allow popups and try again.',
+  recordsAuthUnauthorizedDomain: 'This domain is not authorized for Google sign-in yet.',
+  recordsAuthFailed: 'Google sign-in could not be completed. Please try again.',
 };
 
 export const I18N: Record<Lang, Translations> = {

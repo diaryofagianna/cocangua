@@ -11,6 +11,7 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
+import { getFirebaseErrorCode, isAuthPopupDismissed } from '../firebase.ts';
 import type { CharacterId } from '../game/characters.ts';
 import type { LocalMatchRecord, PlayerProfile } from '../game/playerProfile.ts';
 import type { BotDifficulty } from '../game/rules.ts';
@@ -62,6 +63,7 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const [cloudHistory, setCloudHistory] = useState<CloudMatchRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -74,6 +76,7 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
       setTab(initialTab);
       setDraftName(playerProfile.displayName);
       setDraftDiff(playerProfile.botDifficulty);
+      setAuthError(null);
     }
   }, [open, initialTab, playerProfile.displayName, playerProfile.botDifficulty]);
 
@@ -243,8 +246,11 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
                     disabled={authBusy}
                     onClick={async () => {
                       setAuthBusy(true);
+                      setAuthError(null);
                       try {
                         await onSignOut();
+                      } catch {
+                        setAuthError(t.recordsAuthFailed);
                       } finally {
                         setAuthBusy(false);
                       }
@@ -260,8 +266,20 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
                     disabled={authBusy || !authReady}
                     onClick={async () => {
                       setAuthBusy(true);
+                      setAuthError(null);
                       try {
                         await onSignIn();
+                      } catch (err) {
+                        if (!isAuthPopupDismissed(err)) {
+                          const code = getFirebaseErrorCode(err);
+                          if (code === 'auth/popup-blocked') {
+                            setAuthError(t.recordsAuthPopupBlocked);
+                          } else if (code === 'auth/unauthorized-domain') {
+                            setAuthError(t.recordsAuthUnauthorizedDomain);
+                          } else {
+                            setAuthError(t.recordsAuthFailed);
+                          }
+                        }
                       } finally {
                         setAuthBusy(false);
                       }
@@ -273,6 +291,15 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
                   </button>
                 )}
               </div>
+
+              {authError && (
+                <div
+                  role="alert"
+                  className="px-3.5 py-2.5 rounded-2xl bg-[#F15F57]/12 border border-[#F15F57]/55 text-xs font-bold text-[#9B221D]"
+                >
+                  {authError}
+                </div>
+              )}
 
               {/* Career KPI Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">

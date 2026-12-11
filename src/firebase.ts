@@ -1,4 +1,4 @@
-import { initializeApp } from 'firebase/app';
+import { FirebaseError, initializeApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
@@ -86,9 +86,35 @@ async function testConnection(): Promise<void> {
 
 void testConnection();
 
-export async function signInWithGoogle(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+const BENIGN_POPUP_CLOSE_CODES = new Set([
+  'auth/popup-closed-by-user',
+  'auth/cancelled-popup-request',
+]);
+
+export function getFirebaseErrorCode(error: unknown): string | null {
+  if (error instanceof FirebaseError) return error.code;
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === 'string') return code;
+  }
+  return null;
+}
+
+export function isAuthPopupDismissed(error: unknown): boolean {
+  const code = getFirebaseErrorCode(error);
+  return code !== null && BENIGN_POPUP_CLOSE_CODES.has(code);
+}
+
+export async function signInWithGoogle(): Promise<User | null> {
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    return result.user;
+  } catch (error) {
+    if (isAuthPopupDismissed(error)) {
+      return null;
+    }
+    throw error;
+  }
 }
 
 export async function signOutUser(): Promise<void> {
