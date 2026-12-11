@@ -10,6 +10,8 @@ import {
   getDoc,
   getDocs,
   getFirestore,
+  limit,
+  query,
   serverTimestamp,
   setDoc,
   terminate,
@@ -88,11 +90,44 @@ test('legacy leaderboard is publicly readable and all client writes are denied',
   const anonymous = makeClient();
 
   await assertSucceeds(getDoc(doc(owner, 'leaderboard/player-a')));
-  await assertSucceeds(getDocs(collection(other, 'leaderboard')));
+  await assertSucceeds(getDocs(query(collection(other, 'leaderboard'), limit(25))));
+  await assertFails(getDocs(query(collection(other, 'leaderboard'), limit(26))));
   await assertFails(setDoc(doc(owner, 'leaderboard/player-a'), { uid: 'player-a', wins: 999 }));
   await assertFails(updateDoc(doc(owner, 'leaderboard/player-a'), { wins: 999 }));
   await assertFails(deleteDoc(doc(owner, 'leaderboard/player-a')));
   await assertFails(setDoc(doc(anonymous, 'leaderboard/attacker'), { uid: 'attacker' }));
+});
+
+test('cloud user profile counters are zero on create and immutable afterwards', async () => {
+  const user = makeClient('player-a');
+  const profileRef = doc(user, 'users/player-a');
+
+  await assertSucceeds(setDoc(profileRef, {
+    uid: 'player-a',
+    displayName: 'Player A',
+    botDifficulty: 'smart',
+    favoriteCharacter: 'classic',
+    gamesPlayed: 0,
+    wins: 0,
+    kicks: 0,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }));
+
+  await assertFails(updateDoc(profileRef, {
+    gamesPlayed: 1,
+    updatedAt: serverTimestamp(),
+  }));
+
+  await assertFails(updateDoc(profileRef, {
+    wins: 1,
+    updatedAt: serverTimestamp(),
+  }));
+
+  await assertSucceeds(updateDoc(profileRef, {
+    displayName: 'Player A Updated',
+    updatedAt: serverTimestamp(),
+  }));
 });
 
 test('ranked season entries can be read but never written by clients', async () => {
