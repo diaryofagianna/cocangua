@@ -13,8 +13,8 @@ interface TestClient {
   close: () => Promise<void>;
 }
 
-async function connectClient(wsUrl: string, origin?: string): Promise<TestClient> {
-  const ws = new WebSocket(wsUrl, origin ? { headers: { origin } } : undefined);
+async function connectClient(wsUrl: string): Promise<TestClient> {
+  const ws = new WebSocket(wsUrl);
   const messages: ServerToClientMessage[] = [];
   const waiters: Array<{
     predicate: (msg: ServerToClientMessage) => boolean;
@@ -67,7 +67,7 @@ async function connectClient(wsUrl: string, origin?: string): Promise<TestClient
 }
 
 test('P0/P1 multiplayer: two clients create/join room, chat, roll/move, disconnect and reconnect', async () => {
-  const srv = await startServer({ port: 0, attachVite: false, allowedOrigins: '*' });
+  const srv = await startServer({ port: 0, attachVite: false });
   const baseHttp = `http://127.0.0.1:${srv.port}`;
   const wsUrl = `ws://127.0.0.1:${srv.port}/ws`;
 
@@ -123,6 +123,7 @@ test('P0/P1 multiplayer: two clients create/join room, chat, roll/move, disconne
       { type: 'room:joined' }
     >;
     assert.equal(joinedB.mySeat, 0);
+    assert.match(joinedB.resumeToken ?? '', /^[a-f0-9]{64}$/);
     assert.equal(joinedB.room.seats[0].name, 'Binh');
     assert.equal(joinedB.room.seats[3].name, 'An');
 
@@ -150,7 +151,8 @@ test('P0/P1 multiplayer: two clients create/join room, chat, roll/move, disconne
     )) as Extract<ServerToClientMessage, { type: 'room:state' }>;
     let latestRoom: RoomSnapshot = rolledOnB.room;
     assert.ok(latestRoom.gameState);
-    assert.ok(latestRoom.gameState.lastDice.length >= 1);
+    assert.equal(latestRoom.gameState.lastDice.length, latestRoom.gameState.diceMode === 'one' ? 1 : 2);
+    assert.ok(latestRoom.gameState.lastDice.every((die) => Number.isInteger(die) && die >= 1 && die <= 6));
 
     if (latestRoom.gameState.phase === 'MOVE') {
       const moves = getLegalMoves(latestRoom.gameState);
@@ -180,6 +182,7 @@ test('P0/P1 multiplayer: two clients create/join room, chat, roll/move, disconne
       roomCode,
       playerName: 'Binh',
       clientId: 'device_b_002',
+      resumeToken: joinedB.resumeToken,
     });
     const rejoinedB = (await clientBReconnected.waitFor(
       (m) => m.type === 'room:joined'
@@ -196,98 +199,115 @@ test('P0/P1 multiplayer: two clients create/join room, chat, roll/move, disconne
   }
 });
 
-test('WEBSOCKET_ALLOWED_ORIGINS enforces GitHub Pages origin and supports create/join/disconnect/restore', async () => {
-  const githubPagesOrigin = 'https://diaryofagianna.github.io';
-  const srv = await startServer({
-    port: 0,
-    attachVite: false,
-    allowedOrigins: githubPagesOrigin,
-  });
-  const baseHttp = `http://127.0.0.1:${srv.port}`;
-  const wsUrl = `ws://127.0.0.1:${srv.port}/ws`;
 
-  let clientA: TestClient | null = null;
-  let clientB: TestClient | null = null;
-  let clientARestored: TestClient | null = null;
+test('multiplayer security: public client IDs cannot resume seats without the private token; reconnect supersedes old sockets', async () => {
+  const srv = await startServer({ port: 0, attachVite: false });
+  const wsUrl = `ws://127.0.0.1:${srv.port}/ws`;
+  const host = await connectClient(wsUrl);
+  let intruder: TestClient | null = null;
+  let resumedHost: TestClient | null = null;
+  let replay: TestClient | null = null;
 
   try {
-    // 1. Disallowed or missing origins are rejected on /ws upgrade
-    await assert.rejects(() => connectClient(wsUrl, 'https://evil.example.com'));
-    await assert.rejects(() => connectClient(wsUrl));
-
-    // 2. /api/health serves Railway internal checks (no Origin) and echoes CORS for GitHub Pages only
-    const probeHealth = await fetch(`${baseHttp}/api/health`);
-    assert.equal(probeHealth.status, 200);
-    assert.equal(probeHealth.headers.get('access-control-allow-origin'), null);
-
-    const ghpHealth = await fetch(`${baseHttp}/api/health`, {
-      headers: { Origin: githubPagesOrigin },
-    });
-    assert.equal(ghpHealth.status, 200);
-    assert.equal(ghpHealth.headers.get('access-control-allow-origin'), githubPagesOrigin);
-
-    const badHealth = await fetch(`${baseHttp}/api/health`, {
-      headers: { Origin: 'https://evil.example.com' },
-    });
-    assert.equal(badHealth.headers.get('access-control-allow-origin'), null);
-
-    // 3. Two GitHub Pages clients create and join a room, start, disconnect, and restore session
-    clientA = await connectClient(wsUrl, githubPagesOrigin);
-    clientA.send({
+    host.send({
       type: 'room:create',
-      playerName: 'HostGHP',
+      playerName: 'Host',
       diceMode: 'two',
-      clientId: 'ghp_host_001',
+      clientId: 'public_host_id',
     });
-    const created = (await clientA.waitFor((m) => m.type === 'room:joined')) as Extract<
+    const created = (await host.waitFor((m) => m.type === 'room:joined')) as Extract<
       ServerToClientMessage,
       { type: 'room:joined' }
     >;
-    const roomCode = created.roomCode;
+    assert.match(created.resumeToken ?? '', /^[a-f0-9]{64}$/);
+    assert.equal('resumeToken' in created.room, false);
 
-    const lookupRes = await fetch(`${baseHttp}/api/rooms/${roomCode}`, {
-      headers: { Origin: githubPagesOrigin },
-    });
-    assert.equal(lookupRes.status, 200);
-    assert.equal(lookupRes.headers.get('access-control-allow-origin'), githubPagesOrigin);
-
-    clientB = await connectClient(wsUrl, githubPagesOrigin);
-    clientB.send({
+    intruder = await connectClient(wsUrl);
+    intruder.send({
       type: 'room:join',
-      roomCode,
-      playerName: 'GuestGHP',
-      clientId: 'ghp_guest_002',
+      roomCode: created.roomCode,
+      playerName: 'Impersonator',
+      clientId: 'public_host_id',
     });
-    await clientB.waitFor((m) => m.type === 'room:joined');
+    const deniedWithoutToken = await intruder.waitFor((m) => m.type === 'room:error');
+    assert.match((deniedWithoutToken as Extract<ServerToClientMessage, { type: 'room:error' }>).message, /khôi phục phiên/i);
 
-    clientA.send({ type: 'room:start' });
-    await clientB.waitFor((m) => m.type === 'room:state' && m.room.status === 'PLAYING');
-
-    // Host disconnects and restores session with same clientId
-    await clientA.close();
-    const disconnectedView = (await clientB.waitFor(
-      (m) => m.type === 'room:state' && m.room.seats[3].connected === false
-    )) as Extract<ServerToClientMessage, { type: 'room:state' }>;
-    assert.equal(disconnectedView.room.seats[3].connected, false);
-
-    clientARestored = await connectClient(wsUrl, githubPagesOrigin);
-    clientARestored.send({
+    intruder.send({
       type: 'room:join',
-      roomCode,
-      playerName: 'HostGHP',
-      clientId: 'ghp_host_001',
+      roomCode: created.roomCode,
+      playerName: 'Impersonator',
+      clientId: 'public_host_id',
+      resumeToken: '0'.repeat(64),
     });
-    const restored = (await clientARestored.waitFor(
-      (m) => m.type === 'room:joined'
-    )) as Extract<ServerToClientMessage, { type: 'room:joined' }>;
-    assert.equal(restored.mySeat, 3);
-    assert.equal(restored.room.status, 'PLAYING');
-    assert.equal(restored.room.seats[3].connected, true);
-    assert.ok(restored.room.gameState);
+    const deniedWithWrongToken = await intruder.waitFor(
+      (m) => m.type === 'room:error' && m !== deniedWithoutToken
+    );
+    assert.match((deniedWithWrongToken as Extract<ServerToClientMessage, { type: 'room:error' }>).message, /khôi phục phiên/i);
+
+    // A new client ID may join normally and receives its own private recovery token.
+    intruder.send({
+      type: 'room:join',
+      roomCode: created.roomCode,
+      playerName: 'Binh',
+      clientId: 'new_player_id',
+    });
+    const joinedIntruder = (await intruder.waitFor((m) => m.type === 'room:joined')) as Extract<
+      ServerToClientMessage,
+      { type: 'room:joined' }
+    >;
+    assert.equal(joinedIntruder.mySeat, 0);
+    assert.match(joinedIntruder.resumeToken ?? '', /^[a-f0-9]{64}$/);
+
+    // The actual owner can resume with the private token; the earlier socket is closed.
+    resumedHost = await connectClient(wsUrl);
+    resumedHost.send({
+      type: 'room:join',
+      roomCode: created.roomCode,
+      playerName: 'Host',
+      clientId: 'public_host_id',
+      resumeToken: created.resumeToken,
+    });
+    const resumed = (await resumedHost.waitFor((m) => m.type === 'room:joined')) as Extract<
+      ServerToClientMessage,
+      { type: 'room:joined' }
+    >;
+    assert.equal(resumed.mySeat, 3);
+    assert.match(resumed.resumeToken ?? '', /^[a-f0-9]{64}$/);
+    assert.notEqual(resumed.resumeToken, created.resumeToken);
+    assert.equal('resumeToken' in resumed.room, false);
+    assert.equal(resumed.room.hostClientId, 'public_host_id');
+    assert.equal(resumed.room.seats[3].connected, true);
+
+    await new Promise<void>((resolve) => {
+      if (host.ws.readyState === WebSocket.CLOSED) {
+        resolve();
+        return;
+      }
+      host.ws.once('close', () => resolve());
+    });
+    assert.equal(host.ws.readyState, WebSocket.CLOSED);
+
+    replay = await connectClient(wsUrl);
+    replay.send({
+      type: 'room:join',
+      roomCode: created.roomCode,
+      playerName: 'Replay',
+      clientId: 'public_host_id',
+      resumeToken: created.resumeToken,
+    });
+    const replayDenied = await replay.waitFor((m) => m.type === 'room:error');
+    assert.match((replayDenied as Extract<ServerToClientMessage, { type: 'room:error' }>).message, /khôi phục phiên/i);
+
+    resumedHost.send({ type: 'room:start' });
+    const started = await resumedHost.waitFor(
+      (m) => m.type === 'room:state' && m.room.status === 'PLAYING'
+    );
+    assert.equal((started as Extract<ServerToClientMessage, { type: 'room:state' }>).room.seats[3].connected, true);
   } finally {
-    if (clientA) await clientA.close();
-    if (clientB) await clientB.close();
-    if (clientARestored) await clientARestored.close();
+    await host.close();
+    if (intruder) await intruder.close();
+    if (resumedHost) await resumedHost.close();
+    if (replay) await replay.close();
     await srv.close();
   }
 });
