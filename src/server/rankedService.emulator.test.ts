@@ -99,14 +99,19 @@ test('Admin service persists, replays and rates a verified match exactly once in
       resultingState: finalState,
     }), /reused with a different action/i);
 
-    const first = await backend.verifyAndRateMatch(matchId);
-    assert.equal(first.status, 'rated');
+    // Simulate duplicate finalize requests racing after a reconnect/retry.
+    const [first, second] = await Promise.all([
+      backend.verifyAndRateMatch(matchId),
+      backend.verifyAndRateMatch(matchId),
+    ]);
+    assert.deepEqual(
+      [first.status, second.status].sort(),
+      ['already_rated', 'rated'],
+    );
     assert.equal(first.winnerUid, 'player-a');
-    assert.equal(first.ratings.reduce((sum, item) => sum + item.ratingDelta, 0), 0);
-
-    const second = await backend.verifyAndRateMatch(matchId);
-    assert.equal(second.status, 'already_rated');
     assert.equal(second.winnerUid, 'player-a');
+    assert.equal(first.ratings.reduce((sum, item) => sum + item.ratingDelta, 0), 0);
+    assert.equal(second.ratings.reduce((sum, item) => sum + item.ratingDelta, 0), 0);
 
     const ledger = await firestore.collection('ratingLedger').doc(matchId).get();
     assert.equal(ledger.exists, true);
