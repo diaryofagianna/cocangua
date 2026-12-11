@@ -1,24 +1,26 @@
 # Verification report — security/audit-hardening-v3
 
 Branch: security/audit-hardening-v3
-Verified HEAD: 634a7074e754f9ee457516be550588999585c78b
-GitHub Actions: https://github.com/diaryofagianna/cocangua/actions/runs/48787494151
+Verified HEAD: 92df68ade1dae56468e94ac2aaa4fdf505e290ca
+GitHub Actions: https://github.com/diaryofagianna/cocangua/actions/runs/48796119198
 Release state: Ranked remains disabled.
 
 ## CI result
 
-Run #75 completed successfully on the final PR HEAD:
+Run #90 completed successfully on the current PR HEAD:
 - npm dependency installation — passed.
 - TypeScript check — passed.
 - Production build — passed.
-- Unit/game/multiplayer/security tests — 33 passed, 0 failed.
-- Firestore Rules Emulator tests — 5 passed, 0 failed.
+- Unit/game/multiplayer/security tests — 35 passed, 0 failed.
+- Firestore Rules Emulator tests — 7 passed, 0 failed.
 - Ranked Admin backend Emulator integration — 1 passed, 0 failed.
 
 ## Emulator coverage
 
-The Rules suite tests the production firestore.rules source against the Firestore Emulator default database, using mocked authenticated and anonymous clients:
-- public legacy leaderboard reads and denial of owner/other/anonymous client writes;
+The Rules suite tests the current firestore.rules source against the Firestore Emulator default database, using mocked authenticated and anonymous clients:
+- public legacy leaderboard queries are bounded to 25 documents and client writes are denied;
+- cloud profile counters must be zero at creation and immutable afterwards;
+- the existing plural seasonal leaderboard remains read-only;
 - public ranked season-entry reads and denial of client writes;
 - participant-only reads of ranked match and result documents;
 - private event and rating-ledger collections;
@@ -38,7 +40,8 @@ The Admin backend Emulator integration test creates a deterministic legal winnin
 
 ## Remaining deployment / production gates
 
-- [ ] Read the active named-database release `projects/ai-studio-applet-webapp-b8f8f/releases/cloud.firestore/ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a`, fetch its referenced ruleset source and compare it with `firestore.rules` before any deployment. If approved, deploy rules only with: `firebase deploy --config firebase.deploy.json --project ai-studio-applet-webapp-b8f8f --only firestore:ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a`. Independently verify the new release.
+- [x] Compared the Rules text supplied from the Firebase Console with the PR source. The source has been reconciled for immutable profile counters, non-ranked client history, and read-only legacy collection paths. A direct API read of the active production release/ruleset is still pending.
+- [ ] Read the active named-database release `projects/ai-studio-applet-webapp-b8f8f/releases/cloud.firestore/ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a` and confirm it still matches the text supplied from the Console before deployment. If approved, deploy rules only with: `firebase deploy --config firebase.deploy.json --project ai-studio-applet-webapp-b8f8f --only firestore:ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a`. Independently verify the new release.
 - [ ] Only if ranked is resumed: choose a trusted Node.js backend host and configure Application Default Credentials for Firebase Admin Auth/App Check and the named Firestore database. No service-account key is committed.
 - [ ] Integrate browser App Check token retrieval before setting FIREBASE_APP_CHECK_REQUIRED=true.
 - [ ] Keep one active Node.js server process while room/ticket state remains process-local.
