@@ -24,7 +24,7 @@ The Rules suite tests the current firestore.rules source against the Firestore E
 - public ranked season-entry reads and denial of client writes;
 - participant-only reads of ranked match and result documents;
 - private event and rating-ledger collections;
-- client-created match history must carry integrity=client_reported and rankedEligible=false.
+- new client-created match history carries `integrity=client_reported` and `rankedEligible=false`; legacy history without these markers remains accepted for compatibility, but `/matches` is never used as ranked evidence.
 
 The Admin backend Emulator integration test creates a deterministic legal winning position, persists the event, validates command retry and payload-reuse rejection, races two concurrent finalizers, verifies exactly one rating update, checks zero-sum Elo and rejects tampered event hashes. It also checks that retrying a roll command with a different server RNG draw remains idempotent.
 
@@ -40,7 +40,7 @@ The Admin backend Emulator integration test creates a deterministic legal winnin
 
 ## Remaining deployment / production gates
 
-**Rollout order is required:** current `main` still contains the older client that writes leaderboard documents and updates cloud career counters in a batch, and it does not attach the non-ranked match-history markers. Do not deploy the stricter PR Rules until the PR's updated client code has been published to GitHub Pages. Merge/publish the frontend first; then deploy the named-database Rules and verify the release.
+**Rollout order is required:** current `main` still contains the older client that writes leaderboard documents and updates cloud career counters in a batch. The PR client removes those writes. New clients attach optional non-ranked match-history markers; older records remain accepted without them, and no `/matches` document is ranked evidence. Merge/publish the frontend first; then deploy the named-database Rules and verify the release.
 
 
 - [x] Compared the Rules text supplied from the Firebase Console with the PR source. The source has been reconciled for immutable profile counters, non-ranked client history, and read-only legacy collection paths. A direct API read of the active production release/ruleset is still pending.
