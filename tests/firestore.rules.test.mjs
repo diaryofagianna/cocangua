@@ -14,7 +14,6 @@ import {
   setDoc,
   terminate,
   updateDoc,
-  // Emulator CI uses the single default database because Firestore Emulator does not yet support multiple databases.
 } from 'firebase/firestore';
 
 const projectId = 'demo-cocangua';
@@ -26,7 +25,8 @@ const apps = [];
 const dbs = [];
 let appSequence = 0;
 
-function makeClient(identity?: string): Firestore {
+// Emulator CI uses the single default database because Firestore Emulator does not yet support multiple databases.
+function makeClient(identity) {
   const app = initializeApp(
     { projectId },
     `rules-test-${identity ?? 'anonymous'}-${appSequence++}`,
