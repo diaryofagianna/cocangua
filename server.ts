@@ -467,7 +467,13 @@ export async function startServer(options: StartServerOptions = {}) {
       const ticket = rankedBackend.issueWsTicket(identity);
       res.setHeader('Cache-Control', 'no-store');
       res.status(200).json({ ticket, expiresInSeconds: 60 });
-    } catch {
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.toLowerCase().includes('rate limit') || message.toLowerCase().includes('capacity')) {
+        res.setHeader('Retry-After', '60');
+        res.status(429).json({ error: 'WebSocket ticket rate limit reached.' });
+        return;
+      }
       res.status(401).json({ error: 'Firebase identity could not be verified.' });
     }
   });
@@ -1102,6 +1108,23 @@ export async function startServer(options: StartServerOptions = {}) {
     }
   }
 
+  const rankedRecoveryInterval = rankedBackend
+    ? setInterval(() => {
+        void rankedBackend.recoverPendingMatches().then((summary) => {
+          if (summary.failed > 0) {
+            console.warn(`Ranked recovery: ${summary.processed} finalized, ${summary.failed} still pending.`);
+          }
+        }).catch((error) => {
+          console.error('Ranked pending-match recovery failed:', error);
+        });
+      }, 30_000)
+    : null;
+  if (rankedBackend) {
+    void rankedBackend.recoverPendingMatches().catch((error) => {
+      console.error('Initial ranked pending-match recovery failed:', error);
+    });
+  }
+
   const requestedPort = options.port ?? Number(process.env.PORT || 3000);
   await new Promise<void>((resolve) => {
     server.listen(requestedPort, '0.0.0.0', () => {
@@ -1120,6 +1143,7 @@ export async function startServer(options: StartServerOptions = {}) {
     new Promise<void>((resolve) => {
       clearInterval(heartbeatInterval);
       clearInterval(roomCleanupInterval);
+      if (rankedRecoveryInterval) clearInterval(rankedRecoveryInterval);
       for (const room of rooms.values()) {
         clearRoomTimer(room);
       }
