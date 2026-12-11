@@ -943,6 +943,10 @@ export async function startServer(options: StartServerOptions = {}) {
               event: { kind: 'roll', dice },
               resultingState: nextState,
             });
+            if (appended.duplicate) {
+              sendToSocket(ws, { type: 'room:state', room: toSnapshot(room) });
+              return;
+            }
             room.rankedSeq = Math.max(room.rankedSeq, appended.seq);
             room.rankedLastHash = appended.eventHash;
           } catch {
@@ -984,6 +988,10 @@ export async function startServer(options: StartServerOptions = {}) {
                 event: { kind: 'move', move: msg.move },
                 resultingState: nextState,
               });
+              if (appended.duplicate) {
+                sendToSocket(ws, { type: 'room:state', room: toSnapshot(room) });
+                return;
+              }
               room.rankedSeq = Math.max(room.rankedSeq, appended.seq);
               room.rankedLastHash = appended.eventHash;
             } catch {
