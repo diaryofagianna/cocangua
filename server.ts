@@ -544,6 +544,7 @@ export async function startServer(options: StartServerOptions = {}) {
       }
 
       inboundMessageQueue = inboundMessageQueue.then(async () => {
+      if (ws.readyState !== WebSocket.OPEN) return;
       let msg: ClientToServerMessage;
       try {
         const parsed = JSON.parse(String(raw)) as unknown;
@@ -973,9 +974,9 @@ export async function startServer(options: StartServerOptions = {}) {
               return;
             }
           } catch {
-            room.rankedOperationInFlight = false;
             await rankedBackend.abortMatch(room.rankedMatchId, 'ranked roll event could not be persisted').catch(() => undefined);
             room.rankedMatchId = null;
+            room.rankedOperationInFlight = false;
             sendToSocket(ws, { type: 'room:error', message: 'Không thể lưu sự kiện ranked; trận được hủy và không cộng điểm.' });
             return;
           }
@@ -1025,10 +1026,10 @@ export async function startServer(options: StartServerOptions = {}) {
               room.rankedSeq = Math.max(room.rankedSeq, appended.seq);
               room.rankedLastHash = appended.eventHash;
             } catch {
-              room.rankedOperationInFlight = false;
-              rankedOperationLocked = false;
               await rankedBackend.abortMatch(room.rankedMatchId, 'ranked move event could not be persisted').catch(() => undefined);
               room.rankedMatchId = null;
+              room.rankedOperationInFlight = false;
+              rankedOperationLocked = false;
               sendToSocket(ws, { type: 'room:error', message: 'Không thể lưu nước đi ranked; trận được hủy và không cộng điểm.' });
               return;
             }
