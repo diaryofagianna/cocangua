@@ -26,7 +26,10 @@
         "botDifficulty": {
           "type": "string",
           "description": "Preferred AI opponent difficulty.",
-          "enum": ["casual", "smart"]
+          "enum": [
+            "casual",
+            "smart"
+          ]
         },
         "favoriteCharacter": {
           "type": "string",
@@ -71,7 +74,7 @@
     },
     "LeaderboardEntry": {
       "title": "LeaderboardEntry",
-      "description": "Public non-PII player stats entry displayed on the shared leaderboard.",
+      "description": "Legacy public non-PII statistics retained for backward-compatible read-only display. Values may be client-reported and are not verified competitive ratings. Client writes are denied.",
       "type": "object",
       "properties": {
         "uid": {
@@ -123,7 +126,7 @@
     },
     "MatchRecord": {
       "title": "MatchRecord",
-      "description": "Immutable completed match history record owned by the player who recorded it.",
+      "description": "Personal match history that is client-reported, immutable after create, and never eligible for competitive ranking.",
       "type": "object",
       "properties": {
         "ownerUid": {
@@ -136,12 +139,19 @@
         "mode": {
           "type": "string",
           "description": "Game mode played.",
-          "enum": ["ai", "local", "online"]
+          "enum": [
+            "ai",
+            "local",
+            "online"
+          ]
         },
         "diceMode": {
           "type": "string",
           "description": "Dice rule used in the match.",
-          "enum": ["one", "two"]
+          "enum": [
+            "one",
+            "two"
+          ]
         },
         "roomCode": {
           "type": "string",
@@ -182,6 +192,18 @@
           "type": "string",
           "format": "date-time",
           "description": "Server timestamp when the match record was saved."
+        },
+        "integrity": {
+          "type": "string",
+          "enum": [
+            "client_reported"
+          ],
+          "description": "Marker that the entry was submitted by a client and is not an authoritative result."
+        },
+        "rankedEligible": {
+          "type": "boolean",
+          "const": false,
+          "description": "Always false for client-created match history."
         }
       },
       "required": [
@@ -196,22 +218,45 @@
         "playerKicks",
         "turns",
         "participantNames",
-        "playedAt"
+        "playedAt",
+        "integrity",
+        "rankedEligible"
       ]
     }
   },
   "firestore": {
     "/users/{userId}": {
-      "schema": { "$ref": "#/entities/UserProfile" },
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
       "description": "Private player profile documents keyed by Firebase Auth UID."
     },
     "/leaderboard/{userId}": {
-      "schema": { "$ref": "#/entities/LeaderboardEntry" },
-      "description": "Public non-PII leaderboard entries keyed by Firebase Auth UID."
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Legacy public stats only. Clients may read; all client create/update/delete writes are denied. Never use as ranked rating input."
     },
     "/matches/{matchId}": {
-      "schema": { "$ref": "#/entities/MatchRecord" },
-      "description": "Immutable match history records scoped to ownerUid."
+      "schema": {
+        "$ref": "#/entities/MatchRecord"
+      },
+      "description": "Owner-scoped client-reported personal history. New records declare integrity=client_reported and rankedEligible=false; not accepted as verification evidence."
+    },
+    "/rankedSeasons/{seasonId}/entries/{userId}": {
+      "description": "Server-owned public ranked season rating entry. Public client read; all client writes denied."
+    },
+    "/rankedMatches/{matchId}": {
+      "description": "Server-owned authoritative match lifecycle. Participants may get their match; no client writes."
+    },
+    "/rankedMatches/{matchId}/events/{seq}": {
+      "description": "Append-only server-accepted events used for deterministic replay verification. No client access."
+    },
+    "/matchResults/{matchId}": {
+      "description": "Server-verified immutable result. Participant get only; no client writes."
+    },
+    "/ratingLedger/{matchId}": {
+      "description": "Immutable idempotency record for rating application. Server-only read and write."
     }
   }
 }

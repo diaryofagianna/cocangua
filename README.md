@@ -12,7 +12,7 @@
   <a href="#getting-started">Getting Started</a>
 </p>
 
-**Cờ Cá Ngựa 3D** brings Vietnam's classic four-color horse racing board game into a sunlit 3D WebGL tabletop designed for solo matches, couch pass-and-play, and browser multiplayer with friends. Built around tactile ceramic board geometry, traditional two-dice strategy, and 12 collectible zodiac figurines, it pairs quick local play with synchronized online rooms and cloud career records.
+**Cờ Cá Ngựa 3D** brings Vietnam's classic four-color horse racing board game into a sunlit 3D WebGL tabletop designed for solo matches, couch pass-and-play, and optional browser multiplayer when a separate WebSocket server is configured. Built around tactile ceramic board geometry, traditional two-dice strategy, and 12 collectible zodiac figurines, it pairs quick local play with synchronized online rooms and cloud career records.
 
 ---
 
@@ -50,7 +50,7 @@ Traditional **Cờ Cá Ngựa** thrives on tense table moments: rolling doubles 
 
 - **Authoritative rules engine & multiplayer sync:** All legal moves, no-jumping path checks, bonus-roll caps, and turn transitions run on a shared deterministic ruleset (`src/game/rules.ts`) enforced on both client and WebSocket server (`server.ts`).
 - **Procedural 3D world with zero heavy asset packs:** The 52-cell board, dice tray, Sleepy Goat mascot, classic horse, and all 12 zodiac figurines are generated procedurally in Three.js (`src/scene/`).
-- **Graceful offline-to-cloud progression:** Guest players keep stats and match history in `localStorage`, while optional Google Sign-In syncs career stats, personal match history, and global leaderboard rankings via Firestore.
+- **Graceful offline-to-cloud progression:** Guest players keep stats and match history in `localStorage`, while optional Google Sign-In syncs profile preferences and personal match history. The legacy global leaderboard is read-only and unverified. Ranked backend code is implemented but the feature remains disabled pending Emulator Rules tests, named production Rules deployment and one-replica staging verification.
 
 ---
 
@@ -62,7 +62,7 @@ Switch seamlessly between single-player, local tabletop, and real-time multiplay
 
 - **vs AI & Quick Match:** Face 3 AI opponents with selectable `casual` or `smart` decision heuristics.
 - **Pass & Play (Local):** Configure 2–4 seats on a single device with `Human`, `Bot`, or `Off` per color.
-- **Online Multiplayer:** Create a private room with a 6-character code, share a one-tap invite link, claim open seats, chat or send quick reactions in-room, and recover automatically from brief disconnects within a 14-second grace window.
+- **Online Multiplayer (optional self-hosted backend):** The WebSocket room server supports private room codes, chat and reconnect recovery. It is not part of the static GitHub Pages deployment, so this option stays hidden until a separate trusted WebSocket server is configured.
 
 ### 2. Traditional Two-Dice & One-Dice Rules
 
@@ -78,7 +78,7 @@ Customize each color team and track your career over time:
 
 - **13 playable 3D skins:** Classic toy horse plus all 12 Vietnamese zodiac figurines (`Tý` through `Hợi`), mirrored in real time across the 3D board and UI avatar snapshots.
 - **Synthesized Web Audio FX:** Procedural dice tumbles, piece hops, kick impacts, finish chimes, mascot chirps, and victory fanfare with a persistent mute toggle.
-- **Profile, Match History & Leaderboard:** Track matches played, wins, win rate, and kicks locally, or sign in with Google to sync preferences and view the global leaderboard.
+- **Profile, Match History & Leaderboard:** Track casual stats locally and sync preferences/personal history with Google Sign-In. The legacy leaderboard is labelled unverified; ranked matches remain disabled until backend deployment and staging verification.
 
 ---
 
@@ -115,10 +115,10 @@ Customize each color team and track your career over time:
 | Frontend | React 19, Three.js, Lucide Icons | Interactive 3D tabletop, HUD overlays, modals |
 | Language | TypeScript | Strict types shared across client, rules engine, and server |
 | Styling | Tailwind CSS v4 | Responsive layout, theme tokens, custom scrollbars |
-| Multiplayer Server | Node.js 22+, Express 4, `ws` | Authoritative rooms, REST lookup, WebSocket state sync |
-| Cloud Data & Auth | Firebase Auth, Cloud Firestore | Optional Google Sign-In, match history, leaderboard |
+| Multiplayer Server | Node.js 24+, Express 4, `ws` | Authoritative rooms, Firebase UID ticket auth, ranked event replay and WebSocket state sync |
+| Cloud Data & Auth | Firebase Auth, Cloud Firestore | Optional Google Sign-In, profile preferences, personal history, read-only legacy leaderboard |
 | Testing & Tooling | `node --test`, `tsx`, ESLint, Vite 8 | Unit/integration tests, type-check, rules audit, bundling |
-| Deployment | GitHub Pages, Railway | Split static frontend + persistent WebSocket backend |
+| Deployment | GitHub Pages + Firebase | Static frontend, client-side authentication and personal cloud records |
 
 ---
 
@@ -133,18 +133,18 @@ cocangua/
 │   ├── components/       # BootScreen, CharacterSelector, DiceTray, RulesModal, RecordsModal, overlays
 │   ├── game/             # Pure rules engine, board geometry, zodiac metadata, WS protocol, tests
 │   ├── scene/            # Three.js board, dice, horses, 12 zodiacs, goat mascot, cosmic victory FX
-│   ├── services/         # Firestore profile, match history, and leaderboard service
+│   ├── services/         # Firestore profile, personal history, and read-only legacy leaderboard
 │   ├── utils/            # Procedural Web Audio synthesizer
 │   ├── App.tsx           # Game flow, multiplayer client, keyboard controls, HUD orchestration
 │   ├── firebase.ts       # Firebase app, Auth popup handling, and Firestore setup
 │   └── i18n.ts           # Vietnamese, English, and Russian dictionaries
-├── server.ts             # Express server, /api/health, /api/rooms/:code, and /ws multiplayer engine
-├── firebase-blueprint.json & firestore.rules  # Firestore data schema and hardened security rules
-├── railway.json          # Railway Railpack build, start, and healthcheck config
+├── server.ts             # Optional Express + WebSocket server for local/self-hosted multiplayer
+├── firebase-blueprint.json & firestore.rules  # Firestore schema and client-deny ranked security rules
+├── RANKED_MATCH_VERIFICATION.md                 # Match replay, verified results, Elo rating ledger, release gates
 └── package.json          # Scripts, dependencies, and Node >=22.18 engine requirement
 ```
 
-The browser client renders the 3D scene via Three.js and drives local/AI games directly through `src/game/rules.ts`. In online mode, player actions (`ROLL`, `MOVE`, `CHAT`) are sent over WebSocket to `server.ts`, which validates every move against the same `rules.ts` engine and broadcasts authoritative `RoomSnapshot` state back to connected clients. Completed matches record stats to `localStorage` and, when signed in, sync to Firestore under rules defined in `firestore.rules`.
+The browser client renders the 3D scene via Three.js and drives local/AI games directly through `src/game/rules.ts`. GitHub Pages serves only static assets: local/AI and pass-and-play work without a server, while Firebase Client SDK provides optional Google Sign-In, owner-scoped profiles and personal history. Cross-device rooms and chat require the optional Node.js WebSocket server in `server.ts`; because no separate WebSocket host is configured for the Pages deployment, online rooms are hidden there. Signed-in clients can save personal history marked `client_reported`; they cannot write the legacy leaderboard or ranked collections. Ranked Admin code remains disabled and is not run by GitHub Pages.
 
 ---
 
@@ -152,7 +152,7 @@ The browser client renders the 3D scene via Three.js and drives local/AI games d
 
 ### Prerequisites
 
-- **Node.js `>= 22.18.0`** (required for native TypeScript stripping in `npm run start`) and **npm `>= 10`**.
+- **Node.js `>= 24.12.0`** (required for native TypeScript stripping in `npm run start`) and **npm `>= 10`**.
 - *(Optional)* A **Firebase** project configuration in `firebase-applet-config.json` if deploying your own cloud profile/leaderboard backend.
 
 ### Installation
@@ -216,8 +216,8 @@ cp .env.example .env
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `VITE_WS_URL` | Only for split hosting | Public WebSocket endpoint for the multiplayer server (e.g. `wss://your-app.up.railway.app/ws`). Leave empty when served from `server.ts`. |
-| `WEBSOCKET_ALLOWED_ORIGINS` | Only for split hosting | Comma-separated allowed `Origin` values for `/ws` upgrades (e.g. `https://diaryofagianna.github.io`). Leave empty to allow all origins. |
+| `VITE_WS_URL` | Optional | Public WebSocket endpoint for a separately hosted Node.js multiplayer server (e.g. `wss://your-websocket-host.example/ws`). Leave empty on GitHub Pages to hide online rooms. |
+| `WEBSOCKET_ALLOWED_ORIGINS` | Recommended for public deployment | Comma-separated exact browser origins allowed to open `/ws` (e.g. `https://diaryofagianna.github.io`). The server normalizes URLs and rejects missing/disallowed Origin headers when the list is configured. |
 | `CORS_ORIGIN` | No | Allowed origin(s) for `/api/*` endpoints when frontend and backend run on different domains (falls back to `WEBSOCKET_ALLOWED_ORIGINS` or `*`). |
 | `PORT` | No | HTTP & WebSocket server port (defaults to `3000`; injected automatically by hosting platforms). |
 | `GEMINI_API_KEY` | No | Optional server-side API key placeholder kept out of client bundles. |
@@ -228,31 +228,29 @@ Keep private credentials out of version control and client-side `VITE_*` variabl
 
 ## Deployment
 
-The project is structured for a **split deployment**: static frontend on **GitHub Pages** and persistent Node.js WebSocket backend on **Railway** (or single-service hosting via `npm run start`).
+The published app uses **GitHub Pages + Firebase Client SDK**. GitHub Pages serves the static frontend; it does not run Express, WebSocket processes or Firebase Admin code.
 
 - **Live site:** `https://diaryofagianna.github.io/cocangua/`
 - **Deployment workflow:** [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml)
-- **Frontend build command:** `GITHUB_PAGES=true npm run build` (sets Vite base path to `/cocangua/`)
-- **Backend config (`railway.json`):** `npm run build` → `npm run start` (`node server.ts`), healthcheck at `/api/health`, recommended **1 replica** (rooms live in memory)
+- **Frontend build:** `npm run build` with `GITHUB_PAGES=true` (Vite uses the `/cocangua/` base path)
+- **Google Sign-In:** add `diaryofagianna.github.io` under **Firebase Console → Authentication → Settings → Authorized domains**.
+- **Firestore:** the browser uses the app's Firebase client configuration and Security Rules. The Pages workflow does not deploy Firestore Rules; review the target database's existing Rules before deploying any change with the Firebase CLI.
 
-To enable cross-device online multiplayer and Google Sign-In on GitHub Pages:
+**What works on the static site:** solo vs AI, pass-and-play on one device, local profile/history, and optional Google Sign-In/cloud personal records.
 
-1. In GitHub **Settings → Pages → Source**, select **GitHub Actions**.
-2. Deploy the repository to Railway, set `WEBSOCKET_ALLOWED_ORIGINS=https://diaryofagianna.github.io`, and generate a public domain; then set GitHub Repository Variable `VITE_WS_URL=wss://<your-railway-domain>/ws` and re-run the Pages workflow.
-3. Add `diaryofagianna.github.io` under **Firebase Console → Authentication → Settings → Authorized domains** if using Google Sign-In on the live site.
-
----
+**What is not enabled on the static site:** cross-device rooms, room chat and ranked play. Online rooms require a separately operated trusted Node.js WebSocket server and a deliberate `VITE_WS_URL` configuration. Ranked additionally requires a trusted Admin backend and production verification; it remains disabled. No Railway project, service or credential is part of this deployment.
 
 ## Project Status
 
-Active development — currently at **`v0.5.0`** (see [`CHANGELOG.md`](CHANGELOG.md) and [`VERIFICATION.md`](VERIFICATION.md)).
+Active development — currently at **`v0.5.0`** (see [`CHANGELOG.md`](CHANGELOG.md), [`VERIFICATION.md`](VERIFICATION.md), and [`SECURITY_AUDIT.md`](SECURITY_AUDIT.md)).
 
 | Status | Milestone |
 | --- | --- |
 | Done | Core 3D tabletop, 12 zodiac skins, procedural audio, and traditional two-dice rules (`19` unit tests passing) |
-| Done | Express + WebSocket multiplayer backend with room codes, chat, and reconnect recovery (`1` end-to-end integration test passing) |
-| Done | Firebase Auth (Google Sign-In) & Firestore match history, profile sync, and global leaderboard (`firestore.rules` audited) |
-| In progress | External split-host wiring (`VITE_WS_URL` on GitHub Actions, live Railway backend domain, Firebase Authorized Domain) |
+| Implemented (optional server) | Express + WebSocket multiplayer backend with room codes, chat, and reconnect recovery; not deployed with GitHub Pages |
+| Done | Firebase Auth (Google Sign-In), profile sync, and personal match history; legacy leaderboard is client-read-only and marked unverified |
+| Parked | Ranked release: requires a separately operated trusted backend and production verification; ranked mode remains disabled |
+| In progress | Firebase production setup: confirm Authorized Domain and review/deploy Firestore Rules separately from the Pages workflow |
 
 ---
 

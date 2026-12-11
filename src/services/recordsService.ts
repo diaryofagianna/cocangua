@@ -11,8 +11,8 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
+  updateDoc,
   where,
-  writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase.ts';
 import type { SeatIndex } from '../game/boardGeometry.ts';
@@ -84,7 +84,6 @@ export async function syncUserProfileOnLogin(
   favoriteCharacter: CharacterId
 ): Promise<CloudUserProfile> {
   const userPath = `users/${user.uid}`;
-  const boardPath = `leaderboard/${user.uid}`;
 
   let existingSnap;
   try {
@@ -121,41 +120,8 @@ export async function syncUserProfileOnLogin(
       kicks: mergedKicks,
     };
 
-    // If local had newer progress than cloud, update both user & leaderboard
-    if (
-      mergedGames > (data.gamesPlayed ?? 0) ||
-      mergedWins > (data.wins ?? 0) ||
-      mergedKicks > (data.kicks ?? 0)
-    ) {
-      const batch = writeBatch(db);
-      batch.set(
-        doc(db, 'users', user.uid),
-        {
-          ...synced,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
-      batch.set(
-        doc(db, 'leaderboard', user.uid),
-        {
-          uid: user.uid,
-          displayName: synced.displayName,
-          favoriteCharacter: synced.favoriteCharacter,
-          gamesPlayed: synced.gamesPlayed,
-          wins: synced.wins,
-          kicks: synced.kicks,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
-      try {
-        await batch.commit();
-      } catch (error) {
-        handleFirestoreError(error, OperationType.WRITE, userPath);
-      }
-    }
+    // Cloud career counters are frozen by Firestore Rules. Keep the merged
+    // personal totals on this device instead of attempting a client write.
 
     writePlayerProfile({
       displayName: synced.displayName,
@@ -192,25 +158,16 @@ export async function syncUserProfileOnLogin(
   try {
     await setDoc(doc(db, 'users', user.uid), {
       ...created,
+      // New cloud profiles start with immutable zeroed counters. Actual casual
+      // progress remains in localStorage because it is client-reported.
+      gamesPlayed: 0,
+      wins: 0,
+      kicks: 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, userPath);
-  }
-
-  try {
-    await setDoc(doc(db, 'leaderboard', user.uid), {
-      uid: user.uid,
-      displayName: created.displayName,
-      favoriteCharacter: created.favoriteCharacter,
-      gamesPlayed: created.gamesPlayed,
-      wins: created.wins,
-      kicks: created.kicks,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, boardPath);
   }
 
   writePlayerProfile({
@@ -230,33 +187,15 @@ export async function saveCloudProfilePreferences(
   favoriteCharacter: CharacterId
 ): Promise<void> {
   const cleanName = clampDisplayName(profile.displayName || user.displayName, 'Người chơi');
-  const gamesPlayed = Math.max(0, Math.min(1000000, Math.floor(profile.gamesPlayed)));
-  const wins = Math.max(0, Math.min(gamesPlayed, Math.floor(profile.wins)));
-  const kicks = Math.max(0, Math.min(10000000, Math.floor(profile.kicks)));
-
   const userPath = `users/${user.uid}`;
+
   try {
-    const batch = writeBatch(db);
-    batch.update(doc(db, 'users', user.uid), {
+    await updateDoc(doc(db, 'users', user.uid), {
       displayName: cleanName,
       botDifficulty: profile.botDifficulty,
       favoriteCharacter,
       updatedAt: serverTimestamp(),
     });
-    batch.set(
-      doc(db, 'leaderboard', user.uid),
-      {
-        uid: user.uid,
-        displayName: cleanName,
-        favoriteCharacter,
-        gamesPlayed,
-        wins,
-        kicks,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, userPath);
   }
@@ -274,8 +213,6 @@ export async function recordCompletedCloudMatch(params: {
   playerKicks: number;
   turns: number;
   participantNames: string[];
-  nextProfile: PlayerProfile;
-  favoriteCharacter: CharacterId;
 }): Promise<CloudMatchRecord> {
   const {
     user,
@@ -289,8 +226,6 @@ export async function recordCompletedCloudMatch(params: {
     playerKicks,
     turns,
     participantNames,
-    nextProfile,
-    favoriteCharacter,
   } = params;
 
   const matchRef = doc(collection(db, 'matches'));
@@ -299,11 +234,6 @@ export async function recordCompletedCloudMatch(params: {
   const cleanParticipants = sanitizeParticipantNames(participantNames);
   const safeTurns = Math.max(1, Math.min(5000, Math.floor(turns)));
   const safeKicks = Math.max(0, Math.min(200, Math.floor(playerKicks)));
-  const cleanName = clampDisplayName(nextProfile.displayName || user.displayName, 'Người chơi');
-  const gamesPlayed = Math.max(1, Math.min(1000000, Math.floor(nextProfile.gamesPlayed)));
-  const wins = Math.max(0, Math.min(gamesPlayed, Math.floor(nextProfile.wins)));
-  const totalKicks = Math.max(0, Math.min(10000000, Math.floor(nextProfile.kicks)));
-
   const matchPayload = {
     ownerUid: user.uid,
     mode,
@@ -316,35 +246,15 @@ export async function recordCompletedCloudMatch(params: {
     playerKicks: safeKicks,
     turns: safeTurns,
     participantNames: cleanParticipants,
+    integrity: 'client_reported',
+    rankedEligible: false,
     playedAt: serverTimestamp(),
   };
 
   try {
-    const batch = writeBatch(db);
-    batch.set(matchRef, matchPayload);
-    batch.update(doc(db, 'users', user.uid), {
-      displayName: cleanName,
-      botDifficulty: nextProfile.botDifficulty,
-      favoriteCharacter,
-      gamesPlayed,
-      wins,
-      kicks: totalKicks,
-      updatedAt: serverTimestamp(),
-    });
-    batch.set(
-      doc(db, 'leaderboard', user.uid),
-      {
-        uid: user.uid,
-        displayName: cleanName,
-        favoriteCharacter,
-        gamesPlayed,
-        wins,
-        kicks: totalKicks,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-    await batch.commit();
+    // Match history is stored separately. Cloud profile career counters are
+    // intentionally immutable and remain local/client-reported.
+    await setDoc(matchRef, matchPayload);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `matches/${matchRef.id}`);
   }

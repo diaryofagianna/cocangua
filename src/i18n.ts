@@ -182,6 +182,7 @@ export interface Translations {
   recordsTabProfile: string;
   recordsTabHistory: string;
   recordsTabLeaderboard: string;
+  recordsLeaderboardLegacyNotice: string;
   recordsSignInGoogle: string;
   recordsSignOut: string;
   recordsGuestHint: string;
@@ -420,9 +421,10 @@ const VN: Translations = {
   recordsTabProfile: 'Hồ sơ',
   recordsTabHistory: 'Lịch sử đấu',
   recordsTabLeaderboard: 'Xếp hạng',
+  recordsLeaderboardLegacyNotice: 'Bảng này chỉ chứa dữ liệu lịch sử chưa được máy chủ xác minh; không phải xếp hạng cạnh tranh.',
   recordsSignInGoogle: 'Đăng nhập Google để đồng bộ',
   recordsSignOut: 'Đăng xuất',
-  recordsGuestHint: 'Đang lưu trên trình duyệt này. Đăng nhập Google để lưu lịch sử và lên bảng xếp hạng.',
+  recordsGuestHint: 'Đang lưu trên trình duyệt này. Đăng nhập Google để đồng bộ hồ sơ và lịch sử đấu.',
   recordsCloudSynced: 'Đã đồng bộ đám mây',
   recordsSaveProfile: 'Lưu hồ sơ',
   recordsSavedNotice: 'Đã lưu!',
@@ -438,7 +440,7 @@ const VN: Translations = {
   recordsModeLocal: 'Cùng thiết bị',
   recordsModeOnline: 'Trực tuyến',
   recordsDeleteMatch: 'Xóa trận này',
-  recordsLeaderboardEmpty: 'Chưa có người chơi nào trên bảng xếp hạng.',
+  recordsLeaderboardEmpty: 'Chưa có dữ liệu bảng thành tích cũ.',
   recordsLeaderboardLoading: 'Đang tải dữ liệu...',
   recordsLeaderboardError: 'Không thể tải bảng xếp hạng lúc này.',
   recordsRefresh: 'Làm mới',
@@ -658,9 +660,10 @@ const RU: Translations = {
   recordsTabProfile: 'Профиль',
   recordsTabHistory: 'История',
   recordsTabLeaderboard: 'Рейтинг',
+  recordsLeaderboardLegacyNotice: 'Это старые данные, не проверенные сервером; таблица не является соревновательным рейтингом.',
   recordsSignInGoogle: 'Войти через Google',
   recordsSignOut: 'Выйти',
-  recordsGuestHint: 'Сохраняется локально. Войдите через Google для облачной синхронизации и рейтинга.',
+  recordsGuestHint: 'Сохраняется локально. Войдите через Google для синхронизации профиля и истории матчей.',
   recordsCloudSynced: 'Синхронизировано',
   recordsSaveProfile: 'Сохранить',
   recordsSavedNotice: 'Сохранено!',
@@ -676,7 +679,7 @@ const RU: Translations = {
   recordsModeLocal: 'На одном экране',
   recordsModeOnline: 'Онлайн',
   recordsDeleteMatch: 'Удалить запись',
-  recordsLeaderboardEmpty: 'Таблица лидеров пока пуста.',
+  recordsLeaderboardEmpty: 'Пока нет данных в старой таблице результатов.',
   recordsLeaderboardLoading: 'Загрузка...',
   recordsLeaderboardError: 'Не удалось загрузить рейтинг.',
   recordsRefresh: 'Обновить',
@@ -896,9 +899,10 @@ const EN: Translations = {
   recordsTabProfile: 'Profile',
   recordsTabHistory: 'History',
   recordsTabLeaderboard: 'Leaderboard',
+  recordsLeaderboardLegacyNotice: 'This is legacy data that has not been verified by the server; it is not a competitive ranking.',
   recordsSignInGoogle: 'Sign in with Google',
   recordsSignOut: 'Sign Out',
-  recordsGuestHint: 'Saved on this browser. Sign in with Google to sync match history and join the leaderboard.',
+  recordsGuestHint: 'Saved on this browser. Sign in with Google to sync your profile and match history.',
   recordsCloudSynced: 'Cloud Synced',
   recordsSaveProfile: 'Save Profile',
   recordsSavedNotice: 'Saved!',
@@ -914,7 +918,7 @@ const EN: Translations = {
   recordsModeLocal: 'Pass & Play',
   recordsModeOnline: 'Online',
   recordsDeleteMatch: 'Remove entry',
-  recordsLeaderboardEmpty: 'No ranked players yet. Be the first on the board!',
+  recordsLeaderboardEmpty: 'No legacy leaderboard data is available yet.',
   recordsLeaderboardLoading: 'Loading...',
   recordsLeaderboardError: 'Unable to load leaderboard right now.',
   recordsRefresh: 'Refresh',

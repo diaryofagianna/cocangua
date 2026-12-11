@@ -77,6 +77,7 @@ import {
 type AppScreen = 'PREGAME' | 'PLAYING' | 'PAUSED';
 
 const ACTIVE_ROOM_KEY = 'co_ca_ngua_active_room';
+const ROOM_RESUME_TOKEN_KEY = 'co_ca_ngua_room_resume_token';
 function getSocketUrl(): string {
   const configured = (import.meta.env.VITE_WS_URL as string | undefined)?.trim();
   if (configured) return configured;
@@ -202,6 +203,8 @@ export default function App() {
 
   const wsRef = useRef<WebSocket | null>(null);
   const pendingActionRef = useRef<ClientToServerMessage | null>(null);
+  const wsAuthPendingRef = useRef(false);
+  const queuedWsMessagesRef = useRef<ClientToServerMessage[]>([]);
   const intentionalLeaveRef = useRef(false);
   const activeRoomCodeRef = useRef<string | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
@@ -348,8 +351,6 @@ export default function App() {
           playerKicks: myKicks,
           turns: activeGameState.stats.turns,
           participantNames,
-          nextProfile: nextProf,
-          favoriteCharacter: seatCharacters[myActiveSeat] ?? 'classic',
         }).catch(() => {
           // Local record already persisted if offline
         });
@@ -498,8 +499,22 @@ export default function App() {
   // WebSocket helper
   const sendWs = useCallback((msg: ClientToServerMessage) => {
     const ws = wsRef.current;
+    const outgoing: ClientToServerMessage =
+      msg.type === 'game:roll' || msg.type === 'game:move'
+        ? { ...msg, commandId: msg.commandId ?? globalThis.crypto.randomUUID() }
+        : msg;
+
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(msg));
+      if (wsAuthPendingRef.current) {
+        queuedWsMessagesRef.current.push(outgoing);
+      } else {
+        ws.send(JSON.stringify(outgoing));
+      }
+      return true;
+    }
+
+    if (ws && ws.readyState === WebSocket.CONNECTING) {
+      queuedWsMessagesRef.current.push(outgoing);
       return true;
     }
     return false;
@@ -528,13 +543,42 @@ export default function App() {
       const ws = new WebSocket(socketUrl);
       wsRef.current = ws;
 
-      ws.onopen = () => {
+      ws.onopen = async () => {
         setWsConnecting(false);
         setWsReconnecting(false);
         reconnectAttemptRef.current = 0;
+        // Hold outgoing messages until the optional authentication frame is sent first.
+        wsAuthPendingRef.current = Boolean(firebaseUser);
+
+        // Casual rooms still work when the Admin backend is disabled or a user is signed out.
+        if (firebaseUser) {
+          try {
+            const idToken = await firebaseUser.getIdToken();
+            const ticketResponse = await fetch(`${API_BASE_URL}/api/ws-ticket`, {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${idToken}` },
+            });
+            if (ticketResponse.ok) {
+              const payload = (await ticketResponse.json()) as { ticket?: string };
+              if (payload.ticket && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: 'auth:ticket', ticket: payload.ticket }));
+              }
+            }
+          } catch {
+            // A missing Admin backend must not disable existing casual rooms.
+          }
+        }
+
+        wsAuthPendingRef.current = false;
+        if (ws.readyState !== WebSocket.OPEN) return;
+
         if (pendingActionRef.current) {
           ws.send(JSON.stringify(pendingActionRef.current));
           pendingActionRef.current = null;
+        }
+        while (queuedWsMessagesRef.current.length > 0 && ws.readyState === WebSocket.OPEN) {
+          const queued = queuedWsMessagesRef.current.shift();
+          if (queued) ws.send(JSON.stringify(queued));
         }
       };
 
@@ -548,8 +592,12 @@ export default function App() {
 
         if (msg.type === 'room:error') {
           setOnlineError(msg.message);
-          if (activeRoomCodeRef.current && msg.message.includes(activeRoomCodeRef.current)) {
+          const roomCodeForError = activeRoomCodeRef.current ||
+            new URLSearchParams(window.location.search).get('room') ||
+            window.sessionStorage.getItem(ACTIVE_ROOM_KEY);
+          if (roomCodeForError && msg.message.includes(roomCodeForError)) {
             activeRoomCodeRef.current = null;
+            window.sessionStorage.removeItem(ROOM_RESUME_TOKEN_KEY);
             setRoom(null);
             setWsReconnecting(false);
             updateRoomUrlParam(null);
@@ -562,6 +610,11 @@ export default function App() {
           updateRoomUrlParam(msg.roomCode);
           setRoom(msg.room);
           setMySeat(msg.mySeat);
+          if (msg.resumeToken) {
+            window.sessionStorage.setItem(ROOM_RESUME_TOKEN_KEY, msg.resumeToken);
+          } else {
+            window.sessionStorage.removeItem(ROOM_RESUME_TOKEN_KEY);
+          }
           setUnreadChat(0);
           if (msg.room.status === 'PLAYING') {
             setScreen('PLAYING');
@@ -616,6 +669,7 @@ export default function App() {
       ws.onclose = () => {
         setWsConnecting(false);
         if (wsRef.current === ws) {
+          wsAuthPendingRef.current = false;
           wsRef.current = null;
         }
         const roomToRecover = activeRoomCodeRef.current;
@@ -629,12 +683,13 @@ export default function App() {
               roomCode: roomToRecover,
               playerName: playerNameRef.current || I18N[langRef.current].defaultOnlinePlayer,
               clientId,
+              resumeToken: window.sessionStorage.getItem(ROOM_RESUME_TOKEN_KEY) ?? undefined,
             });
           }, delay);
         }
       };
     },
-    [clientId, sendWs, updateRoomUrlParam]
+    [clientId, firebaseUser, sendWs, updateRoomUrlParam]
   );
 
   // Handle ?autostart=1, ?room=CODE, and page reload auto-rejoin on load
@@ -657,6 +712,7 @@ export default function App() {
           roomCode: cleanCode,
           playerName: playerNameRef.current || I18N[langRef.current].defaultOnlinePlayer,
           clientId,
+          resumeToken: window.sessionStorage.getItem(ROOM_RESUME_TOKEN_KEY) ?? undefined,
         });
       } else {
         setPreGameScreen('ONLINE_ENTRY');
@@ -955,6 +1011,7 @@ export default function App() {
       activeRoomCodeRef.current = null;
       setWsReconnecting(false);
       updateRoomUrlParam(null);
+      window.sessionStorage.removeItem(ROOM_RESUME_TOKEN_KEY);
       sendWs({ type: 'room:leave' });
       setRoom(null);
       setMySeat(null);

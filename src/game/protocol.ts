@@ -37,19 +37,20 @@ export type ClientToServerMessage =
       clientId: string;
       seatCharacters?: Record<SeatIndex, CharacterId>;
     }
-  | { type: 'room:join'; roomCode: string; playerName: string; clientId: string }
+  | { type: 'room:join'; roomCode: string; playerName: string; clientId: string; resumeToken?: string }
   | { type: 'room:leave' }
   | { type: 'room:claim_seat'; targetSeat: SeatIndex }
   | { type: 'room:configure_seat'; seat: SeatIndex; control: SeatControl }
   | { type: 'room:set_seat_character'; seat: SeatIndex; character: CharacterId }
   | { type: 'room:set_dice_mode'; diceMode: DiceMode }
-  | { type: 'room:start' }
-  | { type: 'game:roll' }
-  | { type: 'game:move'; move: MoveOption }
+  | { type: 'room:start'; ranked?: boolean }
+  | { type: 'game:roll'; commandId?: string }
+  | { type: 'game:move'; move: MoveOption; commandId?: string }
+  | { type: 'auth:ticket'; ticket: string }
   | { type: 'game:restart'; backToLobby?: boolean }
   | { type: 'chat:send'; text: string };
 
 export type ServerToClientMessage =
-  | { type: 'room:joined'; roomCode: string; clientId: string; mySeat: SeatIndex | null; room: RoomSnapshot }
+  | { type: 'room:joined'; roomCode: string; clientId: string; mySeat: SeatIndex | null; resumeToken?: string; room: RoomSnapshot }
   | { type: 'room:state'; room: RoomSnapshot; event?: 'rolled' | 'moved' | 'kicked' | 'won' | 'chat' }
   | { type: 'room:error'; message: string };

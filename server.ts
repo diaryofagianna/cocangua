@@ -1,4 +1,6 @@
 import express from 'express';
+import { Buffer } from 'node:buffer';
+import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -12,7 +14,6 @@ import {
   chooseBotMove,
   createInitialGameState,
   resolveNoMoves,
-  rollDiceValues,
   type DiceMode,
   type GameState,
   type PlayerConfig,
@@ -25,6 +26,8 @@ import type {
   RoomSnapshot,
   ServerToClientMessage,
 } from './src/game/protocol.ts';
+import { getFirebaseAdminServices } from './src/server/firebaseAdmin.ts';
+import { createRankedBackend, type RankedBackend, type RankedParticipant, type VerifiedIdentity } from './src/server/rankedService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -40,11 +43,22 @@ interface ServerRoom {
   clients: Map<string, WebSocket>;
   timer: NodeJS.Timeout | null;
   updatedAt: number;
+  /** Private bearer tokens used only to resume an occupied seat. Never serialized in room snapshots. */
+  resumeTokens: Map<string, string>;
+  clientUids: Map<string, string | null>;
+  seatUids: Record<SeatIndex, string | null>;
+  rankedMatchId: string | null;
+  rankedSeq: number;
+  rankedLastHash: string | null;
+  /** Prevent overlapping ranked operations across a reconnect/new socket. */
+  rankedOperationInFlight: boolean;
 }
 
 type AliveWebSocket = WebSocket & { isAlive?: boolean };
 
 const rooms = new Map<string, ServerRoom>();
+const MAX_ACTIVE_ROOMS = 500;
+const MAX_MESSAGES_PER_SECOND = 40;
 
 function isSeatIndex(val: unknown): val is SeatIndex {
   return val === 0 || val === 1 || val === 2 || val === 3;
@@ -55,11 +69,25 @@ function isSeatControl(val: unknown): val is SeatControl {
 }
 
 function sanitizeClientId(raw: unknown): string {
-  if (typeof raw !== 'string') return `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  if (typeof raw !== 'string') return `c_${randomBytes(16).toString('hex')}`;
   const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 36);
-  return cleaned.length >= 3
-    ? cleaned
-    : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  return cleaned.length >= 3 ? cleaned : `c_${randomBytes(16).toString('hex')}`;
+}
+
+function createResumeToken(): string {
+  return randomBytes(32).toString('hex');
+}
+
+function hasValidResumeToken(expected: string | undefined, supplied: unknown): boolean {
+  if (!expected || typeof supplied !== 'string') return false;
+  const expectedBytes = Buffer.from(expected, 'utf8');
+  const suppliedBytes = Buffer.from(supplied, 'utf8');
+  return expectedBytes.length === suppliedBytes.length && timingSafeEqual(expectedBytes, suppliedBytes);
+}
+
+function rollSecureServerDice(diceMode: DiceMode): number[] {
+  const count = diceMode === 'one' ? 1 : 2;
+  return Array.from({ length: count }, () => randomInt(1, 7));
 }
 
 function sanitizeName(raw: unknown, fallback: string): string {
@@ -71,10 +99,10 @@ function sanitizeName(raw: unknown, fallback: string): string {
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';
-  for (let i = 0; i < 6; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return rooms.has(code) ? generateRoomCode() : code;
+  do {
+    code = Array.from({ length: 6 }, () => chars[randomInt(0, chars.length)]).join('');
+  } while (rooms.has(code));
+  return code;
 }
 
 function sendToSocket(ws: WebSocket, msg: ServerToClientMessage): void {
@@ -148,18 +176,44 @@ function reassignHostIfNeeded(room: ServerRoom): void {
   }
 }
 
-function scheduleServerAutomation(room: ServerRoom): void {
+function scheduleServerAutomation(room: ServerRoom, rankedBackend: RankedBackend | null = null): void {
   clearRoomTimer(room);
   if (room.status !== 'PLAYING' || !room.gameState) return;
   const gs = room.gameState;
   if (gs.phase === 'GAME_OVER') return;
 
   if (gs.phase === 'NO_MOVES') {
-    room.timer = setTimeout(() => {
+    room.timer = setTimeout(async () => {
       if (!room.gameState || room.status !== 'PLAYING') return;
-      room.gameState = resolveNoMoves(room.gameState);
+      const currentState = room.gameState;
+      const nextState = resolveNoMoves(currentState);
+      if (room.rankedMatchId && rankedBackend) {
+        const actorUid = room.seatUids[currentState.currentSeat];
+        if (!actorUid) {
+          await rankedBackend.abortMatch(room.rankedMatchId, 'ranked participant identity missing during automatic turn resolution').catch(() => undefined);
+          room.rankedMatchId = null;
+        } else {
+          try {
+            const appended = await rankedBackend.appendEvent({
+              matchId: room.rankedMatchId,
+              commandId: `server-no-moves-${randomBytes(16).toString('hex')}`,
+              actorUid,
+              actorSeat: currentState.currentSeat,
+              expectedSeq: room.rankedSeq,
+              event: { kind: 'resolve_no_moves' },
+              resultingState: nextState,
+            });
+            room.rankedSeq = Math.max(room.rankedSeq, appended.seq);
+            room.rankedLastHash = appended.eventHash;
+          } catch {
+            await rankedBackend.abortMatch(room.rankedMatchId, 'ranked event persistence failed').catch(() => undefined);
+            room.rankedMatchId = null;
+          }
+        }
+      }
+      room.gameState = nextState;
       broadcastRoom(room);
-      scheduleServerAutomation(room);
+      scheduleServerAutomation(room, rankedBackend);
     }, 950);
     return;
   }
@@ -177,10 +231,10 @@ function scheduleServerAutomation(room: ServerRoom): void {
     if (gs.phase === 'ROLL') {
       room.timer = setTimeout(() => {
         if (!room.gameState || room.status !== 'PLAYING') return;
-        const dice = rollDiceValues(room.gameState.diceMode);
+        const dice = rollSecureServerDice(room.gameState.diceMode);
         room.gameState = applyRoll(room.gameState, dice);
         broadcastRoom(room, 'rolled');
-        scheduleServerAutomation(room);
+        scheduleServerAutomation(room, rankedBackend);
       }, delay);
     } else if (gs.phase === 'MOVE') {
       room.timer = setTimeout(() => {
@@ -195,7 +249,7 @@ function scheduleServerAutomation(room: ServerRoom): void {
           const ev = room.gameState.winner !== null ? 'won' : hadKick ? 'kicked' : 'moved';
           broadcastRoom(room, ev);
         }
-        scheduleServerAutomation(room);
+        scheduleServerAutomation(room, rankedBackend);
       }, delay);
     }
   }
@@ -304,9 +358,23 @@ export interface StartServerOptions {
   port?: number;
   attachVite?: boolean;
   allowedOrigins?: string | string[];
+  rankedBackend?: RankedBackend | null;
 }
 
 export async function startServer(options: StartServerOptions = {}) {
+  const rankedBackend =
+    options.rankedBackend !== undefined
+      ? options.rankedBackend
+      : process.env.FIREBASE_ADMIN_ENABLED === 'true'
+        ? (() => {
+            const services = getFirebaseAdminServices();
+            return createRankedBackend({
+              ...services,
+              requireAppCheck: process.env.FIREBASE_APP_CHECK_REQUIRED === 'true',
+            });
+          })()
+        : null;
+  const rankedMatchesEnabled = process.env.RANKED_MATCHES_ENABLED === 'true';
   const app = express();
   const server = http.createServer(app);
   const wss = new WebSocketServer({
@@ -326,19 +394,22 @@ export async function startServer(options: StartServerOptions = {}) {
 
   server.on('upgrade', (req, socket, head) => {
     const pathname = (req.url || '').split('?')[0];
-    if (pathname === '/ws') {
-      if (wsAllowedOrigins.length > 0) {
-        const reqOrigin = normalizeOrigin(req.headers.origin);
-        if (!reqOrigin || !wsAllowedOrigins.includes(reqOrigin)) {
-          socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-          socket.destroy();
-          return;
-        }
-      }
-      wss.handleUpgrade(req, socket, head, (ws) => {
-        wss.emit('connection', ws, req);
-      });
+    if (pathname !== '/ws') {
+      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
     }
+    if (wsAllowedOrigins.length > 0) {
+      const reqOrigin = normalizeOrigin(req.headers.origin);
+      if (!reqOrigin || !wsAllowedOrigins.includes(reqOrigin)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req);
+    });
   });
 
   app.set('trust proxy', true);
@@ -355,8 +426,8 @@ export async function startServer(options: StartServerOptions = {}) {
       res.setHeader('Access-Control-Allow-Origin', req.headers.origin as string);
       res.setHeader('Vary', 'Origin');
     }
-    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Firebase-AppCheck');
     if (req.method === 'OPTIONS') {
       if (apiCorsOrigins.length > 0 && (!reqOrigin || !apiCorsOrigins.includes(reqOrigin))) {
         res.status(403).end();
@@ -370,7 +441,43 @@ export async function startServer(options: StartServerOptions = {}) {
   app.use(express.json({ limit: '32kb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, activeRooms: rooms.size });
+    res.json({
+      ok: true,
+      activeRooms: rooms.size,
+      firebaseAdminConfigured: rankedBackend !== null,
+      rankedMatchesEnabled,
+    });
+  });
+
+  app.post('/api/ws-ticket', async (req, res) => {
+    if (!rankedBackend) {
+      res.status(503).json({ error: 'Authenticated multiplayer is not configured.' });
+      return;
+    }
+    const authorization = req.headers.authorization ?? '';
+    const tokenMatch = /^Bearer\s+(.+)$/i.exec(authorization);
+    if (!tokenMatch) {
+      res.status(401).json({ error: 'Firebase ID token required.' });
+      return;
+    }
+    try {
+      const appCheckToken =
+        typeof req.headers['x-firebase-appcheck'] === 'string'
+          ? req.headers['x-firebase-appcheck']
+          : undefined;
+      const identity = await rankedBackend.verifyIdentity(tokenMatch[1], appCheckToken);
+      const ticket = rankedBackend.issueWsTicket(identity);
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json({ ticket, expiresInSeconds: 60 });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.toLowerCase().includes('rate limit') || message.toLowerCase().includes('capacity')) {
+        res.setHeader('Retry-After', '60');
+        res.status(429).json({ error: 'WebSocket ticket rate limit reached.' });
+        return;
+      }
+      res.status(401).json({ error: 'Firebase identity could not be verified.' });
+    }
   });
 
   app.get('/api/rooms/:code', (req, res) => {
@@ -416,8 +523,28 @@ export async function startServer(options: StartServerOptions = {}) {
     let activeRoomCode: string | null = null;
     let activeClientId: string | null = null;
     let lastChatAt = 0;
+    let messageWindowStartedAt = Date.now();
+    let messagesInWindow = 0;
+    let authenticatedIdentity: VerifiedIdentity | null = null;
+    let firstFrameConsumed = false;
 
+    // Preserve frame order on one socket. Keep the rate limit outside the queue
+    // so an attacker cannot accumulate an unbounded backlog while a write awaits.
+    let inboundMessageQueue: Promise<void> = Promise.resolve();
     ws.on('message', (raw) => {
+      const receivedAt = Date.now();
+      if (receivedAt - messageWindowStartedAt >= 1000) {
+        messageWindowStartedAt = receivedAt;
+        messagesInWindow = 0;
+      }
+      messagesInWindow += 1;
+      if (messagesInWindow > MAX_MESSAGES_PER_SECOND) {
+        ws.close(1008, 'Message rate limit exceeded');
+        return;
+      }
+
+      inboundMessageQueue = inboundMessageQueue.then(async () => {
+      if (ws.readyState !== WebSocket.OPEN) return;
       let msg: ClientToServerMessage;
       try {
         const parsed = JSON.parse(String(raw)) as unknown;
@@ -431,10 +558,35 @@ export async function startServer(options: StartServerOptions = {}) {
         return;
       }
 
+      if (msg.type === 'auth:ticket') {
+        if (firstFrameConsumed || activeRoomCode || !rankedBackend) {
+          ws.close(1008, 'Authentication ticket must be the first frame');
+          return;
+        }
+        firstFrameConsumed = true;
+        const identity = rankedBackend.consumeWsTicket(msg.ticket);
+        if (!identity) {
+          ws.close(1008, 'Invalid or expired authentication ticket');
+          return;
+        }
+        authenticatedIdentity = identity;
+        return;
+      }
+      firstFrameConsumed = true;
+
       if (msg.type === 'room:create') {
+        if (activeRoomCode) {
+          sendToSocket(ws, { type: 'room:error', message: 'Kết nối này đã tham gia một phòng.' });
+          return;
+        }
+        if (rooms.size >= MAX_ACTIVE_ROOMS) {
+          sendToSocket(ws, { type: 'room:error', message: 'Máy chủ hiện đã đạt giới hạn số phòng. Vui lòng thử lại sau.' });
+          return;
+        }
         const cleanName = sanitizeName(msg.playerName, 'Người chơi');
         const clientId = sanitizeClientId(msg.clientId);
         const roomCode = generateRoomCode();
+        const resumeToken = createResumeToken();
 
         const room: ServerRoom = {
           roomCode,
@@ -453,6 +605,13 @@ export async function startServer(options: StartServerOptions = {}) {
             },
           ],
           clients: new Map([[clientId, ws]]),
+          resumeTokens: new Map([[clientId, resumeToken]]),
+          clientUids: new Map([[clientId, authenticatedIdentity?.uid ?? null]]),
+          seatUids: { 0: null, 1: null, 2: null, 3: authenticatedIdentity?.uid ?? null },
+          rankedMatchId: null,
+          rankedSeq: 0,
+          rankedLastHash: null,
+          rankedOperationInFlight: false,
           timer: null,
           updatedAt: Date.now(),
         };
@@ -466,12 +625,17 @@ export async function startServer(options: StartServerOptions = {}) {
           roomCode,
           clientId,
           mySeat: 3,
+          resumeToken,
           room: toSnapshot(room),
         });
         return;
       }
 
       if (msg.type === 'room:join') {
+        if (activeRoomCode) {
+          sendToSocket(ws, { type: 'room:error', message: 'Kết nối này đã tham gia một phòng.' });
+          return;
+        }
         const code = (typeof msg.roomCode === 'string' ? msg.roomCode : '').toUpperCase().trim();
         const room = rooms.get(code);
         if (!room) {
@@ -484,13 +648,31 @@ export async function startServer(options: StartServerOptions = {}) {
 
         const cleanName = sanitizeName(msg.playerName, 'Bạn mới');
         const clientId = sanitizeClientId(msg.clientId);
+        const existingSeat = findSeatByClientId(room, clientId);
+        const expectedResumeToken = existingSeat === null ? undefined : room.resumeTokens.get(clientId);
+        if (existingSeat !== null && !hasValidResumeToken(expectedResumeToken, msg.resumeToken)) {
+          sendToSocket(ws, { type: 'room:error', message: `Không thể khôi phục phiên trong phòng ${code}. Mã khôi phục không hợp lệ.` });
+          return;
+        }
+        if (existingSeat !== null && room.seatUids[existingSeat] &&
+            room.seatUids[existingSeat] !== authenticatedIdentity?.uid) {
+          sendToSocket(ws, { type: 'room:error', message: 'Tài khoản không khớp với người chơi đã giữ chỗ này.' });
+          return;
+        }
+        const previousSocket = room.clients.get(clientId);
         room.clients.set(clientId, ws);
+        room.clientUids.set(clientId, authenticatedIdentity?.uid ?? null);
         activeRoomCode = code;
         activeClientId = clientId;
+        if (previousSocket && previousSocket !== ws) previousSocket.close(4001, 'Session resumed on another connection');
 
-        // Reconnect existing seat if any
-        let mySeat = findSeatByClientId(room, clientId);
+        // Reconnect existing seat only with the private resume token
+        let mySeat = existingSeat;
+        let resumeToken: string | null = null;
         if (mySeat !== null) {
+          room.seatUids[mySeat] = room.seatUids[mySeat] ?? authenticatedIdentity?.uid ?? null;
+          resumeToken = createResumeToken();
+          room.resumeTokens.set(clientId, resumeToken);
           room.seats[mySeat].connected = true;
           room.seats[mySeat].name = cleanName;
           if (room.gameState) {
@@ -520,6 +702,9 @@ export async function startServer(options: StartServerOptions = {}) {
               connected: true,
             };
             mySeat = chosen;
+            resumeToken = createResumeToken();
+            room.resumeTokens.set(clientId, resumeToken);
+            room.seatUids[chosen] = authenticatedIdentity?.uid ?? null;
           }
         }
 
@@ -542,6 +727,7 @@ export async function startServer(options: StartServerOptions = {}) {
           roomCode: code,
           clientId,
           mySeat,
+          ...(resumeToken ? { resumeToken } : {}),
           room: toSnapshot(room),
         });
         broadcastRoom(room, 'chat');
@@ -557,6 +743,15 @@ export async function startServer(options: StartServerOptions = {}) {
         sendToSocket(ws, { type: 'room:error', message: 'Phòng không còn tồn tại.' });
         return;
       }
+      if (room.clients.get(activeClientId) !== ws) {
+        sendToSocket(ws, { type: 'room:error', message: 'Phiên kết nối này đã được thay thế.' });
+        ws.close(4001, 'Session replaced');
+        return;
+      }
+      if (room.rankedOperationInFlight) {
+        sendToSocket(ws, { type: 'room:error', message: 'Máy chủ đang ghi nhận thao tác ranked trước đó. Vui lòng thử lại sau khi trạng thái được cập nhật.' });
+        return;
+      }
 
       if (msg.type === 'room:leave') {
         const seat = findSeatByClientId(room, activeClientId);
@@ -568,10 +763,17 @@ export async function startServer(options: StartServerOptions = {}) {
           } else if (room.gameState) {
             room.gameState.players[seat].control = 'bot';
             room.gameState.players[seat].name = `Máy (${SEAT_THEMES[seat].name})`;
-            scheduleServerAutomation(room);
+            scheduleServerAutomation(room, rankedBackend);
           }
         }
+        if (seat !== null && room.rankedMatchId && rankedBackend) {
+          await rankedBackend.abortMatch(room.rankedMatchId, 'ranked participant left the room').catch(() => undefined);
+          room.rankedMatchId = null;
+        }
         room.clients.delete(activeClientId);
+        room.clientUids.delete(activeClientId);
+        if (seat !== null) room.seatUids[seat] = null;
+        room.resumeTokens.delete(activeClientId);
         if (room.hostClientId === activeClientId) {
           reassignHostIfNeeded(room);
         }
@@ -596,6 +798,8 @@ export async function startServer(options: StartServerOptions = {}) {
             connected: false,
           };
         }
+        if (oldSeat !== null) room.seatUids[oldSeat] = null;
+        room.seatUids[msg.targetSeat] = room.clientUids.get(activeClientId) ?? null;
         room.seats[msg.targetSeat] = {
           seat: msg.targetSeat,
           control: 'human',
@@ -646,24 +850,77 @@ export async function startServer(options: StartServerOptions = {}) {
       if (msg.type === 'room:start') {
         if (room.hostClientId !== activeClientId) return;
         const players = buildPlayersForRoom(room.seats);
-        const activeCount = CLOCKWISE_SEATS.filter((s) => players[s].control !== 'off').length;
-        if (activeCount < 2) {
+        const activeSeats = CLOCKWISE_SEATS.filter((seat) => players[seat].control !== 'off');
+        if (activeSeats.length < 2) {
           sendToSocket(ws, { type: 'room:error', message: 'Cần ít nhất 2 người chơi hoặc máy để bắt đầu.' });
           return;
         }
-        room.status = 'PLAYING';
-        room.gameState = createInitialGameState({
+        const initialState = createInitialGameState({
           diceMode: room.diceMode,
           players,
           startingSeat: 3,
         });
+
+        if (msg.ranked === true) {
+          if (!rankedMatchesEnabled || !rankedBackend) {
+            sendToSocket(ws, { type: 'room:error', message: 'Ranked đang bị khóa cho đến khi backend xác thực được triển khai.' });
+            return;
+          }
+          const eligible = activeSeats.every((seat) => {
+            const occupantId = room.seats[seat].occupantClientId;
+            return (
+              room.seats[seat].control === 'human' &&
+              occupantId !== null &&
+              Boolean(room.seatUids[seat]) &&
+              Boolean(room.clientUids.get(occupantId)) &&
+              room.seatUids[seat] === room.clientUids.get(occupantId)
+            );
+          });
+          const participantUids = activeSeats.map((seat) => room.seatUids[seat]);
+          if (!eligible || activeSeats.length > 4 || new Set(participantUids).size !== activeSeats.length) {
+            sendToSocket(ws, { type: 'room:error', message: 'Trận ranked chỉ chấp nhận 2–4 người đã xác thực, mỗi người một ghế; không dùng bot hoặc ghế trống.' });
+            return;
+          }
+          const participants: RankedParticipant[] = activeSeats.map((seat) => ({
+            uid: room.seatUids[seat]!,
+            seat,
+            displayName: room.seats[seat].name,
+          }));
+          const matchId = randomBytes(16).toString('hex');
+          room.rankedOperationInFlight = true;
+          try {
+            const created = await rankedBackend.createMatch({
+              matchId,
+              seasonId: process.env.RANKED_SEASON_ID || 'season-2026-12',
+              participants,
+              diceMode: room.diceMode,
+              initialState,
+              serverVersion: process.env.RAILWAY_GIT_COMMIT_SHA || process.env.GITHUB_SHA || 'local',
+            });
+            room.rankedMatchId = matchId;
+            room.rankedSeq = 0;
+            room.rankedLastHash = created.initialEventHash;
+            room.rankedOperationInFlight = false;
+          } catch {
+            room.rankedOperationInFlight = false;
+            sendToSocket(ws, { type: 'room:error', message: 'Không thể tạo trận ranked an toàn. Trận chưa bắt đầu.' });
+            return;
+          }
+        }
+
+        room.status = 'PLAYING';
+        room.gameState = initialState;
         broadcastRoom(room);
-        scheduleServerAutomation(room);
+        scheduleServerAutomation(room, rankedBackend);
         return;
       }
 
       if (msg.type === 'game:restart') {
         if (room.hostClientId !== activeClientId) return;
+        if (room.rankedMatchId && rankedBackend) {
+          await rankedBackend.abortMatch(room.rankedMatchId, 'ranked match was restarted').catch(() => undefined);
+          room.rankedMatchId = null;
+        }
         clearRoomTimer(room);
         if (msg.backToLobby) {
           room.status = 'LOBBY';
@@ -679,7 +936,7 @@ export async function startServer(options: StartServerOptions = {}) {
           startingSeat: 3,
         });
         broadcastRoom(room);
-        scheduleServerAutomation(room);
+        scheduleServerAutomation(room, rankedBackend);
         return;
       }
 
@@ -689,10 +946,44 @@ export async function startServer(options: StartServerOptions = {}) {
         const mySeat = findSeatByClientId(room, activeClientId);
         if (mySeat === null || gs.currentSeat !== mySeat || gs.phase !== 'ROLL') return;
 
-        const dice = rollDiceValues(gs.diceMode);
-        room.gameState = applyRoll(gs, dice);
+        const dice = rollSecureServerDice(gs.diceMode);
+        const nextState = applyRoll(gs, dice);
+        if (room.rankedMatchId && rankedBackend) {
+          const actorUid = room.clientUids.get(activeClientId);
+          if (!actorUid || typeof msg.commandId !== 'string') {
+            sendToSocket(ws, { type: 'room:error', message: 'Lệnh ranked thiếu danh tính hoặc command ID.' });
+            return;
+          }
+          room.rankedOperationInFlight = true;
+          try {
+            const appended = await rankedBackend.appendEvent({
+              matchId: room.rankedMatchId,
+              commandId: msg.commandId,
+              actorUid,
+              actorSeat: mySeat,
+              expectedSeq: room.rankedSeq,
+              event: { kind: 'roll', dice },
+              intent: { kind: 'roll' },
+              resultingState: nextState,
+            });
+            room.rankedSeq = Math.max(room.rankedSeq, appended.seq);
+            room.rankedLastHash = appended.eventHash;
+            room.rankedOperationInFlight = false;
+            if (appended.duplicate) {
+              sendToSocket(ws, { type: 'room:state', room: toSnapshot(room) });
+              return;
+            }
+          } catch {
+            await rankedBackend.abortMatch(room.rankedMatchId, 'ranked roll event could not be persisted').catch(() => undefined);
+            room.rankedMatchId = null;
+            room.rankedOperationInFlight = false;
+            sendToSocket(ws, { type: 'room:error', message: 'Không thể lưu sự kiện ranked; trận được hủy và không cộng điểm.' });
+            return;
+          }
+        }
+        room.gameState = nextState;
         broadcastRoom(room, 'rolled');
-        scheduleServerAutomation(room);
+        scheduleServerAutomation(room, rankedBackend);
         return;
       }
 
@@ -703,13 +994,67 @@ export async function startServer(options: StartServerOptions = {}) {
         const mySeat = findSeatByClientId(room, activeClientId);
         if (mySeat === null || gs.currentSeat !== mySeat || gs.phase !== 'MOVE') return;
 
+        let rankedOperationLocked = false;
         try {
           const hadKick = Boolean(msg.move.kicks);
-          room.gameState = applyMove(gs, msg.move);
-          const ev = room.gameState.winner !== null ? 'won' : hadKick ? 'kicked' : 'moved';
+          const nextState = applyMove(gs, msg.move);
+          if (room.rankedMatchId && rankedBackend) {
+            const actorUid = room.clientUids.get(activeClientId);
+            if (!actorUid || typeof msg.commandId !== 'string') {
+              sendToSocket(ws, { type: 'room:error', message: 'Lệnh ranked thiếu danh tính hoặc command ID.' });
+              return;
+            }
+            room.rankedOperationInFlight = true;
+            rankedOperationLocked = true;
+            try {
+              const appended = await rankedBackend.appendEvent({
+                matchId: room.rankedMatchId,
+                commandId: msg.commandId,
+                actorUid,
+                actorSeat: mySeat,
+                expectedSeq: room.rankedSeq,
+                event: { kind: 'move', move: msg.move },
+                intent: { kind: 'move', move: msg.move },
+                resultingState: nextState,
+              });
+              if (appended.duplicate) {
+                room.rankedOperationInFlight = false;
+                rankedOperationLocked = false;
+                sendToSocket(ws, { type: 'room:state', room: toSnapshot(room) });
+                return;
+              }
+              room.rankedSeq = Math.max(room.rankedSeq, appended.seq);
+              room.rankedLastHash = appended.eventHash;
+            } catch {
+              await rankedBackend.abortMatch(room.rankedMatchId, 'ranked move event could not be persisted').catch(() => undefined);
+              room.rankedMatchId = null;
+              room.rankedOperationInFlight = false;
+              rankedOperationLocked = false;
+              sendToSocket(ws, { type: 'room:error', message: 'Không thể lưu nước đi ranked; trận được hủy và không cộng điểm.' });
+              return;
+            }
+          }
+          room.gameState = nextState;
+          const ev = nextState.winner !== null ? 'won' : hadKick ? 'kicked' : 'moved';
           broadcastRoom(room, ev);
-          scheduleServerAutomation(room);
+          if (nextState.phase === 'GAME_OVER' && room.rankedMatchId && rankedBackend) {
+            try {
+              await rankedBackend.verifyAndRateMatch(room.rankedMatchId);
+            } catch {
+              await rankedBackend.abortMatch(room.rankedMatchId, 'deterministic ranked replay verification failed').catch(() => undefined);
+              room.rankedMatchId = null;
+              sendToSocket(ws, { type: 'room:error', message: 'Kết quả không vượt qua xác minh; không có điểm ranked nào được cộng.' });
+            } finally {
+              room.rankedOperationInFlight = false;
+              rankedOperationLocked = false;
+            }
+          } else if (rankedOperationLocked) {
+            room.rankedOperationInFlight = false;
+            rankedOperationLocked = false;
+          }
+          scheduleServerAutomation(room, rankedBackend);
         } catch {
+          if (rankedOperationLocked) room.rankedOperationInFlight = false;
           sendToSocket(ws, { type: 'room:error', message: 'Nước đi không hợp lệ.' });
         }
         return;
@@ -734,14 +1079,23 @@ export async function startServer(options: StartServerOptions = {}) {
         room.chat = room.chat.slice(-40);
         broadcastRoom(room, 'chat');
       }
+      }).catch((error) => {
+        console.error('WebSocket message handler failed:', error);
+        sendToSocket(ws, { type: 'room:error', message: 'Không thể xử lý yêu cầu lúc này.' });
+      });
     });
 
     ws.on('close', () => {
       if (!activeRoomCode || !activeClientId) return;
       const room = rooms.get(activeRoomCode);
-      if (!room) return;
+      if (!room || room.clients.get(activeClientId) !== ws) return;
       room.clients.delete(activeClientId);
       const seat = findSeatByClientId(room, activeClientId);
+      if (seat !== null && room.rankedMatchId && rankedBackend) {
+        void rankedBackend.abortMatch(room.rankedMatchId, 'ranked participant disconnected').catch(() => undefined);
+        room.rankedMatchId = null;
+      }
+      room.clientUids.delete(activeClientId);
       if (seat !== null) {
         room.seats[seat].connected = false;
       }
@@ -749,7 +1103,7 @@ export async function startServer(options: StartServerOptions = {}) {
         reassignHostIfNeeded(room);
       }
       if (room.status === 'PLAYING') {
-        scheduleServerAutomation(room);
+        scheduleServerAutomation(room, rankedBackend);
       }
       broadcastRoom(room);
     });
@@ -792,6 +1146,27 @@ export async function startServer(options: StartServerOptions = {}) {
     }
   }
 
+  if (rankedBackend) {
+    // Resolve matches that committed their final event just before a process restart.
+    const recovered = await rankedBackend.recoverPendingMatches();
+    const orphaned = await rankedBackend.abortOrphanedInProgressMatches();
+    if (recovered.processed > 0 || orphaned > 0 || recovered.failed > 0) {
+      console.info('Ranked startup recovery:', { ...recovered, orphanedAborted: orphaned });
+    }
+  }
+
+  const rankedRecoveryInterval = rankedBackend
+    ? setInterval(() => {
+        void rankedBackend.recoverPendingMatches().then((summary) => {
+          if (summary.failed > 0) {
+            console.warn(`Ranked recovery: ${summary.processed} finalized, ${summary.failed} still pending.`);
+          }
+        }).catch((error) => {
+          console.error('Ranked pending-match recovery failed:', error);
+        });
+      }, 30_000)
+    : null;
+
   const requestedPort = options.port ?? Number(process.env.PORT || 3000);
   await new Promise<void>((resolve) => {
     server.listen(requestedPort, '0.0.0.0', () => {
@@ -810,6 +1185,7 @@ export async function startServer(options: StartServerOptions = {}) {
     new Promise<void>((resolve) => {
       clearInterval(heartbeatInterval);
       clearInterval(roomCleanupInterval);
+      if (rankedRecoveryInterval) clearInterval(rankedRecoveryInterval);
       for (const room of rooms.values()) {
         clearRoomTimer(room);
       }

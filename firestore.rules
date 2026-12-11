@@ -145,8 +145,18 @@ service cloud.firestore {
           'playerKicks',
           'turns',
           'participantNames',
+          'integrity',
+          'rankedEligible',
           'playedAt'
         ])
+        && (
+          !data.keys().hasAny(['integrity', 'rankedEligible'])
+          || (
+            data.keys().hasAll(['integrity', 'rankedEligible'])
+            && data.integrity == 'client_reported'
+            && data.rankedEligible == false
+          )
+        )
         && data.ownerUid is string
         && data.ownerUid == request.auth.uid
         && data.mode in ['ai', 'local', 'online']
@@ -205,46 +215,43 @@ service cloud.firestore {
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
+        && incoming().gamesPlayed == existing().gamesPlayed
+        && incoming().wins == existing().wins
+        && incoming().kicks == existing().kicks
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName',
           'photoUrl',
           'botDifficulty',
           'favoriteCharacter',
-          'gamesPlayed',
-          'wins',
-          'kicks',
           'updatedAt'
         ]);
       allow delete: if false;
     }
 
     // Public non-PII leaderboard entries
+    // Legacy, self-reported statistics. Clients may read but never write.
+    // Admin SDK writes bypass Rules and must only be performed by trusted backend code.
     match /leaderboard/{userId} {
       allow get: if isValidId(userId);
-      allow list: if resource.data.gamesPlayed is int && resource.data.gamesPlayed >= 0;
-      allow create: if isValidId(userId)
-        && isVerifiedUser()
-        && isOwner(userId)
-        && isValidLeaderboardEntry(incoming(), userId)
-        && incoming().updatedAt == request.time;
-      allow update: if isValidId(userId)
-        && isVerifiedUser()
-        && isOwner(userId)
-        && isValidLeaderboardEntry(incoming(), userId)
-        && incoming().uid == existing().uid
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName',
-          'favoriteCharacter',
-          'gamesPlayed',
-          'wins',
-          'kicks',
-          'updatedAt'
-        ]);
-      allow delete: if false;
+      allow list: if request.query.limit != null && request.query.limit <= 25;
+      allow write: if false;
     }
 
+    // Retain the existing plural seasonal leaderboard path as read-only.
+    // The ranked backend's canonical write path is rankedSeasons.
+    match /leaderboards/{seasonId}/entries/{uid} {
+      allow get: if isValidId(seasonId) && isValidId(uid);
+      allow list: if isValidId(seasonId)
+        && resource.data.rating is int
+        && resource.data.wins is int
+        && resource.data.matchesPlayed is int;
+      allow create, update, delete: if false;
+    }
+
+    // Personal match history is always unverified and is never an input to rankings.
+    // Older deployed clients omit the two markers; newer clients must set both
+    // consistently if either is present.
     // Immutable match history scoped to ownerUid
     match /matches/{matchId} {
       allow get: if isValidId(matchId) && isSignedIn() && existing().ownerUid == request.auth.uid;
@@ -256,5 +263,44 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isValidId(matchId) && isVerifiedUser() && existing().ownerUid == request.auth.uid;
     }
+
+    // Ranked data is server-authoritative. Client SDK writes are never allowed.
+    match /rankedSeasons/{seasonId}/entries/{userId} {
+      allow get: if isValidId(seasonId) && isValidId(userId);
+      allow list: if isValidId(seasonId)
+        && request.query.limit != null
+        && request.query.limit <= 25;
+      allow write: if false;
+    }
+
+    match /rankedMatches/{matchId} {
+      allow get: if isValidId(matchId)
+        && isSignedIn()
+        && resource.data.participantUids is list
+        && request.auth.uid in resource.data.participantUids;
+      allow list, write: if false;
+    }
+
+    match /rankedMatches/{matchId}/events/{eventId} {
+      allow read, write: if false;
+    }
+
+    match /matchResults/{matchId} {
+      allow get: if isValidId(matchId)
+        && isSignedIn()
+        && resource.data.participantUids is list
+        && request.auth.uid in resource.data.participantUids;
+      allow list, write: if false;
+    }
+
+    match /ratingLedger/{matchId} {
+      allow read, write: if false;
+    }
+
+    // Retain the previously named rating audit path as backend-only.
+    match /ratingEvents/{matchId} {
+      allow read, write: if false;
+    }
+
   }
 }
