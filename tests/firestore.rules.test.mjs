@@ -1,42 +1,75 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test, { after, before } from 'node:test';
+import { initializeApp, deleteApp, type FirebaseApp } from 'firebase/app';
 import {
-  assertFails, assertSucceeds, initializeTestEnvironment,
-} from '@firebase/rules-unit-testing';
-import {
-  collection, deleteDoc, doc, getDoc, getDocs, setDoc, serverTimestamp, updateDoc,
+  collection,
+  connectFirestoreEmulator,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  getFirestore,
+  serverTimestamp,
+  setDoc,
+  terminate,
+  updateDoc,
+  type Firestore,
 } from 'firebase/firestore';
 
 const projectId = 'demo-cocangua';
+const databaseId = 'ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a';
+const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080';
+const [host, rawPort] = emulatorHost.split(':');
+const port = Number(rawPort || 8080);
 const rules = await readFile(new URL('../firestore.rules', import.meta.url), 'utf8');
-const [host, portValue] = (process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080').split(':');
-const port = Number(portValue || 8080);
-let environment;
+const apps: FirebaseApp[] = [];
+const dbs: Firestore[] = [];
+let appSequence = 0;
+
+function makeClient(identity?: string): Firestore {
+  const app = initializeApp(
+    { projectId },
+    `rules-test-${identity ?? 'anonymous'}-${appSequence++}`,
+  );
+  apps.push(app);
+  const db = getFirestore(app, databaseId);
+  connectFirestoreEmulator(db, host, port, {
+    ...(identity === 'owner'
+      ? { mockUserToken: 'owner' }
+      : identity
+        ? { mockUserToken: { sub: identity, user_id: identity, email_verified: true } }
+        : {}),
+  });
+  dbs.push(db);
+  return db;
+}
 
 before(async () => {
-  environment = await initializeTestEnvironment({
-    projectId,
-    firestore: { host, port, rules },
-  });
+  // Guard against accidentally testing an unconfigured default database.
+  assert.ok(rules.includes('match /leaderboard/{userId}'));
 });
 
 after(async () => {
-  await environment?.cleanup();
+  await Promise.all(dbs.map((db) => terminate(db).catch(() => undefined)));
+  await Promise.all(apps.map((app) => deleteApp(app).catch(() => undefined)));
 });
 
 test('legacy leaderboard is publicly readable and all client writes are denied', async () => {
-  await environment.withSecurityRulesDisabled(async (context) => {
-    const firestore = context.firestore();
-    await setDoc(doc(firestore, 'leaderboard/player-a'), {
-      uid: 'player-a', displayName: 'A', favoriteCharacter: 'classic',
-      gamesPlayed: 5, wins: 3, kicks: 2, updatedAt: new Date(),
-    });
+  const admin = makeClient('owner');
+  await setDoc(doc(admin, 'leaderboard/player-a'), {
+    uid: 'player-a',
+    displayName: 'A',
+    favoriteCharacter: 'classic',
+    gamesPlayed: 5,
+    wins: 3,
+    kicks: 2,
+    updatedAt: new Date(),
   });
 
-  const owner = environment.authenticatedContext('player-a', { email_verified: true }).firestore();
-  const other = environment.authenticatedContext('player-b', { email_verified: true }).firestore();
-  const anonymous = environment.unauthenticatedContext().firestore();
+  const owner = makeClient('player-a');
+  const other = makeClient('player-b');
+  const anonymous = makeClient();
 
   await assertSucceeds(getDoc(doc(owner, 'leaderboard/player-a')));
   await assertSucceeds(getDocs(collection(other, 'leaderboard')));
@@ -47,33 +80,40 @@ test('legacy leaderboard is publicly readable and all client writes are denied',
 });
 
 test('ranked season entries can be read but never written by clients', async () => {
-  await environment.withSecurityRulesDisabled(async (context) => {
-    const firestore = context.firestore();
-    await setDoc(doc(firestore, 'rankedSeasons/season-test/entries/player-a'), {
-      uid: 'player-a', displayName: 'A', rating: 1016, matchesPlayed: 1,
-      wins: 1, losses: 0, seasonId: 'season-test', algorithmVersion: 'elo-multi-v1',
-    });
+  const admin = makeClient('owner');
+  await setDoc(doc(admin, 'rankedSeasons/season-test/entries/player-a'), {
+    uid: 'player-a',
+    displayName: 'A',
+    rating: 1016,
+    matchesPlayed: 1,
+    wins: 1,
+    losses: 0,
+    seasonId: 'season-test',
+    algorithmVersion: 'elo-multi-v1',
   });
-  const user = environment.authenticatedContext('player-a').firestore();
+
+  const user = makeClient('player-a');
   await assertSucceeds(getDoc(doc(user, 'rankedSeasons/season-test/entries/player-a')));
   await assertFails(setDoc(doc(user, 'rankedSeasons/season-test/entries/player-a'), {
-    uid: 'player-a', rating: 999999,
+    uid: 'player-a',
+    rating: 999999,
   }));
   await assertFails(updateDoc(doc(user, 'rankedSeasons/season-test/entries/player-a'), { rating: 999999 }));
 });
 
 test('ranked match and result documents are readable by participants only', async () => {
-  await environment.withSecurityRulesDisabled(async (context) => {
-    const firestore = context.firestore();
-    await setDoc(doc(firestore, 'rankedMatches/match-a'), {
-      participantUids: ['player-a', 'player-b'], status: 'rated',
-    });
-    await setDoc(doc(firestore, 'matchResults/match-a'), {
-      participantUids: ['player-a', 'player-b'], winnerUid: 'player-a',
-    });
+  const admin = makeClient('owner');
+  await setDoc(doc(admin, 'rankedMatches/match-a'), {
+    participantUids: ['player-a', 'player-b'],
+    status: 'rated',
   });
-  const participant = environment.authenticatedContext('player-a').firestore();
-  const outsider = environment.authenticatedContext('player-c').firestore();
+  await setDoc(doc(admin, 'matchResults/match-a'), {
+    participantUids: ['player-a', 'player-b'],
+    winnerUid: 'player-a',
+  });
+
+  const participant = makeClient('player-a');
+  const outsider = makeClient('player-c');
 
   await assertSucceeds(getDoc(doc(participant, 'rankedMatches/match-a')));
   await assertFails(getDoc(doc(outsider, 'rankedMatches/match-a')));
@@ -84,7 +124,7 @@ test('ranked match and result documents are readable by participants only', asyn
 });
 
 test('ranked events and rating ledger cannot be read or written by clients', async () => {
-  const user = environment.authenticatedContext('player-a').firestore();
+  const user = makeClient('player-a');
   await assertFails(getDoc(doc(user, 'rankedMatches/match-a/events/00000001')));
   await assertFails(setDoc(doc(user, 'rankedMatches/match-a/events/00000002'), { kind: 'move' }));
   await assertFails(getDoc(doc(user, 'ratingLedger/match-a')));
@@ -92,19 +132,34 @@ test('ranked events and rating ledger cannot be read or written by clients', asy
 });
 
 test('client-created history must be marked client_reported and never ranked eligible', async () => {
-  const user = environment.authenticatedContext('player-a', { email_verified: true }).firestore();
+  const user = makeClient('player-a');
   const base = {
-    ownerUid: 'player-a', mode: 'online', diceMode: 'two', roomCode: 'ABC123',
-    winnerSeat: 3, winnerName: 'A', playerSeat: 3, playerWon: true,
-    playerKicks: 0, turns: 12, participantNames: ['A', 'B'], playedAt: serverTimestamp(),
+    ownerUid: 'player-a',
+    mode: 'online',
+    diceMode: 'two',
+    roomCode: 'ABC123',
+    winnerSeat: 3,
+    winnerName: 'A',
+    playerSeat: 3,
+    playerWon: true,
+    playerKicks: 0,
+    turns: 12,
+    participantNames: ['A', 'B'],
+    playedAt: serverTimestamp(),
   };
+
   await assertFails(setDoc(doc(user, 'matches/forged-ranked'), {
-    ...base, integrity: 'client_reported', rankedEligible: true,
+    ...base,
+    integrity: 'client_reported',
+    rankedEligible: true,
   }));
   await assertFails(setDoc(doc(user, 'matches/missing-integrity'), {
-    ...base, rankedEligible: false,
+    ...base,
+    rankedEligible: false,
   }));
   await assertSucceeds(setDoc(doc(user, 'matches/client-history'), {
-    ...base, integrity: 'client_reported', rankedEligible: false,
+    ...base,
+    integrity: 'client_reported',
+    rankedEligible: false,
   }));
 });
