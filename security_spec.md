@@ -12,6 +12,7 @@
 - A room code is an invitation identifier, not proof of an existing player's identity.
 - `clientId` remains visible in room snapshots for UI state, but it is never sufficient to resume an occupied seat.
 - Each occupied seat has a 256-bit cryptographically random bearer token. The server returns it only in the direct `room:joined` response, does not include it in room snapshots, and compares it in constant time when a client attempts to resume that seat.
+- On successful recovery, the server rotates the token and invalidates the previously supplied value to reduce token replay.
 - A successful resume closes the previous WebSocket for that client ID. Messages from superseded sockets and their later close events cannot mutate the active seat connection.
 - Explicitly leaving a room invalidates that seat's resume token. Unexpected disconnects retain it for the reconnect grace period.
 - Set `WEBSOCKET_ALLOWED_ORIGINS` to a comma-separated exact-origin allowlist in production. If no allowlist is configured (or it contains `*`), any browser Origin is accepted. Missing Origin headers are permitted for native clients; Origin checks are defense in depth, not authentication.
