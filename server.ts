@@ -14,7 +14,6 @@ import {
   chooseBotMove,
   createInitialGameState,
   resolveNoMoves,
-  rollDiceValues,
   type DiceMode,
   type GameState,
   type PlayerConfig,
@@ -75,6 +74,11 @@ function hasValidResumeToken(expected: string | undefined, supplied: unknown): b
   const expectedBytes = Buffer.from(expected, 'utf8');
   const suppliedBytes = Buffer.from(supplied, 'utf8');
   return expectedBytes.length === suppliedBytes.length && timingSafeEqual(expectedBytes, suppliedBytes);
+}
+
+function rollSecureServerDice(diceMode: DiceMode): number[] {
+  const count = diceMode === 'one' ? 1 : 2;
+  return Array.from({ length: count }, () => randomInt(1, 7));
 }
 
 function sanitizeName(raw: unknown, fallback: string): string {
@@ -192,7 +196,7 @@ function scheduleServerAutomation(room: ServerRoom): void {
     if (gs.phase === 'ROLL') {
       room.timer = setTimeout(() => {
         if (!room.gameState || room.status !== 'PLAYING') return;
-        const dice = rollDiceValues(room.gameState.diceMode);
+        const dice = rollSecureServerDice(room.gameState.diceMode);
         room.gameState = applyRoll(room.gameState, dice);
         broadcastRoom(room, 'rolled');
         scheduleServerAutomation(room);
@@ -726,7 +730,7 @@ export async function startServer(options: StartServerOptions = {}) {
         const mySeat = findSeatByClientId(room, activeClientId);
         if (mySeat === null || gs.currentSeat !== mySeat || gs.phase !== 'ROLL') return;
 
-        const dice = rollDiceValues(gs.diceMode);
+        const dice = rollSecureServerDice(gs.diceMode);
         room.gameState = applyRoll(gs, dice);
         broadcastRoom(room, 'rolled');
         scheduleServerAutomation(room);
