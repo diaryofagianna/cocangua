@@ -153,7 +153,7 @@ The browser client renders the 3D scene via Three.js and drives local/AI games d
 
 ### Prerequisites
 
-- **Node.js `>= 22.18.0`** (required for native TypeScript stripping in `npm run start`) and **npm `>= 10`**.
+- **Node.js `>= 24.12.0`** (required for native TypeScript stripping in `npm run start`) and **npm `>= 10`**.
 - *(Optional)* A **Firebase** project configuration in `firebase-applet-config.json` if deploying your own cloud profile/leaderboard backend.
 
 ### Installation
