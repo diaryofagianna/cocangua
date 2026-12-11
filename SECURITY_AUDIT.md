@@ -23,7 +23,7 @@ The existing rules engine validates every submitted move against `getLegalMoves(
 | P2 | CI's step labeled TypeScript check only ran the Vite build. | Added an explicit `npm run lint` before the production build. |
 | P1 | Client writes could fabricate public leaderboard statistics. | Client SDK writes to the legacy leaderboard are denied; all client code paths that wrote it have been removed. Legacy rows remain unverified. |
 | P1 | Client-created match history could be mistaken for verified results. | New personal-history writes are tagged `client_reported` and `rankedEligible: false`; they are excluded from ranked scoring. |
-| P1 | Client could inflate cloud profile career counters, and a batched match write depended on that profile update. | Cloud counters are initialized to zero and frozen; casual totals remain local. Client-reported match history is written independently and explicitly marked non-ranked. |
+| P1 | Client could modify cloud profile career counters after profile creation, and a batched match write depended on profile/leaderboard updates. | Validated legacy counter values remain accepted on create for backward compatibility, then counters are frozen; new clients create zeroed counters. Casual totals remain local. Match history is written independently and marked non-ranked by new clients. |
 | P1 | Ranked result verification and rating service were missing. | Added Firebase Admin token/App Check verification, one-use WebSocket tickets, server-persisted event logs, deterministic replay, and transactionally idempotent rating ledger. Production deployment and Emulator/staging validation remain release blockers. |
 
 ## Session design
@@ -46,7 +46,7 @@ Personal `/matches/{matchId}` history remains client-created and untrusted. New 
 - Static client-write guards assert there is no `doc(db, 'leaderboard', ...)` write path, Firestore Rules deny client writes, and client-reported history is explicitly non-ranked.
 - GitHub Actions run #100 passed on PR code HEAD c708c57f: dependency installation, TypeScript check, production build, unit/game/multiplayer/security suite (35/35), Firestore Rules Emulator suite (7/7) and ranked backend Emulator integration test (1/1). See https://github.com/diaryofagianna/cocangua/actions/runs/48800678792.
 - Firestore Emulator v1.22 does not support multiple databases. CI runs Rules tests against the (default) emulator database using the production firestore.rules source. `firebase.deploy.json` separately targets the named production database; live deployment is not performed by CI.
-- The Rules text supplied from the Firebase Console has been compared with and reconciled into the PR source. A direct API confirmation of the active named-database release/ruleset, live Firebase Rules deployment and cross-device production smoke tests have not been run.
+- The Rules text supplied from the Firebase Console has been compared with and reconciled into the PR source. The source preserves legacy profile-create and match-history compatibility; a direct API confirmation of the active named-database release/ruleset, live Firebase Rules deployment and production smoke tests have not been run.
 - GitHub Pages does not host the WebSocket server. A future self-hosted Node.js backend must enforce `WEBSOCKET_ALLOWED_ORIGINS=https://diaryofagianna.github.io` for the production origin; the current static deployment keeps online rooms hidden because no WebSocket endpoint is configured.
 
 
