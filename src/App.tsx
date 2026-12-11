@@ -500,7 +500,11 @@ export default function App() {
   const sendWs = useCallback((msg: ClientToServerMessage) => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(msg));
+      const outgoing =
+        msg.type === 'game:roll' || msg.type === 'game:move'
+          ? { ...msg, commandId: msg.commandId ?? globalThis.crypto.randomUUID() }
+          : msg;
+      ws.send(JSON.stringify(outgoing));
       return true;
     }
     return false;
@@ -529,11 +533,32 @@ export default function App() {
       const ws = new WebSocket(socketUrl);
       wsRef.current = ws;
 
-      ws.onopen = () => {
+      ws.onopen = async () => {
         setWsConnecting(false);
         setWsReconnecting(false);
         reconnectAttemptRef.current = 0;
-        if (pendingActionRef.current) {
+
+        // Authenticate the socket with a short-lived, single-use server ticket.
+        // Casual rooms still work when a player is signed out or the Admin backend is disabled.
+        if (firebaseUser) {
+          try {
+            const idToken = await firebaseUser.getIdToken();
+            const ticketResponse = await fetch(`${API_BASE_URL}/api/ws-ticket`, {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${idToken}` },
+            });
+            if (ticketResponse.ok) {
+              const payload = (await ticketResponse.json()) as { ticket?: string };
+              if (payload.ticket && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: 'auth:ticket', ticket: payload.ticket }));
+              }
+            }
+          } catch {
+            // A missing Admin backend must not disable existing casual rooms.
+          }
+        }
+
+        if (pendingActionRef.current && ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify(pendingActionRef.current));
           pendingActionRef.current = null;
         }
@@ -645,7 +670,7 @@ export default function App() {
         }
       };
     },
-    [clientId, sendWs, updateRoomUrlParam]
+    [clientId, firebaseUser, sendWs, updateRoomUrlParam]
   );
 
   // Handle ?autostart=1, ?room=CODE, and page reload auto-rejoin on load
