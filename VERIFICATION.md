@@ -1,27 +1,37 @@
 # Verification report — security/audit-hardening-v3
 
-**Verified:** 2026-12-11  
-**Commit:** `986caae2d7d3eb8c5483bd1bf244fe57791139a9`  
-**GitHub Actions:** [Run #42](https://github.com/diaryofagianna/cocangua/actions/runs/48779611248)
+**Branch:** security/audit-hardening-v3  
+**Current implementation:** Firebase identity/ticket backend, durable ranked event log, deterministic match replay and atomic rating ledger are present in source.  
+**Release state:** Ranked remains disabled.
 
-## Automated CI
+## Latest verified CI evidence
 
-The latest CI run completed successfully:
+GitHub Actions run #59 passed:
+- npm dependency installation
+- TypeScript check
+- Production build
+- Unit, game, multiplayer and static leaderboard security tests: **25 passed, 0 failed**
 
-- `npm install --no-audit --no-fund`: passed.
-- `npm run lint` (`tsc --noEmit`): passed.
-- `npm run build` (`vite build`): passed.
-- `npm test`: **25 passed, 0 failed**.
+Run #59 failed in the Firestore Emulator stage because the test harness used the wrong fixture context and targeted the default database rather than the app's named database. Those issues have since been addressed in source:
+- The Emulator config now binds firestore.rules to both (default) and the named app database.
+- Security tests now use Firebase client Firestore connected to the actual named database with Emulator mock auth tokens.
+- The ranked backend Emulator integration test also uses the same named database and tests a concurrent duplicate-finalization race.
 
-## Coverage
+**The current branch head has not yet completed CI. Do not treat the latest Rules Emulator suite as passed until a new run succeeds.**
 
-- Game rules and geometry: deploy conditions, no-jumping, gate/finish movement, kicks, win detection, bot move selection, bonus-roll limits, i18n parity, and local profile persistence.
-- WebSocket integration: health/CORS, room creation and join, chat broadcast, server-side roll/move, disconnect recovery, Origin allowlist, seat impersonation denial, private resume token validation/rotation/replay denial, and stale socket replacement.
-- Leaderboard trust-boundary regression guards (3 tests): no client Firestore document write to the legacy leaderboard, client-created match history is tagged `client_reported` and `rankedEligible: false`, and all ranked result/ledger collection rules deny client writes.
+## Current automated test coverage
 
-## Verification limits
+- Firebase ID-token revocation check, verified-email gate, optional App Check verification, single-use 60-second WebSocket ticket and per-UID ticket rate limit.
+- Multiplayer Elo v1 zero-sum behavior for 2–4 players.
+- Legacy leaderboard client writes denied; legacy history must be marked client_reported and non-ranked.
+- Rules Emulator cases cover public legacy reads, denied leaderboard writes, public season entries, participant-only match/result reads, private event/ledger access and client history integrity.
+- Ranked backend Emulator case covers a winning legal move, persisted event, command retry and payload-reuse rejection, deterministic replay, concurrent finalizers and exactly-once rating increments.
 
-- The leaderboard regression tests are static source checks. They do **not** compile or execute Firestore Security Rules against the Firebase Emulator.
-- Firebase Emulator adversarial Rules tests and deployment of the updated `firestore.rules` to the live Firebase project have not been completed.
-- Live Railway Origin configuration and cross-device production reconnect tests have not been completed.
-- Firebase Admin SDK authentication, durable ranked event persistence, deterministic replay verification, match finalization, and atomic rating-ledger updates are specified but not implemented. Ranked mode must remain disabled until those items pass the release gates in `RANKED_MATCH_VERIFICATION.md`.
+## Not yet verified / not deployed
+
+- Current-head GitHub Actions run including both Emulator suites.
+- Deployment of firestore.rules to the app's actual named production database.
+- Railway Application Default Credentials, WebSocket Origin and Firebase project/database binding.
+- Firebase App Check client token integration (backend enforcement remains disabled).
+- One-replica Railway staging and real two-device ranked match, disconnect/abort and retry testing.
+- Ranked feature flags remain false; no production ranked matches or rating updates should be accepted yet.
