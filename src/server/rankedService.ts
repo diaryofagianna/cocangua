@@ -34,6 +34,11 @@ export type RankedEventInput =
   | { kind: 'move'; move: MoveOption }
   | { kind: 'resolve_no_moves' };
 
+export type RankedCommandIntent =
+  | { kind: 'roll' }
+  | { kind: 'move'; move: MoveOption }
+  | { kind: 'resolve_no_moves' };
+
 export interface RankedAppendResult {
   seq: number;
   eventHash: string;
@@ -67,6 +72,7 @@ export interface RankedBackend {
     actorSeat: SeatIndex;
     expectedSeq: number;
     event: RankedEventInput;
+    intent?: RankedCommandIntent;
     resultingState: GameState;
   }): Promise<RankedAppendResult>;
   verifyAndRateMatch(matchId: string): Promise<RankedFinalizationResult>;
@@ -328,10 +334,15 @@ export function createRankedBackend(dependencies: {
         transaction.get(matchRef),
         transaction.get(commandRef),
       ]);
+      // Hash the client command, not server-generated dice. A repeated roll command
+      // must resolve to its original event even though a fresh RNG draw would differ.
+      const intent: RankedCommandIntent = input.intent ?? (
+        input.event.kind === 'roll' ? { kind: 'roll' } : input.event
+      );
       const inputHash = sha256(stableStringify({
         actorUid: input.actorUid,
         actorSeat: input.actorSeat,
-        event: input.event,
+        intent,
       }));
       if (commandSnapshot.exists) {
         const receipt = commandSnapshot.data()!;
