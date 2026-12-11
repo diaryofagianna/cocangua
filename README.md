@@ -50,7 +50,7 @@ Traditional **Cờ Cá Ngựa** thrives on tense table moments: rolling doubles 
 
 - **Authoritative rules engine & multiplayer sync:** All legal moves, no-jumping path checks, bonus-roll caps, and turn transitions run on a shared deterministic ruleset (`src/game/rules.ts`) enforced on both client and WebSocket server (`server.ts`).
 - **Procedural 3D world with zero heavy asset packs:** The 52-cell board, dice tray, Sleepy Goat mascot, classic horse, and all 12 zodiac figurines are generated procedurally in Three.js (`src/scene/`).
-- **Graceful offline-to-cloud progression:** Guest players keep stats and match history in `localStorage`, while optional Google Sign-In syncs profile preferences and personal match history. The legacy global leaderboard is read-only and unverified. Ranked backend code is implemented but the feature remains disabled pending named-database Emulator, production Rules and one-replica staging verification.
+- **Graceful offline-to-cloud progression:** Guest players keep stats and match history in `localStorage`, while optional Google Sign-In syncs profile preferences and personal match history. The legacy global leaderboard is read-only and unverified. Ranked backend code is implemented but the feature remains disabled pending Emulator Rules tests, named production Rules deployment and one-replica staging verification.
 
 ---
 
