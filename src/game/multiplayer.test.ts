@@ -13,8 +13,8 @@ interface TestClient {
   close: () => Promise<void>;
 }
 
-async function connectClient(wsUrl: string): Promise<TestClient> {
-  const ws = new WebSocket(wsUrl);
+async function connectClient(wsUrl: string, origin?: string): Promise<TestClient> {
+  const ws = new WebSocket(wsUrl, origin ? { headers: { origin } } : undefined);
   const messages: ServerToClientMessage[] = [];
   const waiters: Array<{
     predicate: (msg: ServerToClientMessage) => boolean;
@@ -67,7 +67,7 @@ async function connectClient(wsUrl: string): Promise<TestClient> {
 }
 
 test('P0/P1 multiplayer: two clients create/join room, chat, roll/move, disconnect and reconnect', async () => {
-  const srv = await startServer({ port: 0, attachVite: false });
+  const srv = await startServer({ port: 0, attachVite: false, allowedOrigins: '*' });
   const baseHttp = `http://127.0.0.1:${srv.port}`;
   const wsUrl = `ws://127.0.0.1:${srv.port}/ws`;
 
@@ -198,6 +198,103 @@ test('P0/P1 multiplayer: two clients create/join room, chat, roll/move, disconne
     await srv.close();
   }
 });
+
+test('WEBSOCKET_ALLOWED_ORIGINS enforces GitHub Pages origin and supports create/join/disconnect/restore', async () => {
+  const githubPagesOrigin = 'https://diaryofagianna.github.io';
+  const srv = await startServer({
+    port: 0,
+    attachVite: false,
+    allowedOrigins: githubPagesOrigin,
+  });
+  const baseHttp = `http://127.0.0.1:${srv.port}`;
+  const wsUrl = `ws://127.0.0.1:${srv.port}/ws`;
+
+  let clientA: TestClient | null = null;
+  let clientB: TestClient | null = null;
+  let clientARestored: TestClient | null = null;
+
+  try {
+    // 1. Disallowed or missing origins are rejected on /ws upgrade
+    await assert.rejects(() => connectClient(wsUrl, 'https://evil.example.com'));
+    await assert.rejects(() => connectClient(wsUrl));
+
+    // 2. /api/health serves Railway internal checks (no Origin) and echoes CORS for GitHub Pages only
+    const probeHealth = await fetch(`${baseHttp}/api/health`);
+    assert.equal(probeHealth.status, 200);
+    assert.equal(probeHealth.headers.get('access-control-allow-origin'), null);
+
+    const ghpHealth = await fetch(`${baseHttp}/api/health`, {
+      headers: { Origin: githubPagesOrigin },
+    });
+    assert.equal(ghpHealth.status, 200);
+    assert.equal(ghpHealth.headers.get('access-control-allow-origin'), githubPagesOrigin);
+
+    const badHealth = await fetch(`${baseHttp}/api/health`, {
+      headers: { Origin: 'https://evil.example.com' },
+    });
+    assert.equal(badHealth.headers.get('access-control-allow-origin'), null);
+
+    // 3. Two GitHub Pages clients create and join a room, start, disconnect, and restore session
+    clientA = await connectClient(wsUrl, githubPagesOrigin);
+    clientA.send({
+      type: 'room:create',
+      playerName: 'HostGHP',
+      diceMode: 'two',
+      clientId: 'ghp_host_001',
+    });
+    const created = (await clientA.waitFor((m) => m.type === 'room:joined')) as Extract<
+      ServerToClientMessage,
+      { type: 'room:joined' }
+    >;
+    const roomCode = created.roomCode;
+
+    const lookupRes = await fetch(`${baseHttp}/api/rooms/${roomCode}`, {
+      headers: { Origin: githubPagesOrigin },
+    });
+    assert.equal(lookupRes.status, 200);
+    assert.equal(lookupRes.headers.get('access-control-allow-origin'), githubPagesOrigin);
+
+    clientB = await connectClient(wsUrl, githubPagesOrigin);
+    clientB.send({
+      type: 'room:join',
+      roomCode,
+      playerName: 'GuestGHP',
+      clientId: 'ghp_guest_002',
+    });
+    await clientB.waitFor((m) => m.type === 'room:joined');
+
+    clientA.send({ type: 'room:start' });
+    await clientB.waitFor((m) => m.type === 'room:state' && m.room.status === 'PLAYING');
+
+    // Host disconnects and restores session with same clientId
+    await clientA.close();
+    const disconnectedView = (await clientB.waitFor(
+      (m) => m.type === 'room:state' && m.room.seats[3].connected === false
+    )) as Extract<ServerToClientMessage, { type: 'room:state' }>;
+    assert.equal(disconnectedView.room.seats[3].connected, false);
+
+    clientARestored = await connectClient(wsUrl, githubPagesOrigin);
+    clientARestored.send({
+      type: 'room:join',
+      roomCode,
+      playerName: 'HostGHP',
+      clientId: 'ghp_host_001',
+    });
+    const restored = (await clientARestored.waitFor(
+      (m) => m.type === 'room:joined'
+    )) as Extract<ServerToClientMessage, { type: 'room:joined' }>;
+    assert.equal(restored.mySeat, 3);
+    assert.equal(restored.room.status, 'PLAYING');
+    assert.equal(restored.room.seats[3].connected, true);
+    assert.ok(restored.room.gameState);
+  } finally {
+    if (clientA) await clientA.close();
+    if (clientB) await clientB.close();
+    if (clientARestored) await clientARestored.close();
+    await srv.close();
+  }
+});
+
 
 
 test('multiplayer security: public client IDs cannot resume seats without the private token; reconnect supersedes old sockets', async () => {
