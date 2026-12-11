@@ -545,7 +545,10 @@ export default function App() {
 
         if (msg.type === 'room:error') {
           setOnlineError(msg.message);
-          if (activeRoomCodeRef.current && msg.message.includes(activeRoomCodeRef.current)) {
+          const roomCodeForError = activeRoomCodeRef.current ||
+            new URLSearchParams(window.location.search).get('room') ||
+            window.sessionStorage.getItem(ACTIVE_ROOM_KEY);
+          if (roomCodeForError && msg.message.includes(roomCodeForError)) {
             activeRoomCodeRef.current = null;
             window.sessionStorage.removeItem(ROOM_RESUME_TOKEN_KEY);
             setRoom(null);
