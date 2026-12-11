@@ -54,9 +54,28 @@
   will-change: transform;
 }
 
+@keyframes boot-progress-sweep {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(320%); }
+}
+
+.boot-progress-indeterminate {
+  width: 38%;
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #FAD282 0%, #F15F57 58%, #C3DCCA 100%);
+  animation: boot-progress-sweep 1.35s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-dice-tumble,
-  .animate-boot-drift {
+  .animate-boot-drift,
+  .boot-progress-indeterminate {
     animation: none !important;
+  }
+
+  .boot-progress-indeterminate {
+    width: 48%;
+    transform: translateX(55%);
   }
 }
