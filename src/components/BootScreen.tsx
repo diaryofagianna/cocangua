@@ -14,7 +14,7 @@ interface BootScreenProps {
   onComplete: () => void;
 }
 
-export const BOOT_ART_SRC = \`\${import.meta.env.BASE_URL}assets/aistudio/676219257353061.6ad8e40927ef1_58b09215.jpg\`;
+export const BOOT_ART_SRC = `${import.meta.env.BASE_URL}assets/aistudio/676219257353061.6ad8e40927ef1_58b09215.jpg`;
 
 export const BootArtBackdrop: React.FC<{
   alt: string;
