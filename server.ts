@@ -754,8 +754,8 @@ export async function startServer(options: StartServerOptions = {}) {
             scheduleServerAutomation(room, rankedBackend);
           }
         }
-        if (room.rankedMatchId && rankedBackend) {
-          await rankedBackend.abortMatch(room.rankedMatchId, 'participant left the ranked room').catch(() => undefined);
+        if (seat !== null && room.rankedMatchId && rankedBackend) {
+          await rankedBackend.abortMatch(room.rankedMatchId, 'ranked participant left the room').catch(() => undefined);
           room.rankedMatchId = null;
         }
         room.clients.delete(activeClientId);
@@ -1055,7 +1055,7 @@ export async function startServer(options: StartServerOptions = {}) {
       if (!room || room.clients.get(activeClientId) !== ws) return;
       room.clients.delete(activeClientId);
       const seat = findSeatByClientId(room, activeClientId);
-      if (room.rankedMatchId && rankedBackend) {
+      if (seat !== null && room.rankedMatchId && rankedBackend) {
         void rankedBackend.abortMatch(room.rankedMatchId, 'ranked participant disconnected').catch(() => undefined);
         room.rankedMatchId = null;
       }
