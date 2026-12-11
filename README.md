@@ -54,6 +54,8 @@ GitHub Pages serves static files only and cannot run `server.ts`. To enable onli
    - Healthcheck Path: `/api/health`
    - Keep **1 replica** (active rooms are currently stored in-memory via `Map`; restarting clears active rooms).
    - Optional env var: `CORS_ORIGIN` (defaults to `*`, or set to your GitHub Pages origin such as `https://diaryofagianna.github.io`).
+   - Recommended browser-origin restriction: set Railway variable `WEBSOCKET_ALLOWED_ORIGINS=https://diaryofagianna.github.io` (comma-separated exact origins are supported). When unset, WebSocket accepts any Origin; non-browser clients without an Origin header remain allowed.
+   - Player seat recovery uses a private cryptographic token returned only to that player's connection and stored in that browser tab's `sessionStorage`. The public `clientId` shown in room snapshots is not sufficient to reclaim an occupied seat.
 2. **Connect GitHub Pages**:
    - Generate a public domain in Railway (e.g. `https://cocangua-production.up.railway.app`).
    - Add GitHub Repository Variable `VITE_WS_URL=wss://cocangua-production.up.railway.app/ws`.
