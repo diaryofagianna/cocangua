@@ -4,7 +4,6 @@ services:
     runtime: node
     plan: free
     region: singapore
-    branch: deploy/render-free
     buildCommand: npm install --no-audit --no-fund
     startCommand: npm run start
     healthCheckPath: /api/health
