@@ -1,66 +1,278 @@
-<h1 align="center">Cờ Cá Ngựa 3D</h1>
+# Cờ Cá Ngựa 3D
 
-<p align="center">Vietnamese Ludo-inspired 3D tabletop board game built with React, Three.js, Express, and WebSockets.</p>
+> *Vietnamese Ludo reimagined as a tactile 3D toy tabletop with 12 zodiac racers and real-time online rooms.*
+
+<p align="center">
+  <img src="public/assets/aistudio/676219257353061.6ad8e40927ef1_58b09215.jpg" alt="Cờ Cá Ngựa 3D — Cosmic 3D toy Earth and colorful racing horses" width="100%" />
+</p>
+
+<p align="center">
+  <a href="https://diaryofagianna.github.io/cocangua/"><strong>✦ Open Live Demo</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#preview">Preview</a>
+  &nbsp;·&nbsp;
+  <a href="#features">Features</a>
+  &nbsp;·&nbsp;
+  <a href="#getting-started">Getting Started</a>
+</p>
+
+**Cờ Cá Ngựa 3D** brings Vietnam's classic four-color horse racing board game into a sunlit 3D WebGL tabletop designed for solo matches, couch pass-and-play, and browser multiplayer with friends. Built around tactile ceramic board geometry, traditional two-dice strategy, and 12 collectible zodiac figurines, it pairs quick local play with synchronized online rooms and cloud career records.
+
+---
+
+## Preview
+
+<p align="center">
+  <img src="public/icon-512.png" alt="Cờ Cá Ngựa 3D — App icon showing coral 3D toy horse on the tabletop board" width="320" />
+  <br />
+  <em>Terracotta tabletop tile geometry and toy horse figurine used across the 3D scene and iOS Home Screen icon.</em>
+</p>
+
+<p align="center">
+  <img src="public/assets/aistudio/Palette_Card_1x_f8f11b4d.png" alt="Cờ Cá Ngựa 3D — Brand Coral, Paper Cream, Reading Ink, and pastel palette card" width="760" />
+  <br />
+  <em>Studio color specification (<code>Brand Coral #F15F57</code>, <code>Paper Cream #FAF0DC</code>, <code>Reading Ink #321E14</code>, and pastel accents).</em>
+</p>
+
+> A promotional board motion clip is also stored in [`public/assets/aistudio/`](public/assets/aistudio/C__C__NG_A_-_VIETNAMESE_LUDO_BOARD_GAME__--_Behance_83b66d20.mp4).
+
+---
+
+## Overview
+
+### The idea
+
+Traditional **Cờ Cá Ngựa** thrives on tense table moments: rolling doubles to break out of the stable, blocking a rival without jumping over pieces, kicking an opponent back to base, and climbing the final `1 → 6` home staircase. This project translates that tactile wooden-and-ceramic tabletop feel directly into the browser without downloads, keeping the camera interactive, the rules faithful, and every roll legible at a glance.
+
+### Who is it for?
+
+- **Friends & families** wanting a shared pass-and-play or private online room across phones and desktops.
+- **Solo players** looking for quick matches against `casual` or `smart` AI bots.
+- **Vietnamese board-game fans** exploring traditional rules in Vietnamese (`vn`), English (`en`), or Russian (`ru`).
+
+### What makes it different?
+
+- **Authoritative rules engine & multiplayer sync:** All legal moves, no-jumping path checks, bonus-roll caps, and turn transitions run on a shared deterministic ruleset (`src/game/rules.ts`) enforced on both client and WebSocket server (`server.ts`).
+- **Procedural 3D world with zero heavy asset packs:** The 52-cell board, dice tray, Sleepy Goat mascot, classic horse, and all 12 zodiac figurines are generated procedurally in Three.js (`src/scene/`).
+- **Graceful offline-to-cloud progression:** Guest players keep stats and match history in `localStorage`, while optional Google Sign-In syncs career stats, personal match history, and global leaderboard rankings via Firestore.
+
+---
 
 ## Features
 
-- **3D Tabletop & Cosmic Victory Stage**: Built directly with Three.js (`src/scene/ThreeBoardCanvas.tsx`) featuring a 52-cell outer loop, finish staircases, 3D dice tray, capture FX, and cosmic victory celebration.
-- **Classic Horse + 12 Zodiac Skins**: Choose between the classic toy horse and 12 procedural 3D zodiac figurines (`src/scene/zodiacModels.ts`), persisted in `localStorage`.
-- **Traditional & Quick Rules**: Supports both 2-dice traditional rules (deploy on 1, 6, or doubles; no-jumping rule; exact finish-lane climbing) and 1-dice mode (`src/game/rules.ts`).
-- **Play Modes**:
-  - Single-player vs AI (`casual` and `smart` difficulty).
-  - Local pass-and-play (2–4 configurable human/bot/off seats).
-  - Real-time online multiplayer via Express + WebSocket (`server.ts`) with 6-character room codes, seat claiming, room chat, and 14-second disconnect/reconnect recovery.
-- **Multilingual & Audio**: Vietnamese (`vn`), English (`en`), and Russian (`ru`) UI (`src/i18n.ts`), plus procedural Web Audio API sound effects (`src/utils/sound.ts`).
+### 1. Play Solo, Pass & Play, or Online Rooms
 
-## Stack
+Switch seamlessly between single-player, local tabletop, and real-time multiplayer:
 
-- React 19 + TypeScript + Tailwind CSS v4
-- Three.js (`three`) + Lucide icons
-- Express 4 + WebSocket (`ws`) on Node.js 22+
-- Vite 8
+- **vs AI & Quick Match:** Face 3 AI opponents with selectable `casual` or `smart` decision heuristics.
+- **Pass & Play (Local):** Configure 2–4 seats on a single device with `Human`, `Bot`, or `Off` per color.
+- **Online Multiplayer:** Create a private room with a 6-character code, share a one-tap invite link, claim open seats, chat or send quick reactions in-room, and recover automatically from brief disconnects within a 14-second grace window.
 
-## Run locally
+### 2. Traditional Two-Dice & One-Dice Rules
 
-Requirements: Node.js >= 22.12 and npm >= 10.
+Every match enforces authentic Vietnamese Cờ Cá Ngựa mechanics:
+
+- **Deploy:** Roll `1`, `6`, or any double (in 2-dice mode) to deploy a piece from the stable.
+- **No jumping & exact home-gate entry:** Pieces cannot pass over occupied cells along the 52-tile loop and must land squarely on their Home Gate before entering the staircase.
+- **Finish-lane climbing & bonus rolls:** Climb slots `1 → 6` in exact step order (win by filling slots `3, 4, 5, 6`), with up to 2 consecutive bonus turns on doubles, `1 & 6`, or `1` / `6` in single-die mode.
+
+### 3. 12 Zodiac Figurines, Procedural Audio & Cloud Records
+
+Customize each color team and track your career over time:
+
+- **13 playable 3D skins:** Classic toy horse plus all 12 Vietnamese zodiac figurines (`Tý` through `Hợi`), mirrored in real time across the 3D board and UI avatar snapshots.
+- **Synthesized Web Audio FX:** Procedural dice tumbles, piece hops, kick impacts, finish chimes, mascot chirps, and victory fanfare with a persistent mute toggle.
+- **Profile, Match History & Leaderboard:** Track matches played, wins, win rate, and kicks locally, or sign in with Google to sync preferences and view the global leaderboard.
+
+---
+
+## Design & Experience
+
+### Visual direction
+
+**Whimsical Cosmic 3D** pairs a deep starry cosmic backdrop (`#140F34`) and warm terracotta board (`#AA6048`) with crisp, high-contrast UI cards inspired by stationery paper cream and coral printmaking.
+
+### Color & typography
+
+| Role | Token / Font | Purpose |
+| --- | --- | --- |
+| Primary Accent | `#F15F57` (`Brand Coral`) | Primary CTAs, roll button, active highlights |
+| Surface | `#FAF0DC` (`Paper Cream`) | Modal cards, overlays, soft reading surfaces |
+| Ink & Borders | `#321E14` (`Reading Ink`) | Typography, 2px crisp comic borders, focus outlines |
+| Highlight | `#FAD282` (`Daisy Butter`) | Badges, victory highlights, hover accents |
+| Tabletop & Mint | `#AA6048` / `#C3DCCA` / `#E8EFCF` | Root board canvas & calm control pills |
+| Display & Body type | `Be Vietnam Pro` | Vietnamese-complete geometric UI headings and labels |
+| Numeric type | `JetBrains Mono` | Room codes, turn counters, and career KPI tables |
+
+### Responsive experience & accessibility
+
+- **Mobile-to-desktop viewport:** Responsive overlays adapt cleanly from `375px` mobile portrait screens (`100dvh` with `viewport-fit=cover` safe areas) to widescreen desktop layouts.
+- **iPhone Home Screen support:** Includes `180x180`, `167x167`, `152x152`, and `120x120` PNG `apple-touch-icon` assets and iOS web app metadata.
+- **Keyboard & reduced motion:** Supports full keyboard shortcuts (`Space`, `R`, `P`, `M`, `Escape`, `Enter`), accessible dialog roles, and `@media (prefers-reduced-motion: reduce)` animation fallbacks.
+
+---
+
+## Tech Stack
+
+| Area | Technology | Role |
+| --- | --- | --- |
+| Frontend | React 19, Three.js, Lucide Icons | Interactive 3D tabletop, HUD overlays, modals |
+| Language | TypeScript | Strict types shared across client, rules engine, and server |
+| Styling | Tailwind CSS v4 | Responsive layout, theme tokens, custom scrollbars |
+| Multiplayer Server | Node.js 22+, Express 4, `ws` | Authoritative rooms, REST lookup, WebSocket state sync |
+| Cloud Data & Auth | Firebase Auth, Cloud Firestore | Optional Google Sign-In, match history, leaderboard |
+| Testing & Tooling | `node --test`, `tsx`, ESLint, Vite 8 | Unit/integration tests, type-check, rules audit, bundling |
+| Deployment | GitHub Pages, Railway | Split static frontend + persistent WebSocket backend |
+
+---
+
+## Architecture
+
+```text
+cocangua/
+├── .github/workflows/    # CI checks and GitHub Pages deployment workflow
+├── public/               # App icons (apple-touch-icon, 192/512 PNGs), .nojekyll, reference art
+├── src/
+│   ├── assets/           # Bundled artwork assets
+│   ├── components/       # BootScreen, CharacterSelector, DiceTray, RulesModal, RecordsModal, overlays
+│   ├── game/             # Pure rules engine, board geometry, zodiac metadata, WS protocol, tests
+│   ├── scene/            # Three.js board, dice, horses, 12 zodiacs, goat mascot, cosmic victory FX
+│   ├── services/         # Firestore profile, match history, and leaderboard service
+│   ├── utils/            # Procedural Web Audio synthesizer
+│   ├── App.tsx           # Game flow, multiplayer client, keyboard controls, HUD orchestration
+│   ├── firebase.ts       # Firebase app, Auth popup handling, and Firestore setup
+│   └── i18n.ts           # Vietnamese, English, and Russian dictionaries
+├── server.ts             # Express server, /api/health, /api/rooms/:code, and /ws multiplayer engine
+├── firebase-blueprint.json & firestore.rules  # Firestore data schema and hardened security rules
+├── railway.json          # Railway Railpack build, start, and healthcheck config
+└── package.json          # Scripts, dependencies, and Node >=22.18 engine requirement
+```
+
+The browser client renders the 3D scene via Three.js and drives local/AI games directly through `src/game/rules.ts`. In online mode, player actions (`ROLL`, `MOVE`, `CHAT`) are sent over WebSocket to `server.ts`, which validates every move against the same `rules.ts` engine and broadcasts authoritative `RoomSnapshot` state back to connected clients. Completed matches record stats to `localStorage` and, when signed in, sync to Firestore under rules defined in `firestore.rules`.
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- **Node.js `>= 22.18.0`** (required for native TypeScript stripping in `npm run start`) and **npm `>= 10`**.
+- *(Optional)* A **Firebase** project configuration in `firebase-applet-config.json` if deploying your own cloud profile/leaderboard backend.
+
+### Installation
 
 ```bash
+# Clone the repository
+git clone https://github.com/diaryofagianna/cocangua.git
+cd cocangua
+
+# Install dependencies
 npm install
+```
+
+### Run locally
+
+```bash
+# Starts Express + WebSocket server with Vite middleware on port 3000
 npm run dev
 ```
 
 Open `http://localhost:3000`.
 
-Run automated tests (rules + two-client WebSocket multiplayer integration):
+### Test & build
 
 ```bash
+# Run unit rules and two-client WebSocket multiplayer tests (20 tests)
 npm test
-```
 
-Type-check and production build:
-
-```bash
+# Run TypeScript type check
 npm run lint
+
+# Create a production build in dist/
 npm run build
 ```
 
-## Split Deployment (Railway Backend + GitHub Pages Frontend)
+---
 
-GitHub Pages serves static files only and cannot run `server.ts`. To enable online multiplayer across devices:
+## Usage
 
-1. **Deploy backend to Railway** (`railway.json` is preconfigured):
-   - Build Command: `npm run build`
-   - Start Command: `npm run start`
-   - Healthcheck Path: `/api/health`
-   - Keep **1 replica** (active rooms are currently stored in-memory via `Map`; restarting clears active rooms).
-   - Optional env var: `CORS_ORIGIN` (defaults to `*`, or set to your GitHub Pages origin such as `https://diaryofagianna.github.io`).
-2. **Connect GitHub Pages**:
-   - Generate a public domain in Railway (e.g. `https://cocangua-production.up.railway.app`).
-   - Add GitHub Repository Variable `VITE_WS_URL=wss://cocangua-production.up.railway.app/ws`.
-   - `.github/workflows/deploy-pages.yml` injects `VITE_WS_URL` during `npm run build` and automatically routes room lookups (`/api/rooms/:code`) and WebSocket connections (`/ws`) to the Railway backend.
-3. **Verify**:
-   - Check `GET https://<your-railway-domain>/api/health` returns `{"ok":true,"activeRooms":0}`.
+1. Wait briefly on the **Boot Screen** (or press `Enter` / `Space` / **Enter Board**) to reveal the interactive 3D tabletop.
+2. Pick **Play vs AI**, **Quick Match**, **Pass & Play**, or **Play With Friends** to create or join a 6-character online room.
+3. Roll the dice, tap any highlighted piece (or die filter pill) to move, and race all 4 pieces into finish slots `3, 4, 5, 6`.
 
-## Project Notes
+| Action | Control | Result |
+| --- | --- | --- |
+| Enter board from Boot / Home | `Enter` or `Space` | Advances into the match |
+| Roll dice on your turn | `Space` or click dice/button | Triggers 3D dice roll |
+| Reset 3D camera angle | `R` | Smoothly returns camera to default framing |
+| Pause / close open modal | `P` or `Escape` | Toggles pause menu or dismisses active dialog |
+| Mute / unmute audio | `M` | Toggles synthesized sound effects |
 
-See [CHANGELOG.md](./CHANGELOG.md) and [VERIFICATION.md](./VERIFICATION.md).
+---
+
+## Configuration
+
+Create a local `.env` file from `.env.example` when configuring custom hosts or split deployments:
+
+```bash
+cp .env.example .env
+```
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| `VITE_WS_URL` | Only for split hosting | Public WebSocket endpoint for the multiplayer server (e.g. `wss://your-app.up.railway.app/ws`). Leave empty when served from `server.ts`. |
+| `CORS_ORIGIN` | No | Allowed origin header for `/api/*` endpoints when frontend and backend run on different domains (defaults to `*`). |
+| `PORT` | No | HTTP & WebSocket server port (defaults to `3000`; injected automatically by hosting platforms). |
+| `GEMINI_API_KEY` | No | Optional server-side API key placeholder kept out of client bundles. |
+
+Keep private credentials out of version control and client-side `VITE_*` variables.
+
+---
+
+## Deployment
+
+The project is structured for a **split deployment**: static frontend on **GitHub Pages** and persistent Node.js WebSocket backend on **Railway** (or single-service hosting via `npm run start`).
+
+- **Live site:** `https://diaryofagianna.github.io/cocangua/`
+- **Deployment workflow:** [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml)
+- **Frontend build command:** `GITHUB_PAGES=true npm run build` (sets Vite base path to `/cocangua/`)
+- **Backend config (`railway.json`):** `npm run build` → `npm run start` (`node server.ts`), healthcheck at `/api/health`, recommended **1 replica** (rooms live in memory)
+
+To enable cross-device online multiplayer and Google Sign-In on GitHub Pages:
+
+1. In GitHub **Settings → Pages → Source**, select **GitHub Actions**.
+2. Deploy the repository to Railway and generate a public domain, then set GitHub Repository Variable `VITE_WS_URL=wss://<your-railway-domain>/ws` and re-run the Pages workflow.
+3. Add `diaryofagianna.github.io` under **Firebase Console → Authentication → Settings → Authorized domains** if using Google Sign-In on the live site.
+
+---
+
+## Project Status
+
+Active development — currently at **`v0.5.0`** (see [`CHANGELOG.md`](CHANGELOG.md) and [`VERIFICATION.md`](VERIFICATION.md)).
+
+| Status | Milestone |
+| --- | --- |
+| Done | Core 3D tabletop, 12 zodiac skins, procedural audio, and traditional two-dice rules (`19` unit tests passing) |
+| Done | Express + WebSocket multiplayer backend with room codes, chat, and reconnect recovery (`1` end-to-end integration test passing) |
+| Done | Firebase Auth (Google Sign-In) & Firestore match history, profile sync, and global leaderboard (`firestore.rules` audited) |
+| In progress | External split-host wiring (`VITE_WS_URL` on GitHub Actions, live Railway backend domain, Firebase Authorized Domain) |
+
+---
+
+## Credits & Acknowledgements
+
+- **diaryofagianna** — Game concept, visual direction, palette design, 3D tabletop aesthetic, and original prototype.
+- **Open-source libraries** — Built with [React](https://react.dev/), [Three.js](https://threejs.org/), [Tailwind CSS](https://tailwindcss.com/), [Lucide](https://lucide.dev/), [Express](https://expressjs.com/), [ws](https://github.com/websockets/ws), and [Firebase](https://firebase.google.com/).
+- **Typography** — [Be Vietnam Pro](https://fonts.google.com/specimen/Be+Vietnam+Pro) and [JetBrains Mono](https://fonts.google.com/specimen/JetBrains+Mono) via Google Fonts.
+
+---
+
+## License
+
+No `LICENSE` file is currently included in this repository. All rights remain reserved by **diaryofagianna** unless an explicit license is added.
+
+---
+
+<p align="center">
+  <em>Made with care by <strong>diaryofagianna</strong>.</em>
+</p>
