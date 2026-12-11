@@ -132,7 +132,6 @@ export async function syncUserProfileOnLogin(
         doc(db, 'users', user.uid),
         {
           ...synced,
-          createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         },
         { merge: true }
