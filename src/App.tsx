@@ -193,7 +193,11 @@ export default function App() {
   const [showBootScreen, setShowBootScreen] = useState(() => {
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
-    return params.get('autostart') !== '1';
+    if (params.get('autostart') === '1') return false;
+    const roomParam = params.get('room')?.trim().toUpperCase();
+    const storedActiveRoom = window.sessionStorage.getItem(ACTIVE_ROOM_KEY);
+    if (roomParam && storedActiveRoom && roomParam === storedActiveRoom) return false;
+    return true;
   });
 
   const wsRef = useRef<WebSocket | null>(null);

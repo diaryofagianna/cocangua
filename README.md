@@ -217,7 +217,8 @@ cp .env.example .env
 | Variable | Required | Description |
 | --- | --- | --- |
 | `VITE_WS_URL` | Only for split hosting | Public WebSocket endpoint for the multiplayer server (e.g. `wss://your-app.up.railway.app/ws`). Leave empty when served from `server.ts`. |
-| `CORS_ORIGIN` | No | Allowed origin header for `/api/*` endpoints when frontend and backend run on different domains (defaults to `*`). |
+| `WEBSOCKET_ALLOWED_ORIGINS` | Only for split hosting | Comma-separated allowed `Origin` values for `/ws` upgrades (e.g. `https://diaryofagianna.github.io`). Leave empty to allow all origins. |
+| `CORS_ORIGIN` | No | Allowed origin(s) for `/api/*` endpoints when frontend and backend run on different domains (falls back to `WEBSOCKET_ALLOWED_ORIGINS` or `*`). |
 | `PORT` | No | HTTP & WebSocket server port (defaults to `3000`; injected automatically by hosting platforms). |
 | `GEMINI_API_KEY` | No | Optional server-side API key placeholder kept out of client bundles. |
 
@@ -237,7 +238,7 @@ The project is structured for a **split deployment**: static frontend on **GitHu
 To enable cross-device online multiplayer and Google Sign-In on GitHub Pages:
 
 1. In GitHub **Settings → Pages → Source**, select **GitHub Actions**.
-2. Deploy the repository to Railway and generate a public domain, then set GitHub Repository Variable `VITE_WS_URL=wss://<your-railway-domain>/ws` and re-run the Pages workflow.
+2. Deploy the repository to Railway, set `WEBSOCKET_ALLOWED_ORIGINS=https://diaryofagianna.github.io`, and generate a public domain; then set GitHub Repository Variable `VITE_WS_URL=wss://<your-railway-domain>/ws` and re-run the Pages workflow.
 3. Add `diaryofagianna.github.io` under **Firebase Console → Authentication → Settings → Authorized domains** if using Google Sign-In on the live site.
 
 ---
