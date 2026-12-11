@@ -1,38 +1,41 @@
 # Verification report — security/audit-hardening-v3
 
 **Branch:** security/audit-hardening-v3  
-**Current implementation:** Firebase identity/ticket backend, durable ranked event log, deterministic match replay and atomic rating ledger are present in source.  
+**Verified commit:** f4a43647e74d9d57d3718ef20a81372a7974ce4c  
+**GitHub Actions:** [Run #69](https://github.com/diaryofagianna/cocangua/actions/runs/48786263373)  
 **Release state:** Ranked remains disabled.
 
-## Latest verified CI evidence
+## CI result
 
-GitHub Actions run #59 passed:
-- npm dependency installation
-- TypeScript check
-- Production build
-- Unit, game, multiplayer and static leaderboard security tests: **25 passed, 0 failed**
+Run #69 completed successfully:
 
-Run #59 failed in the Firestore Emulator stage because the test harness used the wrong fixture context and targeted the default database rather than the app's named database. Those issues have since been addressed in source:
-- Emulator runs a single (default) database because Firestore Emulator v1.22 does not support multiple databases.
-- Rules tests use Firebase client SDKs with Emulator mock auth tokens and load the production firestore.rules source into that emulator.
-- firebase.deploy.json separately targets the named production database; no production rules deployment is implied by Emulator CI.
-- The ranked backend Emulator integration test uses the emulator's default database and tests concurrent duplicate-finalization, duplicate roll intent and tamper rejection.
+- npm dependency installation — passed.
+- TypeScript check — passed.
+- Production build — passed.
+- Unit/game/multiplayer/security tests — **33 passed, 0 failed**.
+- Firestore Rules Emulator tests — **5 passed, 0 failed**.
+- Ranked Admin backend Emulator integration — **1 passed, 0 failed**.
 
-**The current branch head has not yet completed CI. Do not treat the latest Rules Emulator suite as passed until a new run succeeds.**
+## What the Emulator tests exercise
 
-## Current automated test coverage
+The Rules suite tests the production firestore.rules source against the Firestore Emulator default database, with mocked authenticated and anonymous clients:
+- public legacy leaderboard reads and denial of owner/other/anonymous client writes;
+- public ranked season-entry reads and denial of client writes;
+- participant-only reads of ranked match and result documents;
+- private event and rating-ledger collections;
+- client-created match history must carry integrity=client_reported and rankedEligible=false.
 
-- Firebase ID-token revocation check, verified-email gate, optional App Check verification, single-use 60-second WebSocket ticket and per-UID ticket rate limit.
-- Multiplayer Elo v1 zero-sum behavior for 2–4 players.
-- Legacy leaderboard client writes denied; legacy history must be marked client_reported and non-ranked.
-- Rules Emulator cases cover public legacy reads, denied leaderboard writes, public season entries, participant-only match/result reads, private event/ledger access and client history integrity.
-- Ranked backend Emulator case covers a winning legal move, persisted event, command retry and payload-reuse rejection, deterministic replay, concurrent finalizers and exactly-once rating increments.
+The Admin backend Emulator integration test creates a deterministic legal winning position, persists the event, validates command retry and payload-reuse rejection, races two concurrent finalizers, verifies exactly one rating update, checks zero-sum Elo and rejects tampered event hashes. It also checks retry of a roll command with a different server RNG result remains idempotent.
 
-## Not yet verified / not deployed
+**Emulator limitation:** Firestore Emulator v1.22 does not support multiple databases. CI therefore tests the same Rules source on (default). firebase.deploy.json separately targets the app's named production database. A successful Emulator run does not mean the named production database has received these Rules.
 
-- Current-head GitHub Actions run including both Emulator suites.
-- Deployment of firestore.rules to the app's actual named production database.
-- Railway Application Default Credentials, WebSocket Origin and Firebase project/database binding.
-- Firebase App Check client token integration (backend enforcement remains disabled).
-- One-replica Railway staging and real two-device ranked match, disconnect/abort and retry testing.
-- Ranked feature flags remain false; no production ranked matches or rating updates should be accepted yet.
+## Remaining deployment / production gates
+
+- [ ] Deploy rules to the named database using `firebase deploy --config firebase.deploy.json --project ai-studio-applet-webapp-b8f8f --only firestore`, and independently verify deployment.
+- [ ] Configure Railway Application Default Credentials for Firebase Admin Auth/App Check and the named Firestore database. No service-account key is committed.
+- [ ] Integrate browser App Check token retrieval before setting FIREBASE_APP_CHECK_REQUIRED=true.
+- [ ] Keep one active Railway replica while room/ticket state remains process-local.
+- [ ] Run staging tests with two real devices: authenticated ticket exchange, legal match, replay result, one immutable rating ledger, disconnect/abort, and retries.
+- [ ] Confirm ranked flags remain false until all staging gates pass.
+
+**Conclusion:** source, unit tests and Emulator tests pass on the verified commit. Ranked beta is not yet production-ready because named-database Rules deployment, Railway credentials/App Check and real staging validation remain outstanding.
