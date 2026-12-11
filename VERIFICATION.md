@@ -39,10 +39,10 @@ The Admin backend Emulator integration test creates a deterministic legal winnin
 ## Remaining deployment / production gates
 
 - [ ] Review current production Firestore Rules and deploy to the named database with: firebase deploy --config firebase.deploy.json --project ai-studio-applet-webapp-b8f8f --only firestore:ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a. Independently verify the deployment.
-- [ ] Configure Railway Application Default Credentials for Firebase Admin Auth/App Check and the named Firestore database. No service-account key is committed.
+- [ ] Only if ranked is resumed: choose a trusted Node.js backend host and configure Application Default Credentials for Firebase Admin Auth/App Check and the named Firestore database. No service-account key is committed.
 - [ ] Integrate browser App Check token retrieval before setting FIREBASE_APP_CHECK_REQUIRED=true.
-- [ ] Keep one active Railway replica while room/ticket state remains process-local.
+- [ ] Keep one active Node.js server process while room/ticket state remains process-local.
 - [ ] Run staging tests with two real devices: authenticated ticket exchange, legal match, replay result, one immutable rating ledger, disconnect/abort and retries.
 - [ ] Keep ranked feature flags false until all staging gates pass.
 
-**Conclusion:** source, unit tests and Emulator tests pass on the final PR HEAD. Ranked beta is not yet production-ready because named-database Rules deployment, Railway credentials/App Check and real staging validation remain outstanding.
+**Conclusion:** source, unit tests and Emulator tests pass on the final PR HEAD. The GitHub Pages + Firebase Client SDK deployment does not include a WebSocket or Admin backend. Ranked beta remains disabled; any future ranked release needs a selected trusted Node.js host, named-database Rules deployment, secure ADC/App Check and real staging validation.
