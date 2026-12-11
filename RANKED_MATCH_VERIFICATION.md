@@ -1,147 +1,136 @@
-# Ranked Match Verification & Rating Ledger Specification
+# Ranked Match Verification & Rating Ledger
 
-**Project:** `diaryofagianna/cocangua`  
-**Status:** Design specification; ranked mode is not enabled.  
-**Scope:** Trusted match lifecycle, deterministic result verification, immutable rating ledger, and Firestore trust boundaries.
+**Project:** diaryofagianna/cocangua  
+**Implementation status:** Backend code is present on security/audit-hardening-v3; ranked production release remains disabled pending Emulator/staging/deployment verification.  
+**Feature flags:** FIREBASE_ADMIN_ENABLED=false, RANKED_MATCHES_ENABLED=false by default.
 
-## 1. Security invariants
+## 1. Trust boundaries and invariants
 
-1. The client never chooses `winnerUid`, `ratingDelta`, `rating`, `isRanked`, or a final match status.
-2. A ranked participant is identified by a Firebase UID derived from a verified Firebase ID token. A client-supplied UID or public `clientId` is never an identity credential.
-3. Only trusted backend code using Firebase Admin SDK may create or change ranked match, event, result, ledger, and ranked-entry documents. Admin SDK bypasses Firestore Security Rules; IAM, secret handling, input validation, and server authorization are mandatory.
-4. Every accepted action is validated against the shared versioned rules engine on the server before state is broadcast or acknowledged.
-5. A completed result is derived by replaying the server event stream, not from a client result payload.
-6. A match contributes rating at most once. `ratingLedger/{matchId}` is the idempotency record and is immutable after creation.
-7. Legacy `leaderboard/{uid}`, `users/{uid}` counters, localStorage stats, and `matches/{matchId}` are historical/self-reported data. None may seed or modify ranked rating.
+1. Client payloads never determine winnerUid, ratingDelta, rating values, event sequence, match status, or ranked eligibility.
+2. Firebase UID is derived only from a verified Firebase ID token. Public clientId, display names, room codes and client-provided UIDs are not authentication.
+3. The server validates each action against src/game/rules.ts before it is persisted and broadcast.
+4. The server-generated dice values and all accepted game transitions are persisted as an ordered event stream before the resulting state is published.
+5. A result is accepted only after the server replays the persisted event stream using the pinned rules version and independently derives the winner.
+6. A match's rating is applied at most once. ratingLedger/{matchId} is the idempotency record and must never be edited in place.
+7. Legacy leaderboard/{uid}, casual profile counters, localStorage statistics and client-reported matches/{matchId} are not ranked inputs.
 
-## 2. Ranked eligibility policy
+## 2. Current implementation
 
-For the first ranked release:
+### Identity and WebSocket ticket
 
-- Require 2–4 distinct, authenticated, email-verified human participants; one UID per occupied seat.
-- Reject bot, AI, local/pass-and-play, spectator-only, duplicate-account seats, and matches with fewer than two eligible human UIDs.
-- Ranked eligibility is assigned by trusted matchmaking/backend policy. Ignore any client-supplied `ranked` or `isRanked` field.
-- Keep ranked disabled until the server has a verified Firebase identity path, durable event persistence, a working finalizer, deployed Firestore Rules, and passing emulator tests.
-- An incomplete match, invalid event stream, unresolvable reconnect, or unsupported rules version is `aborted`/`rejected` and receives no rating change. Forfeit policy is deferred rather than inferred from disconnects.
+- Firebase Admin Auth calls verifyIdToken(idToken, true), including token-revocation checking, and requires email_verified === true.
+- App Check verification is available on the backend. It is optional by default because the browser client does not yet attach X-Firebase-AppCheck; keep FIREBASE_APP_CHECK_REQUIRED=false until that client integration is shipped and tested.
+- POST /api/ws-ticket accepts Authorization: Bearer <Firebase ID token> and issues a 256-bit random hexadecimal ticket with a 60-second lifetime and Cache-Control: no-store.
+- A ticket is single-use and is consumed in the WebSocket's first auth:ticket frame. The server binds the resulting UID to that connection and seat.
+- Ticket issuance is limited to 10 per UID per 60 seconds, with a 10,000 active-ticket process cap.
+- The private seat resumeToken remains a reconnect credential, not an identity token. When the seat is already bound to a UID, recovery must present a ticket for the same UID.
 
-## 3. Authentication boundary
+**Operational constraint:** the ticket registry and multiplayer room state are in process memory. Run exactly one active Railway server replica for ranked play. Do not enable autoscaling or multiple instances until room ownership, ticket consumption and state coordination are moved to shared infrastructure. A restart aborts unfinished in_progress ranked matches because their room state is not persisted.
 
-1. Browser client signs in through Firebase Authentication.
-2. Client obtains a Firebase ID token and App Check token.
-3. HTTPS ticket endpoint verifies the ID token with Admin SDK `verifyIdToken()`; verify `email_verified` and derive UID from the decoded token. Verify App Check separately when enforcement is enabled.
-4. Backend issues a cryptographically random, single-use WebSocket ticket, short-lived (target <= 60 seconds), bound to UID and intended room/match. Do not put Firebase ID tokens in WebSocket URLs or logs.
-5. Client presents the ticket in its first WebSocket frame. Consume it once, bind the socket to the verified UID and participant seat, then reject unauthenticated/expired/replayed tickets.
-6. Existing private `resumeToken` remains a seat-recovery credential only. It is not a Firebase identity token and cannot authorize a ranked result.
+### Ranked eligibility
 
-The browser WebSocket API does not provide a general custom Authorization-header option. A short-lived first-frame ticket avoids putting a long-lived Firebase token in a URL.
+Ranked can be started only when both server flags are enabled:
 
-## 4. Firestore data model
+- FIREBASE_ADMIN_ENABLED=true
+- RANKED_MATCHES_ENABLED=true
 
-| Path | Purpose | Client access |
+The host's request is not enough to make a match ranked. The server independently requires 2–4 distinct verified UIDs, one UID per active human seat, and rejects bots, empty seats, duplicate accounts and non-human controls. Ranked is not exposed as a public UI mode in this change; the server-side gate is deliberately closed by default.
+
+### Event persistence
+
+Implemented in src/server/rankedService.ts:
+
+- rankedMatches/{matchId} stores participants, UID-to-seat mapping, rules version, initial state/hash, current sequence, last event hash and authoritative snapshot.
+- rankedMatches/{matchId}/events/{seq} stores each accepted action with a padded monotonic sequence, actor UID/seat, action, rules version, server time, previous hash, resulting-state hash and event hash.
+- Each append transaction checks match status, actor/seat binding, expected sequence and command idempotency. It atomically creates the event and command receipt and advances the match snapshot.
+- commandId is unique per actor and match. Reusing it for a different intent is rejected; retrying a roll uses the original client intent hash, not a fresh server dice draw.
+- Dice are generated by the server using cryptographic randomness. A roll event stores the actual dice values. Move events store the validated move. Automatic NO_MOVES resolution is also recorded.
+- Hashes are SHA-256 over a stable canonical serialization, chained to the previous event. This detects accidental/tamper changes to persisted events but is not a substitute for trusted server execution.
+
+### Replay verification
+
+When the rules engine reaches GAME_OVER, the server marks the match verification_pending and replays all events from the stored initial state:
+
+1. Validate complete and contiguous sequence numbers.
+2. Validate the previous-hash chain and each event digest.
+3. Check rules version, actor UID-to-seat mapping and active turn.
+4. Apply each event through applyRoll, applyMove and resolveNoMoves.
+5. Compare each deterministic state hash to the persisted result hash.
+6. Derive the winner from the replayed final state and map that seat to the stored Firebase UID.
+7. Reject the result if any event, sequence, version, hash, final state or winner check fails.
+
+The server does not accept a client-supplied winner or final score.
+
+### Atomic rating ledger
+
+A successful replay enters one Firestore transaction:
+
+- Re-read the match, result and ledger to ensure the match is still pending with the exact verified final sequence/hash.
+- If ratingLedger/{matchId} already exists, return its prior result without applying any increments.
+- Read all participant season entries, defaulting new players to rating 1000.
+- Calculate all rating deltas from that same before-state.
+- Create matchResults/{matchId} and ratingLedger/{matchId}.
+- Update every participant's rankedSeasons/{seasonId}/entries/{uid}.
+- Transition the match to rated.
+
+A crash after the final event but before rating application is handled by startup recovery and a 30-second scan of verification_pending matches. An already-rated match remains idempotent.
+
+### Rating algorithm: elo-multi-v1
+
+- Initial rating: 1000.
+- K-factor: 32.
+- Player count: 2–4.
+- Winner scores 1 against every opponent. As the current game does not produce a complete finishing order, all non-winners are treated as tied (0.5 against one another).
+- Pairwise expected score: E_ij = 1/(1+10^((R_j-R_i)/400)).
+- Player delta: Delta_i = 32/(n-1) * sum for each j != i of (S_ij-E_ij).
+- Deltas are rounded deterministically and any rounding residual is allocated so that the total change for the match is exactly zero.
+- Algorithm version and before/delta/after values are recorded in the ledger. A future placement-aware scoring model requires a new algorithm version and season policy.
+
+## 3. Firestore collections and client permissions
+
+| Path | Purpose | Client permissions |
 |---|---|---|
-| `rankedMatches/{matchId}` | Authoritative match lifecycle and snapshot metadata | Participant get only; no list or writes |
-| `rankedMatches/{matchId}/events/{seq}` | Append-only server-accepted event stream | No read or write |
-| `matchResults/{matchId}` | Verified immutable outcome | Participant get only; no list or writes |
-| `ratingLedger/{matchId}` | One immutable rating application per match | No read or write |
-| `rankedSeasons/{seasonId}/entries/{uid}` | Public server-owned rating and season stats | Public read; no client writes |
-| `leaderboard/{uid}` | Legacy unverified board retained for backward-compatible reads | Public read; all client writes denied |
-| `matches/{matchId}` | Personal client-reported history only | Owner-scoped read; create must declare `client_reported` and `rankedEligible: false` |
+| rankedMatches/{matchId} | Authoritative lifecycle/snapshot | Participant get only |
+| rankedMatches/{matchId}/events/{seq} | Accepted event log | No read or write |
+| rankedMatches/{matchId}/commands/{commandHash} | Idempotency receipts | No read or write |
+| matchResults/{matchId} | Verified immutable result | Participant get only |
+| ratingLedger/{matchId} | Immutable rating application | No read or write |
+| rankedSeasons/{seasonId}/entries/{uid} | Public ranked leaderboard entry | Public read only |
+| leaderboard/{uid} | Legacy unverified board | Public read only; all client writes denied |
+| matches/{matchId} | Personal client-reported history | Owner-scoped read; client create only when marked non-ranked |
 
-### Match document
+The app's named database is ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a. firebase.json now associates the same Rules file with both that named database and (default), so the emulator and Firebase CLI have an explicit ruleset for both. The production backend uses the stable @google-cloud/firestore Node client with the configured databaseId; Firebase Admin Auth and App Check use Application Default Credentials.
 
-Suggested fields:
+Admin/server libraries bypass Firestore Security Rules. Production service-account or workload credentials must be provided through Railway secrets/ADC and never committed to Git. Backend IAM must restrict access to the intended project/database.
 
-```json
-{
-  "matchId": "server-generated-id",
-  "seasonId": "season-2026-01",
-  "status": "in_progress",
-  "rulesVersion": "cocangua-rules-v1",
-  "participantUids": ["uid-a", "uid-b"],
-  "seatToUid": { "3": "uid-a", "0": "uid-b" },
-  "createdAt": "server timestamp",
-  "startedAt": "server timestamp",
-  "lastSeq": 18,
-  "lastEventHash": "sha256-hex",
-  "serverVersion": "git-commit"
-}
-```
+## 4. Release configuration
 
-Allowed lifecycle: `waiting -> in_progress -> verification_pending -> rated`; terminal alternatives are `aborted` and `rejected`. No client may set lifecycle fields.
+Example server configuration (keep ranked disabled until all gates pass):
 
-### Event document
+    FIREBASE_ADMIN_ENABLED=false
+    FIREBASE_PROJECT_ID=ai-studio-applet-webapp-b8f8f
+    FIRESTORE_DATABASE_ID=ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a
+    FIREBASE_APP_CHECK_REQUIRED=false
+    RANKED_MATCHES_ENABLED=false
+    RANKED_SEASON_ID=season-2026-12
 
-Each server-accepted event contains `seq`, `commandId`, `actorUid`, `eventType`, canonical validated action, server-generated dice where relevant, `rulesVersion`, `occurredAt`, and `previousHash`/`eventHash`. The server assigns sequence and timestamp. Client-provided post-game winner/rating values are never authoritative.
+On Railway, set up ADC using a mounted service credential file or supported workload credentials; set GOOGLE_APPLICATION_CREDENTIALS to that mounted file path if using a service-account file. Do not add the JSON key to the repository or frontend build variables.
 
-Use a unique `commandId` per player command. A repeated command ID returns the original acknowledgement and does not advance state. Sequence compare-and-set prevents stale concurrent moves. Persist the event and updated snapshot durably before acknowledging/broadcasting the action as accepted.
+## 5. Test coverage and remaining release gates
 
-Hash formula: SHA-256 over the previous event hash plus a stable canonical serialization of the new server event. This makes tampering detectable; it is not a substitute for a trusted server or replay verification.
+Automated unit coverage is included for Firebase token/revocation verification, verified-email enforcement, optional App Check, one-use ticket behavior and rate limits, and zero-sum multiplayer Elo. The Firestore Emulator suite targets the app's actual named database and tests public legacy reads, denial of all legacy leaderboard client writes, public ranked-entry reads, participant-only match/result reads, event/ledger privacy, and untrusted personal-history flags. A backend Emulator integration test creates a ranked match, appends and replays a winning move, tests command retry/payload-reuse handling, races two finalizers, and asserts exactly one rating increment per participant.
 
-### Verified result and rating ledger
+Ranked beta must remain disabled until every item below passes:
 
-`matchResults/{matchId}` includes `participantUids`, `winnerUid`, `rulesVersion`, `eventCount`, `finalEventHash`, `verificationStatus: "verified"`, `verifiedAt`, and `verifierVersion`.
+- [ ] CI TypeScript/build/unit tests pass on the final branch head.
+- [ ] Firestore Rules Emulator tests pass against the app's named database and the (default) database.
+- [ ] Ranked backend Emulator transaction/replay tests pass, including concurrent finalization and duplicate command behavior.
+- [ ] Deploy the updated Firestore Rules to the actual named production database and verify deployment in Firebase Console/CLI output. Do not assume editing firebase.json deployed anything.
+- [ ] Configure Railway ADC/service credentials and confirm backend is connected to the intended project and named database.
+- [ ] Integrate Firebase App Check token retrieval in the browser before setting FIREBASE_APP_CHECK_REQUIRED=true.
+- [ ] Run one Railway instance only; verify WebSocket Origin allowlist, authenticated ticket exchange, two-device ranked test and disconnect/abort behavior.
+- [ ] Confirm a completed staging match creates exactly one verified result, one immutable ledger, and one zero-sum rating update per participant.
+- [ ] Confirm bot/local/casual/duplicate-UID matches are rejected by the backend.
+- [ ] Add operational monitoring/review for rejected replays, aborted matches and repeated ticket failures.
 
-`ratingLedger/{matchId}` has exactly one document per rated match. It includes `matchId`, `seasonId`, `algorithmVersion: "elo-multi-v1"`, `appliedAt`, and a participant array containing `uid`, `ratingBefore`, `ratingDelta`, `ratingAfter`, and `outcomeScore`. It is immutable; corrections use a separately audited adjustment, never overwrite the original entry.
-
-A ranked season entry includes `uid`, `displayName`, `rating`, `matchesPlayed`, `wins`, `losses`, `seasonId`, `algorithmVersion`, and `updatedAt`. Do not copy casual `wins/gamesPlayed/kicks` into this document.
-
-## 5. Match verification algorithm
-
-1. Create the match server-side after eligibility checks; freeze participant UIDs, seats, dice mode, season, and rules version.
-2. For every action, validate socket-to-UID-to-seat ownership, match status, current turn, expected sequence, unique command ID, phase, and legal move via `getLegalMoves()`/`applyMove()`.
-3. Generate dice only on the server with cryptographic randomness. Persist exact dice values as server events. Record no-move resolution and server automation as events too.
-4. Append each accepted event with a monotonic sequence and hash linkage. Reject client-supplied state snapshots or event sequence numbers as authoritative input.
-5. When the server rules engine reaches `GAME_OVER`, mark `verification_pending`; freeze further gameplay commands.
-6. Replay the complete event stream from the canonical initial state using the pinned `rulesVersion`. Confirm sequence continuity, hash chain, participant mapping, every dice/action transition, final state, and winner UID.
-7. Only if replay and final-state checks pass, commit the verified result and rating ledger in the rating transaction. Otherwise mark `rejected` and retain evidence for review without changing ratings.
-
-Do not rate solely from a WebSocket `won` broadcast or a client `game:finished` message.
-
-## 6. Rating algorithm v1: multiplayer Elo
-
-Use versioned `elo-multi-v1` for 2–4 eligible human participants. Initial rating is 1000; K-factor is 32. Because the current game ends as soon as one player wins and does not establish a complete finishing order, treat all non-winners as tied with each other for this initial version.
-
-For each pair (i,j):
-
-- Expected score: (E_{ij} = 1 / (1 + 10^{(R_j-R_i)/400})).
-- Actual score (S_{ij}): 1 if (i) is the winner and (j) is not; 0 if (j) is the winner and (i) is not; 0.5 when both are non-winners.
-- Raw delta: (Delta_i^* = rac{32}{n-1}sum_{j 
-e i}(S_{ij}-E_{ij})).
-- Round raw deltas to integers, then distribute any rounding residual so deltas sum exactly to zero. For a positive residual, add points in descending order of (raw-rounded); for a negative residual, subtract in ascending order. Resolve ties by ascending UID.
-- New rating: (R_i' = R_i + Delta_i).
-
-Record the algorithm version and all before/delta/after values in the ledger. A future rule that distinguishes 2nd/3rd/4th place must use a new algorithm version and explicit season/migration policy.
-
-## 7. Atomic rating application and idempotency
-
-Replay verification runs before the transaction and returns a verified result bound to the match's exact `lastSeq` and `lastEventHash`. The final Firestore transaction must:
-
-1. Read match status and ensure it is `verification_pending` with the same frozen sequence/hash.
-2. Read `ratingLedger/{matchId}`; if it exists, return the previously applied outcome with no writes.
-3. Read every participant's season entry (or use rating 1000 for a new account).
-4. Compute all rating deltas from the same before-state using `elo-multi-v1`.
-5. Create `matchResults/{matchId}`, create `ratingLedger/{matchId}`, update all `rankedSeasons/{seasonId}/entries/{uid}`, and transition match to `rated` in one atomic transaction.
-6. Never allow a retry to increment counters twice. Match ID is the stable idempotency key; a retry after an ambiguous network failure must read the existing ledger.
-
-Do not acknowledge rating application until the transaction commits.
-
-## 8. Client-visible API contract
-
-Client may send only roll/move commands with `matchId`, unique `commandId`, and `expectedSeq`. It must not send `winnerUid`, `rating`, `ratingDelta`, `rankedEligible`, `eventHash`, or a post-game state assertion.
-
-Backend owns authentication, seat-to-UID mapping, event sequence, dice, rules state, completion status, event log, replay verification, results, and rating ledger. Clients have read-only leaderboard access for the active season.
-
-## 9. Release gates
-
-- [ ] Firebase Admin SDK configured on trusted server using a managed secret; no service-account key committed to Git.
-- [ ] Firebase ID-token verification, App Check policy, and one-time WebSocket ticket flow implemented/tested.
-- [ ] Ranked room eligibility enforced by UID; bots/local/casual rooms rejected.
-- [ ] Durable event log, sequence/idempotency checks, server dice persistence, and replay verifier implemented.
-- [ ] Atomic result + rating-ledger transaction implemented and concurrency-tested.
-- [ ] Firestore Rules deployed; client leaderboard writes denied; ranked results/ledger server-only.
-- [ ] Firestore Emulator tests prove denied client writes and permitted participant/public reads.
-- [ ] Adversarial tests cover forged winner, stale/duplicate command, event tampering, double finalization, concurrent rating application, disconnect/abort, and old rules version.
-- [ ] Staging matches replay correctly and rating totals remain zero-sum over a season.
-- [ ] Legacy leaderboard is labelled unverified and excluded from ranked rating seed.
-
-**Implementation boundary:** this repository change closes client leaderboard writes and marks client-reported history as non-ranked. It does not yet add Admin SDK persistence, one-time tickets, replay verification, or rating transactions. Do not enable ranked beta until all remaining gates pass.
+**Release decision:** ranked mode remains disabled. The code is integrated, but live Rules deployment, Railway ADC, Emulator CI on the latest commit and staging verification are not yet confirmed.
