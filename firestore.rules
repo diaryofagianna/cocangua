@@ -233,7 +233,10 @@ service cloud.firestore {
     // Admin SDK writes bypass Rules and must only be performed by trusted backend code.
     match /leaderboard/{userId} {
       allow get: if isValidId(userId);
-      allow list: if request.query.limit != null && request.query.limit <= 25;
+      allow list: if request.query.limit != null
+        && request.query.limit <= 25
+        && resource.data.gamesPlayed is int
+        && resource.data.gamesPlayed >= 0;
       allow write: if false;
     }
 
