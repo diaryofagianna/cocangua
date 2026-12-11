@@ -7,7 +7,17 @@
 3. **Immutable Match History**: A `matches/{matchId}` document can only be created by its verified owner (`ownerUid == request.auth.uid`) with `playedAt == request.time`, bounded `participantNames` (2 to 4 strings), valid `mode` and `diceMode`, and cannot be modified after creation (`update` denied). Owners may delete only their own records if needed.
 4. **Strict Keys & Types**: Every write enforces `keys().hasAll(...)` and `keys().hasOnly(...)` on create, `affectedKeys().hasOnly(...)` on update, string `.size()` limits, and `isValidId()` on path variables.
 
-## 2. The "Dirty Dozen" Adversarial Payloads
+## 2. Multiplayer Session Security
+
+- A room code is an invitation identifier, not proof of an existing player's identity.
+- `clientId` remains visible in room snapshots for UI state, but it is never sufficient to resume an occupied seat.
+- Each occupied seat has a 256-bit cryptographically random bearer token. The server returns it only in the direct `room:joined` response, does not include it in room snapshots, and compares it in constant time when a client attempts to resume that seat.
+- A successful resume closes the previous WebSocket for that client ID. Messages from superseded sockets and their later close events cannot mutate the active seat connection.
+- Explicitly leaving a room invalidates that seat's resume token. Unexpected disconnects retain it for the reconnect grace period.
+- Set `WEBSOCKET_ALLOWED_ORIGINS` to a comma-separated exact-origin allowlist in production. If no allowlist is configured (or it contains `*`), any browser Origin is accepted. Missing Origin headers are permitted for native clients; Origin checks are defense in depth, not authentication.
+- Per-connection WebSocket messages are limited to 40 per second; the in-memory server refuses creation after 500 active rooms. The existing 16 KiB WebSocket payload limit remains in effect.
+
+## 3. The "Dirty Dozen" Adversarial Payloads
 
 1. Unauthenticated read/write to `users/{uid}` -> `PERMISSION_DENIED`
 2. Cross-user read (`get`) on `users/other_uid` -> `PERMISSION_DENIED`
