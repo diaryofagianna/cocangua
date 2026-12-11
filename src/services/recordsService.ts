@@ -84,7 +84,6 @@ export async function syncUserProfileOnLogin(
   favoriteCharacter: CharacterId
 ): Promise<CloudUserProfile> {
   const userPath = `users/${user.uid}`;
-  const boardPath = `leaderboard/${user.uid}`;
 
   let existingSnap;
   try {
@@ -132,19 +131,6 @@ export async function syncUserProfileOnLogin(
         doc(db, 'users', user.uid),
         {
           ...synced,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
-      batch.set(
-        doc(db, 'leaderboard', user.uid),
-        {
-          uid: user.uid,
-          displayName: synced.displayName,
-          favoriteCharacter: synced.favoriteCharacter,
-          gamesPlayed: synced.gamesPlayed,
-          wins: synced.wins,
-          kicks: synced.kicks,
           updatedAt: serverTimestamp(),
         },
         { merge: true }
@@ -198,20 +184,6 @@ export async function syncUserProfileOnLogin(
     handleFirestoreError(error, OperationType.CREATE, userPath);
   }
 
-  try {
-    await setDoc(doc(db, 'leaderboard', user.uid), {
-      uid: user.uid,
-      displayName: created.displayName,
-      favoriteCharacter: created.favoriteCharacter,
-      gamesPlayed: created.gamesPlayed,
-      wins: created.wins,
-      kicks: created.kicks,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, boardPath);
-  }
-
   writePlayerProfile({
     displayName: created.displayName,
     botDifficulty: created.botDifficulty,
@@ -229,33 +201,19 @@ export async function saveCloudProfilePreferences(
   favoriteCharacter: CharacterId
 ): Promise<void> {
   const cleanName = clampDisplayName(profile.displayName || user.displayName, 'Người chơi');
-  const gamesPlayed = Math.max(0, Math.min(1000000, Math.floor(profile.gamesPlayed)));
-  const wins = Math.max(0, Math.min(gamesPlayed, Math.floor(profile.wins)));
-  const kicks = Math.max(0, Math.min(10000000, Math.floor(profile.kicks)));
-
   const userPath = `users/${user.uid}`;
+
   try {
-    const batch = writeBatch(db);
-    batch.update(doc(db, 'users', user.uid), {
-      displayName: cleanName,
-      botDifficulty: profile.botDifficulty,
-      favoriteCharacter,
-      updatedAt: serverTimestamp(),
-    });
-    batch.set(
-      doc(db, 'leaderboard', user.uid),
+    await setDoc(
+      doc(db, 'users', user.uid),
       {
-        uid: user.uid,
         displayName: cleanName,
+        botDifficulty: profile.botDifficulty,
         favoriteCharacter,
-        gamesPlayed,
-        wins,
-        kicks,
         updatedAt: serverTimestamp(),
       },
       { merge: true }
     );
-    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, userPath);
   }
@@ -315,6 +273,8 @@ export async function recordCompletedCloudMatch(params: {
     playerKicks: safeKicks,
     turns: safeTurns,
     participantNames: cleanParticipants,
+    integrity: 'client_reported',
+    rankedEligible: false,
     playedAt: serverTimestamp(),
   };
 
@@ -330,19 +290,6 @@ export async function recordCompletedCloudMatch(params: {
       kicks: totalKicks,
       updatedAt: serverTimestamp(),
     });
-    batch.set(
-      doc(db, 'leaderboard', user.uid),
-      {
-        uid: user.uid,
-        displayName: cleanName,
-        favoriteCharacter,
-        gamesPlayed,
-        wins,
-        kicks: totalKicks,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `matches/${matchRef.id}`);
