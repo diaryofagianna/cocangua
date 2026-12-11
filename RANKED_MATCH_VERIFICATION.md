@@ -122,10 +122,10 @@ Automated unit coverage is included for Firebase token/revocation verification, 
 
 Ranked beta must remain disabled until every item below passes:
 
-- [x] GitHub Actions run #69 passes TypeScript, production build, 33 unit/game/multiplayer/security tests, 5 Firestore Rules Emulator tests and 1 ranked Admin transaction/replay Emulator test: https://github.com/diaryofagianna/cocangua/actions/runs/48786263373.
+- [x] GitHub Actions run #75 on final PR HEAD 634a7074 passes TypeScript, production build, 33 unit/game/multiplayer/security tests, 5 Firestore Rules Emulator tests and 1 ranked Admin transaction/replay Emulator test: https://github.com/diaryofagianna/cocangua/actions/runs/48787494151.
 - [x] Firestore Rules Emulator tests pass against the (default) emulator database using the production firestore.rules source. Firestore Emulator v1.22 does not yet support named multi-database testing.
 - [x] Ranked backend Emulator transaction/replay tests pass, including concurrent finalization, duplicate command and roll retry behavior, tamper rejection and exactly-once rating updates.
-- [ ] Deploy the updated Firestore Rules to the actual named production database using `firebase deploy --config firebase.deploy.json --project ai-studio-applet-webapp-b8f8f --only firestore`, then verify deployment in Firebase Console/CLI output. Do not assume editing a config file deployed anything.
+- [ ] Deploy the updated Firestore Rules to the actual named production database using `firebase deploy --config firebase.deploy.json --project ai-studio-applet-webapp-b8f8f --only firestore:ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a`, then verify deployment in Firebase Console/CLI output. Do not assume editing a config file deployed anything.
 - [ ] Configure Railway ADC/service credentials and confirm backend is connected to the intended project and named database.
 - [ ] Integrate Firebase App Check token retrieval in the browser before setting FIREBASE_APP_CHECK_REQUIRED=true.
 - [ ] Run one Railway instance only; verify WebSocket Origin allowlist, authenticated ticket exchange, two-device ranked test and disconnect/abort behavior.
