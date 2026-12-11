@@ -22,9 +22,9 @@ test('legacy leaderboard is client-readable but no client document write remains
 
 test('cloud profile career counters remain immutable to client writes', () => {
   const users = findRuleBlock('match /users/{userId}');
-  assert.match(users, /incoming\(\)\.gamesPlayed == 0/);
-  assert.match(users, /incoming\(\)\.wins == 0/);
-  assert.match(users, /incoming\(\)\.kicks == 0/);
+  assert.doesNotMatch(users, /incoming\(\)\.gamesPlayed == 0/);
+  assert.doesNotMatch(users, /incoming\(\)\.wins == 0/);
+  assert.doesNotMatch(users, /incoming\(\)\.kicks == 0/);
   assert.match(users, /incoming\(\)\.gamesPlayed == existing\(\)\.gamesPlayed/);
   assert.match(users, /incoming\(\)\.wins == existing\(\)\.wins/);
   assert.match(users, /incoming\(\)\.kicks == existing\(\)\.kicks/);
