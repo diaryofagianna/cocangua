@@ -71,6 +71,7 @@ export interface RankedBackend {
   }): Promise<RankedAppendResult>;
   verifyAndRateMatch(matchId: string): Promise<RankedFinalizationResult>;
   recoverPendingMatches(): Promise<{ processed: number; failed: number }>;
+  abortOrphanedInProgressMatches(): Promise<number>;
   abortMatch(matchId: string, reason: string): Promise<void>;
 }
 
@@ -588,6 +589,28 @@ export function createRankedBackend(dependencies: {
     return { processed, failed };
   }
 
+  async function abortOrphanedInProgressMatches(): Promise<number> {
+    const inProgress = await firestore.collection('rankedMatches')
+      .where('status', '==', 'in_progress')
+      .limit(500)
+      .get();
+    let aborted = 0;
+    for (const document of inProgress.docs) {
+      const updated = await firestore.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(document.ref);
+        if (!snapshot.exists || snapshot.data()!.status !== 'in_progress') return false;
+        transaction.update(document.ref, {
+          status: 'aborted',
+          abortReason: 'server restarted before match completion',
+          abortedAt: FieldValue.serverTimestamp(),
+        });
+        return true;
+      });
+      if (updated) aborted += 1;
+    }
+    return aborted;
+  }
+
   async function abortMatch(matchId: string, reason: string): Promise<void> {
     const matchRef = firestore.collection('rankedMatches').doc(matchId);
     await firestore.runTransaction(async (transaction) => {
@@ -611,6 +634,7 @@ export function createRankedBackend(dependencies: {
     appendEvent,
     verifyAndRateMatch,
     recoverPendingMatches,
+    abortOrphanedInProgressMatches,
     abortMatch,
   };
 }
