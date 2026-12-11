@@ -131,8 +131,6 @@ service cloud.firestore {
           'playerKicks',
           'turns',
           'participantNames',
-          'integrity',
-          'rankedEligible',
           'playedAt'
         ])
         && data.keys().hasOnly([
@@ -151,6 +149,14 @@ service cloud.firestore {
           'rankedEligible',
           'playedAt'
         ])
+        && (
+          !data.keys().hasAny(['integrity', 'rankedEligible'])
+          || (
+            data.keys().hasAll(['integrity', 'rankedEligible'])
+            && data.integrity == 'client_reported'
+            && data.rankedEligible == false
+          )
+        )
         && data.ownerUid is string
         && data.ownerUid == request.auth.uid
         && data.mode in ['ai', 'local', 'online']
@@ -248,6 +254,9 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // Personal match history is always unverified and is never an input to rankings.
+    // Older deployed clients omit the two markers; newer clients must set both
+    // consistently if either is present.
     // Immutable match history scoped to ownerUid
     match /matches/{matchId} {
       allow get: if isValidId(matchId) && isSignedIn() && existing().ownerUid == request.auth.uid;
