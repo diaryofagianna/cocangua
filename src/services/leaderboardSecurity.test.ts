@@ -20,6 +20,22 @@ test('legacy leaderboard is client-readable but no client document write remains
   assert.match(findRuleBlock('match /leaderboard/{userId}'), /allow write: if false;/);
 });
 
+test('cloud profile career counters remain immutable to client writes', () => {
+  const users = findRuleBlock('match /users/{userId}');
+  assert.match(users, /incoming\(\)\.gamesPlayed == 0/);
+  assert.match(users, /incoming\(\)\.wins == 0/);
+  assert.match(users, /incoming\(\)\.kicks == 0/);
+  assert.match(users, /incoming\(\)\.gamesPlayed == existing\(\)\.gamesPlayed/);
+  assert.match(users, /incoming\(\)\.wins == existing\(\)\.wins/);
+  assert.match(users, /incoming\(\)\.kicks == existing\(\)\.kicks/);
+  assert.doesNotMatch(service, /batch\.update\(doc\(db, 'users'/);
+});
+
+test('completed client history is written independently of cloud profile counters', () => {
+  assert.match(service, /await setDoc\(matchRef, matchPayload\)/);
+  assert.doesNotMatch(service, /writeBatch\(db\)/);
+});
+
 test('client-created match history is explicitly non-ranked', () => {
   assert.match(service, /integrity: 'client_reported'/);
   assert.match(service, /rankedEligible: false/);
