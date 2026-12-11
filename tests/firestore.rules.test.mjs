@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test, { after, before } from 'node:test';
-import { initializeApp, deleteApp, type FirebaseApp } from 'firebase/app';
+import { initializeApp, deleteApp } from 'firebase/app';
 import {
   collection,
   connectFirestoreEmulator,
@@ -14,17 +14,16 @@ import {
   setDoc,
   terminate,
   updateDoc,
-  type Firestore,
+  // Emulator CI uses the single default database because Firestore Emulator does not yet support multiple databases.
 } from 'firebase/firestore';
 
 const projectId = 'demo-cocangua';
-const databaseId = 'ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a';
 const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080';
 const [host, rawPort] = emulatorHost.split(':');
 const port = Number(rawPort || 8080);
 const rules = await readFile(new URL('../firestore.rules', import.meta.url), 'utf8');
-const apps: FirebaseApp[] = [];
-const dbs: Firestore[] = [];
+const apps = [];
+const dbs = [];
 let appSequence = 0;
 
 function makeClient(identity?: string): Firestore {
@@ -33,7 +32,7 @@ function makeClient(identity?: string): Firestore {
     `rules-test-${identity ?? 'anonymous'}-${appSequence++}`,
   );
   apps.push(app);
-  const db = getFirestore(app, databaseId);
+  const db = getFirestore(app);
   connectFirestoreEmulator(db, host, port, {
     ...(identity === 'owner'
       ? { mockUserToken: 'owner' }
@@ -46,7 +45,7 @@ function makeClient(identity?: string): Firestore {
 }
 
 before(async () => {
-  // Guard against accidentally testing an unconfigured default database.
+  // The named production database has its own deploy config; the Emulator runs this same Rules file on (default).
   assert.ok(rules.includes('match /leaderboard/{userId}'));
 });
 
