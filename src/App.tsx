@@ -669,9 +669,9 @@ export default function App() {
       };
 
       ws.onclose = () => {
-        wsAuthPendingRef.current = false;
         setWsConnecting(false);
         if (wsRef.current === ws) {
+          wsAuthPendingRef.current = false;
           wsRef.current = null;
         }
         const roomToRecover = activeRoomCodeRef.current;
