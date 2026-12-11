@@ -279,6 +279,7 @@ test('WEBSOCKET_ALLOWED_ORIGINS enforces GitHub Pages origin and supports create
       roomCode,
       playerName: 'HostGHP',
       clientId: 'ghp_host_001',
+      resumeToken: created.resumeToken,
     });
     const restored = (await clientARestored.waitFor(
       (m) => m.type === 'room:joined'
@@ -286,6 +287,8 @@ test('WEBSOCKET_ALLOWED_ORIGINS enforces GitHub Pages origin and supports create
     assert.equal(restored.mySeat, 3);
     assert.equal(restored.room.status, 'PLAYING');
     assert.equal(restored.room.seats[3].connected, true);
+    assert.match(restored.resumeToken ?? '', /^[a-f0-9]{64}$/);
+    assert.notEqual(restored.resumeToken, created.resumeToken);
     assert.ok(restored.room.gameState);
   } finally {
     if (clientA) await clientA.close();
