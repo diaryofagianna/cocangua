@@ -131,6 +131,8 @@ service cloud.firestore {
           'playerKicks',
           'turns',
           'participantNames',
+          'integrity',
+          'rankedEligible',
           'playedAt'
         ])
         && data.keys().hasOnly([
@@ -145,6 +147,8 @@ service cloud.firestore {
           'playerKicks',
           'turns',
           'participantNames',
+          'integrity',
+          'rankedEligible',
           'playedAt'
         ])
         && data.ownerUid is string
@@ -180,6 +184,8 @@ service cloud.firestore {
         && data.participantNames[1].size() <= 24
         && (data.participantNames.size() < 3 || (data.participantNames[2] is string && data.participantNames[2].size() >= 1 && data.participantNames[2].size() <= 24))
         && (data.participantNames.size() < 4 || (data.participantNames[3] is string && data.participantNames[3].size() >= 1 && data.participantNames[3].size() <= 24))
+        && data.integrity == 'client_reported'
+        && data.rankedEligible == false
         && data.playedAt is timestamp;
     }
 
@@ -220,29 +226,12 @@ service cloud.firestore {
     }
 
     // Public non-PII leaderboard entries
+    // Legacy, self-reported statistics. Clients may read but never write.
+    // Admin SDK writes bypass Rules and must only be performed by trusted backend code.
     match /leaderboard/{userId} {
       allow get: if isValidId(userId);
       allow list: if resource.data.gamesPlayed is int && resource.data.gamesPlayed >= 0;
-      allow create: if isValidId(userId)
-        && isVerifiedUser()
-        && isOwner(userId)
-        && isValidLeaderboardEntry(incoming(), userId)
-        && incoming().updatedAt == request.time;
-      allow update: if isValidId(userId)
-        && isVerifiedUser()
-        && isOwner(userId)
-        && isValidLeaderboardEntry(incoming(), userId)
-        && incoming().uid == existing().uid
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName',
-          'favoriteCharacter',
-          'gamesPlayed',
-          'wins',
-          'kicks',
-          'updatedAt'
-        ]);
-      allow delete: if false;
+      allow write: if false;
     }
 
     // Immutable match history scoped to ownerUid
@@ -256,5 +245,32 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isValidId(matchId) && isVerifiedUser() && existing().ownerUid == request.auth.uid;
     }
+
+    // Ranked data is server-authoritative. Client SDK writes are never allowed.
+    match /rankedSeasons/{seasonId}/entries/{userId} {
+      allow get, list: if true;
+      allow write: if false;
+    }
+
+    match /rankedMatches/{matchId} {
+      allow get: if isSignedIn()
+        && request.auth.uid in resource.data.participantUids;
+      allow list, write: if false;
+    }
+
+    match /rankedMatches/{matchId}/events/{eventId} {
+      allow read, write: if false;
+    }
+
+    match /matchResults/{matchId} {
+      allow get: if isSignedIn()
+        && request.auth.uid in resource.data.participantUids;
+      allow list, write: if false;
+    }
+
+    match /ratingLedger/{matchId} {
+      allow read, write: if false;
+    }
+
   }
 }
