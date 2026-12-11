@@ -47,3 +47,20 @@
 - Verify public reads of ranked season entries and participant-only reads of match/result documents.
 - Verify client history writes with absent/forged integrity flags are denied; only `client_reported` and `rankedEligible: false` are accepted.
 - Emulator tests are required before live Rules deployment. Static source tests are regression guards, not a substitute for Rules runtime tests.
+
+
+## 6. Ranked backend implementation boundary
+
+The PR branch now contains the trusted backend path:
+
+- Firebase Admin Auth verifies Firebase ID tokens with revocation checking and requires verified email.
+- Optional App Check verification is supported; production enforcement remains off until the browser sends an App Check token.
+- A short-lived one-use WebSocket ticket is consumed in the first WebSocket frame and binds the socket to its Firebase UID.
+- Ranked room creation requires 2–4 distinct authenticated human UIDs and rejects bots/empty seats.
+- Server-owned dice, validated actions, automatic no-move transitions and resulting-state hashes are stored as ordered events.
+- The server replays the stream using the pinned shared rules engine before deriving the winner.
+- A Firestore transaction creates the verified result and immutable rating ledger and updates all season entries atomically. Concurrent finalize attempts are designed to be idempotent.
+
+The Firebase Admin SDK is used for Auth and App Check. Firestore persistence uses the stable Google Cloud Firestore Node client with Application Default Credentials and the app's explicit named database ID. Do not commit service-account credentials.
+
+**Deployment constraints:** room state and WebSocket tickets are currently process-local. Ranked must use one active Railway replica; multi-instance scaling is blocked until shared room/ticket coordination exists. Ranked flags remain false until Emulator CI passes, the rules are deployed to the named production database, ADC/App Check configuration is verified and one-replica staging tests pass.
