@@ -77,6 +77,7 @@ import {
 type AppScreen = 'PREGAME' | 'PLAYING' | 'PAUSED';
 
 const ACTIVE_ROOM_KEY = 'co_ca_ngua_active_room';
+const ROOM_RESUME_TOKEN_KEY = 'co_ca_ngua_room_resume_token';
 function getSocketUrl(): string {
   const configured = (import.meta.env.VITE_WS_URL as string | undefined)?.trim();
   if (configured) return configured;
@@ -546,6 +547,7 @@ export default function App() {
           setOnlineError(msg.message);
           if (activeRoomCodeRef.current && msg.message.includes(activeRoomCodeRef.current)) {
             activeRoomCodeRef.current = null;
+            window.sessionStorage.removeItem(ROOM_RESUME_TOKEN_KEY);
             setRoom(null);
             setWsReconnecting(false);
             updateRoomUrlParam(null);
@@ -558,6 +560,11 @@ export default function App() {
           updateRoomUrlParam(msg.roomCode);
           setRoom(msg.room);
           setMySeat(msg.mySeat);
+          if (msg.resumeToken) {
+            window.sessionStorage.setItem(ROOM_RESUME_TOKEN_KEY, msg.resumeToken);
+          } else {
+            window.sessionStorage.removeItem(ROOM_RESUME_TOKEN_KEY);
+          }
           setUnreadChat(0);
           if (msg.room.status === 'PLAYING') {
             setScreen('PLAYING');
@@ -625,6 +632,7 @@ export default function App() {
               roomCode: roomToRecover,
               playerName: playerNameRef.current || I18N[langRef.current].defaultOnlinePlayer,
               clientId,
+              resumeToken: window.sessionStorage.getItem(ROOM_RESUME_TOKEN_KEY) ?? undefined,
             });
           }, delay);
         }
@@ -653,6 +661,7 @@ export default function App() {
           roomCode: cleanCode,
           playerName: playerNameRef.current || I18N[langRef.current].defaultOnlinePlayer,
           clientId,
+          resumeToken: window.sessionStorage.getItem(ROOM_RESUME_TOKEN_KEY) ?? undefined,
         });
       } else {
         setPreGameScreen('ONLINE_ENTRY');
@@ -951,6 +960,7 @@ export default function App() {
       activeRoomCodeRef.current = null;
       setWsReconnecting(false);
       updateRoomUrlParam(null);
+      window.sessionStorage.removeItem(ROOM_RESUME_TOKEN_KEY);
       sendWs({ type: 'room:leave' });
       setRoom(null);
       setMySeat(null);
