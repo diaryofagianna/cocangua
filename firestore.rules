@@ -242,8 +242,9 @@ service cloud.firestore {
     match /leaderboards/{seasonId}/entries/{uid} {
       allow get: if isValidId(seasonId) && isValidId(uid);
       allow list: if isValidId(seasonId)
-        && request.query.limit != null
-        && request.query.limit <= 25;
+        && resource.data.rating is int
+        && resource.data.wins is int
+        && resource.data.matchesPlayed is int;
       allow create, update, delete: if false;
     }
 
@@ -261,12 +262,17 @@ service cloud.firestore {
 
     // Ranked data is server-authoritative. Client SDK writes are never allowed.
     match /rankedSeasons/{seasonId}/entries/{userId} {
-      allow get, list: if true;
+      allow get: if isValidId(seasonId) && isValidId(userId);
+      allow list: if isValidId(seasonId)
+        && request.query.limit != null
+        && request.query.limit <= 25;
       allow write: if false;
     }
 
     match /rankedMatches/{matchId} {
-      allow get: if isSignedIn()
+      allow get: if isValidId(matchId)
+        && isSignedIn()
+        && resource.data.participantUids is list
         && request.auth.uid in resource.data.participantUids;
       allow list, write: if false;
     }
@@ -276,7 +282,9 @@ service cloud.firestore {
     }
 
     match /matchResults/{matchId} {
-      allow get: if isSignedIn()
+      allow get: if isValidId(matchId)
+        && isSignedIn()
+        && resource.data.participantUids is list
         && request.auth.uid in resource.data.participantUids;
       allow list, write: if false;
     }
