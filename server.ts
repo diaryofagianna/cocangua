@@ -1,4 +1,6 @@
 import express from 'express';
+import { Buffer } from 'node:buffer';
+import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -12,7 +14,6 @@ import {
   chooseBotMove,
   createInitialGameState,
   resolveNoMoves,
-  rollDiceValues,
   type DiceMode,
   type GameState,
   type PlayerConfig,
@@ -40,11 +41,15 @@ interface ServerRoom {
   clients: Map<string, WebSocket>;
   timer: NodeJS.Timeout | null;
   updatedAt: number;
+  /** Private bearer tokens used only to resume an occupied seat. Never serialized in room snapshots. */
+  resumeTokens: Map<string, string>;
 }
 
 type AliveWebSocket = WebSocket & { isAlive?: boolean };
 
 const rooms = new Map<string, ServerRoom>();
+const MAX_ACTIVE_ROOMS = 500;
+const MAX_MESSAGES_PER_SECOND = 40;
 
 function isSeatIndex(val: unknown): val is SeatIndex {
   return val === 0 || val === 1 || val === 2 || val === 3;
@@ -55,11 +60,25 @@ function isSeatControl(val: unknown): val is SeatControl {
 }
 
 function sanitizeClientId(raw: unknown): string {
-  if (typeof raw !== 'string') return `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  if (typeof raw !== 'string') return `c_${randomBytes(16).toString('hex')}`;
   const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 36);
-  return cleaned.length >= 3
-    ? cleaned
-    : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  return cleaned.length >= 3 ? cleaned : `c_${randomBytes(16).toString('hex')}`;
+}
+
+function createResumeToken(): string {
+  return randomBytes(32).toString('hex');
+}
+
+function hasValidResumeToken(expected: string | undefined, supplied: unknown): boolean {
+  if (!expected || typeof supplied !== 'string') return false;
+  const expectedBytes = Buffer.from(expected, 'utf8');
+  const suppliedBytes = Buffer.from(supplied, 'utf8');
+  return expectedBytes.length === suppliedBytes.length && timingSafeEqual(expectedBytes, suppliedBytes);
+}
+
+function rollSecureServerDice(diceMode: DiceMode): number[] {
+  const count = diceMode === 'one' ? 1 : 2;
+  return Array.from({ length: count }, () => randomInt(1, 7));
 }
 
 function sanitizeName(raw: unknown, fallback: string): string {
@@ -71,10 +90,10 @@ function sanitizeName(raw: unknown, fallback: string): string {
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';
-  for (let i = 0; i < 6; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return rooms.has(code) ? generateRoomCode() : code;
+  do {
+    code = Array.from({ length: 6 }, () => chars[randomInt(0, chars.length)]).join('');
+  } while (rooms.has(code));
+  return code;
 }
 
 function sendToSocket(ws: WebSocket, msg: ServerToClientMessage): void {
@@ -177,7 +196,7 @@ function scheduleServerAutomation(room: ServerRoom): void {
     if (gs.phase === 'ROLL') {
       room.timer = setTimeout(() => {
         if (!room.gameState || room.status !== 'PLAYING') return;
-        const dice = rollDiceValues(room.gameState.diceMode);
+        const dice = rollSecureServerDice(room.gameState.diceMode);
         room.gameState = applyRoll(room.gameState, dice);
         broadcastRoom(room, 'rolled');
         scheduleServerAutomation(room);
@@ -326,19 +345,22 @@ export async function startServer(options: StartServerOptions = {}) {
 
   server.on('upgrade', (req, socket, head) => {
     const pathname = (req.url || '').split('?')[0];
-    if (pathname === '/ws') {
-      if (wsAllowedOrigins.length > 0) {
-        const reqOrigin = normalizeOrigin(req.headers.origin);
-        if (!reqOrigin || !wsAllowedOrigins.includes(reqOrigin)) {
-          socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-          socket.destroy();
-          return;
-        }
-      }
-      wss.handleUpgrade(req, socket, head, (ws) => {
-        wss.emit('connection', ws, req);
-      });
+    if (pathname !== '/ws') {
+      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
     }
+    if (wsAllowedOrigins.length > 0) {
+      const reqOrigin = normalizeOrigin(req.headers.origin);
+      if (!reqOrigin || !wsAllowedOrigins.includes(reqOrigin)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req);
+    });
   });
 
   app.set('trust proxy', true);
@@ -416,8 +438,21 @@ export async function startServer(options: StartServerOptions = {}) {
     let activeRoomCode: string | null = null;
     let activeClientId: string | null = null;
     let lastChatAt = 0;
+    let messageWindowStartedAt = Date.now();
+    let messagesInWindow = 0;
 
     ws.on('message', (raw) => {
+      const now = Date.now();
+      if (now - messageWindowStartedAt >= 1000) {
+        messageWindowStartedAt = now;
+        messagesInWindow = 0;
+      }
+      messagesInWindow += 1;
+      if (messagesInWindow > MAX_MESSAGES_PER_SECOND) {
+        ws.close(1008, 'Message rate limit exceeded');
+        return;
+      }
+
       let msg: ClientToServerMessage;
       try {
         const parsed = JSON.parse(String(raw)) as unknown;
@@ -432,9 +467,18 @@ export async function startServer(options: StartServerOptions = {}) {
       }
 
       if (msg.type === 'room:create') {
+        if (activeRoomCode) {
+          sendToSocket(ws, { type: 'room:error', message: 'Kết nối này đã tham gia một phòng.' });
+          return;
+        }
+        if (rooms.size >= MAX_ACTIVE_ROOMS) {
+          sendToSocket(ws, { type: 'room:error', message: 'Máy chủ hiện đã đạt giới hạn số phòng. Vui lòng thử lại sau.' });
+          return;
+        }
         const cleanName = sanitizeName(msg.playerName, 'Người chơi');
         const clientId = sanitizeClientId(msg.clientId);
         const roomCode = generateRoomCode();
+        const resumeToken = createResumeToken();
 
         const room: ServerRoom = {
           roomCode,
@@ -453,6 +497,7 @@ export async function startServer(options: StartServerOptions = {}) {
             },
           ],
           clients: new Map([[clientId, ws]]),
+          resumeTokens: new Map([[clientId, resumeToken]]),
           timer: null,
           updatedAt: Date.now(),
         };
@@ -466,12 +511,17 @@ export async function startServer(options: StartServerOptions = {}) {
           roomCode,
           clientId,
           mySeat: 3,
+          resumeToken,
           room: toSnapshot(room),
         });
         return;
       }
 
       if (msg.type === 'room:join') {
+        if (activeRoomCode) {
+          sendToSocket(ws, { type: 'room:error', message: 'Kết nối này đã tham gia một phòng.' });
+          return;
+        }
         const code = (typeof msg.roomCode === 'string' ? msg.roomCode : '').toUpperCase().trim();
         const room = rooms.get(code);
         if (!room) {
@@ -484,13 +534,24 @@ export async function startServer(options: StartServerOptions = {}) {
 
         const cleanName = sanitizeName(msg.playerName, 'Bạn mới');
         const clientId = sanitizeClientId(msg.clientId);
+        const existingSeat = findSeatByClientId(room, clientId);
+        const expectedResumeToken = existingSeat === null ? undefined : room.resumeTokens.get(clientId);
+        if (existingSeat !== null && !hasValidResumeToken(expectedResumeToken, msg.resumeToken)) {
+          sendToSocket(ws, { type: 'room:error', message: `Không thể khôi phục phiên trong phòng ${code}. Mã khôi phục không hợp lệ.` });
+          return;
+        }
+        const previousSocket = room.clients.get(clientId);
         room.clients.set(clientId, ws);
         activeRoomCode = code;
         activeClientId = clientId;
+        if (previousSocket && previousSocket !== ws) previousSocket.close(4001, 'Session resumed on another connection');
 
-        // Reconnect existing seat if any
-        let mySeat = findSeatByClientId(room, clientId);
+        // Reconnect existing seat only with the private resume token
+        let mySeat = existingSeat;
+        let resumeToken: string | null = null;
         if (mySeat !== null) {
+          resumeToken = createResumeToken();
+          room.resumeTokens.set(clientId, resumeToken);
           room.seats[mySeat].connected = true;
           room.seats[mySeat].name = cleanName;
           if (room.gameState) {
@@ -520,6 +581,8 @@ export async function startServer(options: StartServerOptions = {}) {
               connected: true,
             };
             mySeat = chosen;
+            resumeToken = createResumeToken();
+            room.resumeTokens.set(clientId, resumeToken);
           }
         }
 
@@ -542,6 +605,7 @@ export async function startServer(options: StartServerOptions = {}) {
           roomCode: code,
           clientId,
           mySeat,
+          ...(resumeToken ? { resumeToken } : {}),
           room: toSnapshot(room),
         });
         broadcastRoom(room, 'chat');
@@ -555,6 +619,11 @@ export async function startServer(options: StartServerOptions = {}) {
       const room = rooms.get(activeRoomCode);
       if (!room) {
         sendToSocket(ws, { type: 'room:error', message: 'Phòng không còn tồn tại.' });
+        return;
+      }
+      if (room.clients.get(activeClientId) !== ws) {
+        sendToSocket(ws, { type: 'room:error', message: 'Phiên kết nối này đã được thay thế.' });
+        ws.close(4001, 'Session replaced');
         return;
       }
 
@@ -572,6 +641,7 @@ export async function startServer(options: StartServerOptions = {}) {
           }
         }
         room.clients.delete(activeClientId);
+        room.resumeTokens.delete(activeClientId);
         if (room.hostClientId === activeClientId) {
           reassignHostIfNeeded(room);
         }
@@ -689,7 +759,7 @@ export async function startServer(options: StartServerOptions = {}) {
         const mySeat = findSeatByClientId(room, activeClientId);
         if (mySeat === null || gs.currentSeat !== mySeat || gs.phase !== 'ROLL') return;
 
-        const dice = rollDiceValues(gs.diceMode);
+        const dice = rollSecureServerDice(gs.diceMode);
         room.gameState = applyRoll(gs, dice);
         broadcastRoom(room, 'rolled');
         scheduleServerAutomation(room);
@@ -739,7 +809,7 @@ export async function startServer(options: StartServerOptions = {}) {
     ws.on('close', () => {
       if (!activeRoomCode || !activeClientId) return;
       const room = rooms.get(activeRoomCode);
-      if (!room) return;
+      if (!room || room.clients.get(activeClientId) !== ws) return;
       room.clients.delete(activeClientId);
       const seat = findSeatByClientId(room, activeClientId);
       if (seat !== null) {
