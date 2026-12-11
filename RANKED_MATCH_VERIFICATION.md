@@ -88,7 +88,7 @@ A crash after the final event but before rating application is handled by startu
 
 ## 3. Firestore collections and client permissions
 
-The browser client cannot modify cloud profile career counters (`gamesPlayed`, `wins`, `kicks`); new cloud profiles initialize those fields to zero and they remain immutable. Casual career totals remain device-local and are not ranking inputs. New client versions write personal match history independently with `integrity: client_reported` and `rankedEligible: false`; legacy clients may omit those optional fields for compatibility. The `/matches` collection is never a ranked input.
+The browser client cannot modify cloud profile career counters (`gamesPlayed`, `wins`, `kicks`) after profile creation; Rules preserve validated legacy counter values on create for older clients, and freeze those counters on all updates. The current PR client initializes new cloud profiles with zero counters. Casual career totals remain device-local and are not ranking inputs. New client versions write personal match history independently with `integrity: client_reported` and `rankedEligible: false`; legacy clients may omit those optional fields for compatibility. The `/matches` collection is never a ranked input.
 
 
 | Path | Purpose | Client permissions |
@@ -125,14 +125,14 @@ Automated unit coverage is included for Firebase token/revocation verification, 
 
 Ranked beta must remain disabled until every item below passes:
 
-**Rollout order:** the currently published `main` client is older than the PR client and still attempts client-side leaderboard writes/profile-counter updates; it also omits the non-ranked markers on match history. Publish the updated frontend before deploying the stricter Rules, otherwise existing clients may receive permission-denied errors when saving cloud profile/match data.
+**Rollout order:** deploy the compatible PR Rules first, then publish the updated frontend. Rules accept validated legacy profile counters at creation and freeze counters on update (as the current production rules already do); they reject client leaderboard writes (also already denied in production), and allow both legacy match records without markers and new records with both non-ranked markers. Therefore the PR client can be published after the Rules release without a match-history schema mismatch.
 
 
 - [x] GitHub Actions run #100 on current PR code HEAD c708c57f passes TypeScript, production build, 35 unit/game/multiplayer/security tests, 7 Firestore Rules Emulator tests and 1 ranked Admin transaction/replay Emulator test: https://github.com/diaryofagianna/cocangua/actions/runs/48800678792.
 - [x] Firestore Rules Emulator tests pass against the (default) emulator database using the production firestore.rules source. Firestore Emulator v1.22 does not yet support named multi-database testing.
 - [x] Ranked backend Emulator transaction/replay tests pass, including concurrent finalization, duplicate command and roll retry behavior, tamper rejection and exactly-once rating updates.
 - [x] Reconciled `firestore.rules` against the Rules text supplied from the Firebase Console: client profile counters stay frozen; personal match records are explicitly non-ranked; old `leaderboards` and `ratingEvents` paths remain read-only/private; ranked client reads are tightened.
-- [ ] Confirm the active release/ruleset directly through the Firebase Rules API or Console history, and compare its source with the Rules text supplied from the Console. Publish the updated GitHub Pages frontend first. Then deploy only the configured named-database Rules using `firebase deploy --config firebase.deploy.json --project ai-studio-applet-webapp-b8f8f --only firestore:ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a:rules`. This config contains a Rules source only; verify the new release/ruleset afterwards. Do not assume editing a config file deployed anything.
+- [ ] Confirm the active release/ruleset directly through the Firebase Rules API or Console history, and compare its source with the Rules text supplied from the Console. Deploy only the configured named-database Rules using `firebase deploy --config firebase.deploy.json --project ai-studio-applet-webapp-b8f8f --only firestore:ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a:rules`. This config contains a Rules source only; verify the new release/ruleset afterwards. Do not assume editing a config file deployed anything.
 - [ ] Select and configure a trusted Node.js backend host (not GitHub Pages), then verify ADC and the intended project/database binding.
 - [ ] Integrate Firebase App Check token retrieval in the browser before setting FIREBASE_APP_CHECK_REQUIRED=true.
 - [ ] Run one Node.js server process only; verify WebSocket Origin allowlist, authenticated ticket exchange, two-device ranked test and disconnect/abort behavior.
