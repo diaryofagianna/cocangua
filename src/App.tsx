@@ -50,6 +50,7 @@ import { DieFace } from './components/DiceTray.tsx';
 import { RulesModal } from './components/RulesModal.tsx';
 import { PauseModal, VictoryModal } from './components/GameModals.tsx';
 import { LanguageSwitcher } from './components/LanguageSwitcher.tsx';
+import { BootScreen } from './components/BootScreen.tsx';
 import { soundFx } from './utils/sound.ts';
 import {
   I18N,
@@ -144,6 +145,12 @@ export default function App() {
   const [logOpen, setLogOpen] = useState(false);
   const [muted, setMuted] = useState(() => soundFx.muted);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [sceneReady, setSceneReady] = useState(false);
+  const [showBootScreen, setShowBootScreen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('autostart') !== '1';
+  });
 
   const wsRef = useRef<WebSocket | null>(null);
   const pendingActionRef = useRef<ClientToServerMessage | null>(null);
@@ -829,6 +836,7 @@ export default function App() {
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (showBootScreen) return;
       const target = e.target as HTMLElement | null;
       const isInput =
         target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA';
@@ -882,6 +890,7 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    showBootScreen,
     rulesOpen,
     screen,
     preGameScreen,
@@ -943,6 +952,7 @@ export default function App() {
           onRollDice={handleRoll}
           onSelectHorse={handleSelectHorse}
           onExecuteMove={handleExecuteMove}
+          onSceneReady={() => setSceneReady(true)}
         />
       </div>
 
@@ -1477,6 +1487,15 @@ export default function App() {
           onPlayAgain={handleRestart}
           onBackToLobby={handleBackToLobby}
           onQuitToTitle={handleQuitToTitle}
+        />
+      )}
+
+      {showBootScreen && (
+        <BootScreen
+          lang={lang}
+          onChangeLang={handleChangeLang}
+          sceneReady={sceneReady}
+          onComplete={() => setShowBootScreen(false)}
         />
       )}
     </div>

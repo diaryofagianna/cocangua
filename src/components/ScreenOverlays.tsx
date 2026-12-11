@@ -321,6 +321,13 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
           <p className="hidden sm:block px-4 py-1.5 rounded-full bg-[#321E14]/90 text-xs font-semibold text-[#FAF0DC] text-center shadow-md">
             {t.homeHint}
           </p>
+
+          <p
+            className="text-[11px] font-medium text-[#FAF0DC]/85 text-center tracking-wide"
+            style={{ textShadow: '0 1px 4px rgba(50, 30, 20, 0.55)' }}
+          >
+            © 2026 diaryofagianna. All rights reserved.
+          </p>
         </div>
       </div>
     );
@@ -938,6 +945,10 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
             )}
           </div>
         )}
+
+        <p className="mt-5 pt-3 border-t border-[#321E14]/15 text-center text-[11px] font-medium text-[#5B4435]">
+          © 2026 diaryofagianna. All rights reserved.
+        </p>
       </div>
     </div>
   );

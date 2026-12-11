@@ -40,6 +40,10 @@ export interface Translations {
   rulesButton: string;
   muteOn: string;
   muteOff: string;
+  bootLoading: string;
+  bootReady: string;
+  bootEnter: string;
+  bootImageAlt: string;
   startPlaying: string;
   playWithFriends: string;
   homeHint: string;
@@ -181,6 +185,10 @@ const VN: Translations = {
   rulesButton: 'Luật chơi',
   muteOn: 'Bật âm thanh',
   muteOff: 'Tắt âm thanh',
+  bootLoading: 'Đang chuẩn bị bàn cờ 3D...',
+  bootReady: 'Sẵn sàng vào bàn cờ',
+  bootEnter: 'Vào bàn cờ',
+  bootImageAlt: 'Trái Đất đồ chơi và bốn quân cá ngựa sắc màu bay giữa vũ trụ',
   startPlaying: 'Bắt đầu chơi',
   playWithFriends: 'Chơi cùng bạn bè',
   homeHint: 'Kéo để xoay bàn cờ 3D · Chạm Dê Ngủ hoặc nhấn Space để vào bàn',
@@ -384,6 +392,10 @@ const RU: Translations = {
   rulesButton: 'Правила',
   muteOn: 'Включить звук',
   muteOff: 'Выключить звук',
+  bootLoading: 'Подготовка 3D-доски...',
+  bootReady: 'Всё готово к игре',
+  bootEnter: 'Войти',
+  bootImageAlt: 'Игрушечная Земля и четыре фигурки коней в звёздном космосе',
   startPlaying: 'Начать игру',
   playWithFriends: 'Играть с друзьями',
   homeHint: 'Тяните, чтобы вращать 3D-доску · Коснитесь козочки или нажмите Space',
@@ -587,6 +599,10 @@ const EN: Translations = {
   rulesButton: 'Rules',
   muteOn: 'Unmute audio',
   muteOff: 'Mute audio',
+  bootLoading: 'Preparing 3D tabletop...',
+  bootReady: 'Board ready',
+  bootEnter: 'Enter Board',
+  bootImageAlt: 'Toy planet Earth and four colorful horse pieces floating in starry space',
   startPlaying: 'Start Playing',
   playWithFriends: 'Play With Friends',
   homeHint: 'Drag to orbit 3D board · Tap Sleepy Goat or press Space to start',

@@ -37,8 +37,18 @@
   animation: dice-tumble 0.36s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
+@keyframes boot-drift {
+  0% { transform: scale(1); }
+  100% { transform: scale(1.045); }
+}
+
+.animate-boot-drift {
+  animation: boot-drift 6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-dice-tumble {
+  .animate-dice-tumble,
+  .animate-boot-drift {
     animation: none !important;
   }
 }

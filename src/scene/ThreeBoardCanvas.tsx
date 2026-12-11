@@ -48,6 +48,7 @@ interface ThreeBoardCanvasProps {
   onRollDice: () => void;
   onSelectHorse: (seat: SeatIndex, horseId: number) => void;
   onExecuteMove: (move: MoveOption) => void;
+  onSceneReady?: () => void;
 }
 
 interface HorseAnimTrack {
@@ -137,9 +138,12 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
   onRollDice,
   onSelectHorse,
   onExecuteMove,
+  onSceneReady,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState(false);
+  const onSceneReadyRef = useRef(onSceneReady);
+  onSceneReadyRef.current = onSceneReady;
 
   // Latest props ref so the Three.js loop stays decoupled from React re-renders
   const latestRef = useRef({
@@ -209,6 +213,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
       });
     } catch {
       setWebglError(true);
+      onSceneReadyRef.current?.();
       return;
     }
 
@@ -834,6 +839,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     const clock = new THREE.Clock();
     let frameId = 0;
     let disposed = false;
+    let announcedReady = false;
     let pageHidden = typeof document !== 'undefined' && document.hidden;
 
     const onVisibilityChange = () => {
@@ -1189,6 +1195,10 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
 
       controls.update();
       renderer.render(scene, camera);
+      if (!announcedReady) {
+        announcedReady = true;
+        onSceneReadyRef.current?.();
+      }
 
       if (isSoftwareGl) {
         afterDraw(tick);

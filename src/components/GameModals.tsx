@@ -299,6 +299,10 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
             {t.backToHome}
           </button>
         </div>
+
+        <p className="mt-3.5 pt-2.5 border-t border-[#321E14]/12 text-center text-[11px] font-medium text-[#5B4435]">
+          © 2026 diaryofagianna. All rights reserved.
+        </p>
       </div>
     </div>
   );
