@@ -79,7 +79,7 @@ interface StoredRankedEvent {
   actorUid: string;
   actorSeat: SeatIndex;
   kind: RankedEventInput['kind'];
-  payload: RankedEventInput;
+  action: RankedEventInput;
   rulesVersion: string;
   createdAtMs: number;
   previousHash: string;
@@ -337,7 +337,7 @@ export function createRankedBackend(dependencies: {
         actorUid: input.actorUid,
         actorSeat: input.actorSeat,
         kind: input.event.kind,
-        payload: input.event,
+        action: input.event,
         rulesVersion: RULES_VERSION,
         createdAtMs,
         previousHash,
@@ -417,15 +417,13 @@ export function createRankedBackend(dependencies: {
       }
 
       try {
-        if (event.kind === 'roll') {
+        if (event.action.kind === 'roll') {
           if (state.phase !== 'ROLL') throw new Error('Unexpected roll event phase.');
-          state = applyRoll(state, event.payload.dice ?? []);
-        } else if (event.kind === 'move') {
-          if (state.phase !== 'MOVE' || !('move' in event.payload)) {
-            throw new Error('Unexpected move event phase.');
-          }
-          state = applyMove(state, event.payload.move);
-        } else if (event.kind === 'resolve_no_moves') {
+          state = applyRoll(state, event.action.dice);
+        } else if (event.action.kind === 'move') {
+          if (state.phase !== 'MOVE') throw new Error('Unexpected move event phase.');
+          state = applyMove(state, event.action.move);
+        } else if (event.action.kind === 'resolve_no_moves') {
           if (state.phase !== 'NO_MOVES') throw new Error('Unexpected no-move resolution.');
           state = resolveNoMoves(state);
         } else {
