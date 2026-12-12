@@ -1673,7 +1673,10 @@ export default function App() {
       fetch(
         `${base}/api/rooms/${encodeURIComponent(code)}/snapshot?clientId=${encodeURIComponent(clientIdRef.current)}`,
         {
-          headers: { 'X-Room-Resume-Token': safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? '' },
+          headers: {
+            'X-Room-Resume-Token': safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? '',
+            ...(firebaseUser ? { Authorization: `Bearer ${await firebaseUser.getIdToken()}` } : {}),
+          },
         }
       )
         .then(async (res) => {
@@ -1716,6 +1719,7 @@ export default function App() {
     room?.roomCode,
     applyRoomSnapshotUpdate,
     ensureWsAndSend,
+    firebaseUser,
     handleDeadRoomError,
     resolveApiBase,
   ]);
@@ -2099,6 +2103,37 @@ export default function App() {
     }
   }, [firebaseUser, handleQuitToTitle, resolveApiBase]);
 
+  const handleCloseSavedRoom = useCallback(async (roomCode: string) => {
+    if (!firebaseUser) {
+      setOnlineError('Bạn cần đăng nhập bằng tài khoản chủ phòng để đóng phòng đã lưu.');
+      return;
+    }
+    try {
+      const idToken = await firebaseUser.getIdToken();
+      const response = await fetch(
+        `${resolveApiBase()}/api/rooms/${encodeURIComponent(roomCode)}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${idToken}` },
+        }
+      );
+      const payload = (await response.json().catch(() => null)) as
+        | { type?: string; message?: string; ok?: boolean }
+        | null;
+      if (!response.ok || payload?.ok !== true) {
+        throw new Error(payload?.message || 'Không thể đóng phòng đã lưu. Vui lòng thử lại.');
+      }
+      removeRoomCredentials(roomCode);
+      clearRoomTabPing(roomCode);
+      setResumableRoomCode(getMostRecentResumableRoomCode());
+      setOnlineError(null);
+    } catch (error) {
+      setOnlineError(
+        error instanceof Error ? error.message : 'Không thể đóng phòng đã lưu. Vui lòng thử lại.'
+      );
+    }
+  }, [firebaseUser, resolveApiBase]);
+
   const toggleMute = useCallback(() => {
     setMuted((prev) => {
       const next = !prev;
@@ -2317,6 +2352,7 @@ export default function App() {
           onlineEnabled={ONLINE_ENABLED}
           apiBaseUrl={sameOriginHealthy === true ? '' : CONFIGURED_API_BASE_URL}
           resumableRoomCode={resumableRoomCode}
+          onCloseSavedRoom={firebaseUser ? handleCloseSavedRoom : undefined}
           onResumeSavedRoom={(code) => {
             if (document.activeElement instanceof HTMLElement) {
               document.activeElement.blur();
