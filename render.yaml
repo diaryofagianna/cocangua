@@ -7,7 +7,6 @@ services:
     buildCommand: npm install --no-audit --no-fund
     startCommand: npm run start
     healthCheckPath: /api/health
-    maxShutdownDelaySeconds: 30
     envVars:
       - key: NODE_VERSION
         value: 24.22.1
