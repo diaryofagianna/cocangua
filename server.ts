@@ -984,19 +984,9 @@ function handleRoomAction(
   return { ok: true };
 }
 
-// Periodically clean up empty stale rooms (> 2 hours idle)
+// Periodically remove rooms with no live clients and no player activity for 30 minutes.
+// Bot turns and server broadcasts deliberately do not extend player activity.
 const roomCleanupInterval = setInterval(() => {
-  const now = Date.now();
-  for (const [code, room] of rooms.entries()) {
-    const hasHttpPresence = Array.from(room.httpClients.values()).some(
-      (ts) => now - ts < HTTP_PRESENCE_TTL_MS
-    );
-    if (room.clients.size === 0 && !hasHttpPresence && now - room.updatedAt > ROOM_TTL_MS) {
-      clearRoomTimer(room);
-      rooms.delete(code);
-      void deletePersistedRoom(code).catch((error) => console.error('Could not delete expired room:', code, error));
-    }
-  }
   void cleanupAbandonedRooms();
 }, 5 * 60 * 1000);
 roomCleanupInterval.unref?.();
@@ -1347,6 +1337,13 @@ export async function startServer(options: StartServerOptions = {}) {
     }
     if (closingRooms.has(code)) {
       res.status(409).json({ type: 'room:error', message: 'Phòng đang được đóng. Vui lòng thử lại.' });
+      return;
+    }
+    if (room.status === 'PLAYING' && room.gameState?.phase !== 'GAME_OVER') {
+      res.status(409).json({
+        type: 'room:error',
+        message: 'Không thể đóng khi trận đấu đang diễn ra. Hãy hoàn tất trận hoặc quay lại sảnh trước.',
+      });
       return;
     }
     if (hasActiveNonOwnerClients(room, identityUid, Date.now(), HTTP_PRESENCE_TTL_MS)) {
