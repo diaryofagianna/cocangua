@@ -552,7 +552,10 @@ function joinServerRoom(params: {
     !room.seats[seat].occupantClientId ||
     room.seats[seat].connected
   );
-  if (allOccupiedHumansConnected) room.recoveryHoldUntil = 0;
+  if (allOccupiedHumansConnected) {
+    room.recoveryHoldUntil = 0;
+    if (room.status === 'PLAYING') scheduleServerAutomation(room);
+  }
   reassignHostIfNeeded(room);
 
   room.chat.push({
