@@ -31,6 +31,7 @@ import {
 } from './game/playerProfile.ts';
 import { signInWithGoogle, signOutUser, subscribeAuthState } from './firebase.ts';
 import {
+  recordCloudMatchResult,
   saveCloudProfilePreferences,
   syncUserProfileOnLogin,
 } from './services/recordsService.ts';
@@ -637,7 +638,7 @@ export default function App() {
       const winnerName = activeGameState.players[activeGameState.winner].name;
       const roomCode = isOnline && room ? room.roomCode : '';
 
-      const updatedLocal = appendLocalMatchHistory({
+      const entry = {
         mode,
         diceMode: activeGameState.diceMode,
         roomCode,
@@ -648,9 +649,15 @@ export default function App() {
         playerKicks: myKicks,
         turns: activeGameState.stats.turns,
         participantNames,
-      });
+      };
+      const updatedLocal = appendLocalMatchHistory(entry);
       setLocalHistory(updatedLocal);
 
+      if (firebaseUser && !isOnline) {
+        void recordCloudMatchResult(firebaseUser, entry).catch(() => {
+          // Keep local match history if offline or permission unavailable
+        });
+      }
     }
   }, [
     screen,

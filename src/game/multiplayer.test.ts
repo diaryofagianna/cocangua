@@ -137,7 +137,7 @@ test('P0/P1 multiplayer: two clients create/join room, chat, roll/move, disconne
     )) as Extract<ServerToClientMessage, { type: 'room:state' }>;
     assert.equal(chatOnB.room.chat.at(-1)?.sender, 'An');
 
-    // 6. Host starts the match and rolls dice; verify state syncs to Client B
+    // 6. Host starts the match and completes seat 3's turn until turn transitions deterministically to seat 0 (Binh)
     clientA.send({ type: 'room:start' });
     const startedOnB = (await clientB.waitFor(
       (m) => m.type === 'room:state' && m.room.status === 'PLAYING' && m.room.gameState !== null
@@ -145,26 +145,55 @@ test('P0/P1 multiplayer: two clients create/join room, chat, roll/move, disconne
     assert.equal(startedOnB.room.gameState?.currentSeat, 3);
     assert.equal(startedOnB.room.gameState?.phase, 'ROLL');
 
-    clientA.send({ type: 'game:roll' });
-    const rolledOnB = (await clientB.waitFor(
-      (m) => m.type === 'room:state' && m.event === 'rolled'
-    )) as Extract<ServerToClientMessage, { type: 'room:state' }>;
-    let latestRoom: RoomSnapshot = rolledOnB.room;
-    assert.ok(latestRoom.gameState);
-    assert.ok(latestRoom.gameState.lastDice.length >= 1);
-
-    if (latestRoom.gameState.phase === 'MOVE') {
-      const moves = getLegalMoves(latestRoom.gameState);
-      assert.ok(moves.length > 0);
-      clientA.send({ type: 'game:move', move: moves[0] });
-      const movedOnB = (await clientB.waitFor(
-        (m) =>
-          m.type === 'room:state' &&
-          (m.event === 'moved' || m.event === 'kicked' || m.event === 'won')
-      )) as Extract<ServerToClientMessage, { type: 'room:state' }>;
-      latestRoom = movedOnB.room;
-      assert.ok(latestRoom.gameState);
+    const activeClientB = clientB;
+    assert.ok(activeClientB);
+    let latestRoom: RoomSnapshot = startedOnB.room;
+    for (let step = 0; step < 8 && latestRoom.gameState?.currentSeat === 3; step++) {
+      const idxBefore = activeClientB.messages.length;
+      if (latestRoom.gameState.phase === 'ROLL') {
+        clientA.send({ type: 'game:roll' });
+        const rolledOnB = (await activeClientB.waitFor(
+          (m) => activeClientB.messages.indexOf(m) >= idxBefore && m.type === 'room:state' && m.event === 'rolled'
+        )) as Extract<ServerToClientMessage, { type: 'room:state' }>;
+        latestRoom = rolledOnB.room;
+        assert.ok(latestRoom.gameState);
+        assert.ok(latestRoom.gameState.lastDice.length >= 1);
+      } else if (latestRoom.gameState.phase === 'MOVE') {
+        const moves = getLegalMoves(latestRoom.gameState);
+        assert.ok(moves.length > 0);
+        clientA.send({ type: 'game:move', move: moves[0] });
+        const movedOnB = (await activeClientB.waitFor(
+          (m) =>
+            activeClientB.messages.indexOf(m) >= idxBefore &&
+            m.type === 'room:state' &&
+            (m.event === 'moved' || m.event === 'kicked' || m.event === 'won')
+        )) as Extract<ServerToClientMessage, { type: 'room:state' }>;
+        latestRoom = movedOnB.room;
+      } else if (latestRoom.gameState.phase === 'NO_MOVES') {
+        const nextTurnOnB = (await activeClientB.waitFor(
+          (m) =>
+            activeClientB.messages.indexOf(m) >= idxBefore &&
+            m.type === 'room:state' &&
+            m.room.gameState?.currentSeat === 0
+        )) as Extract<ServerToClientMessage, { type: 'room:state' }>;
+        latestRoom = nextTurnOnB.room;
+      }
     }
+
+    assert.equal(latestRoom.gameState?.currentSeat, 0);
+    assert.equal(latestRoom.gameState?.phase, 'ROLL');
+
+    // 6b. Client B rolls on seat 0 and Client A observes the synced roll
+    const idxBeforeB = clientA.messages.length;
+    activeClientB.send({ type: 'game:roll' });
+    const rolledByBOnA = (await clientA.waitFor(
+      (m) =>
+        clientA.messages.indexOf(m) >= idxBeforeB &&
+        m.type === 'room:state' &&
+        m.event === 'rolled'
+    )) as Extract<ServerToClientMessage, { type: 'room:state' }>;
+    assert.ok(rolledByBOnA.room.gameState);
+    assert.ok(rolledByBOnA.room.gameState.lastDice.length >= 1);
 
     // 7. Disconnect Client B and verify host sees connected=false for seat 0
     await clientB.close();
@@ -225,17 +254,20 @@ test('WEBSOCKET_ALLOWED_ORIGINS enforces GitHub Pages origin and supports create
     const probeHealth = await fetch(`${baseHttp}/api/health`);
     assert.equal(probeHealth.status, 200);
     assert.equal(probeHealth.headers.get('access-control-allow-origin'), null);
+    await probeHealth.body?.cancel();
 
     const ghpHealth = await fetch(`${baseHttp}/api/health`, {
       headers: { Origin: githubPagesOrigin },
     });
     assert.equal(ghpHealth.status, 200);
     assert.equal(ghpHealth.headers.get('access-control-allow-origin'), githubPagesOrigin);
+    await ghpHealth.body?.cancel();
 
     const badHealth = await fetch(`${baseHttp}/api/health`, {
       headers: { Origin: 'https://evil.example.com' },
     });
     assert.equal(badHealth.headers.get('access-control-allow-origin'), null);
+    await badHealth.body?.cancel();
 
     // 3. Two GitHub Pages clients create and join a room, start, disconnect, and restore session
     clientA = await connectClient(wsUrl, githubPagesOrigin);
@@ -256,6 +288,7 @@ test('WEBSOCKET_ALLOWED_ORIGINS enforces GitHub Pages origin and supports create
     });
     assert.equal(lookupRes.status, 200);
     assert.equal(lookupRes.headers.get('access-control-allow-origin'), githubPagesOrigin);
+    await lookupRes.body?.cancel();
 
     clientB = await connectClient(wsUrl, githubPagesOrigin);
     clientB.send({
@@ -365,6 +398,7 @@ test('HTTP REST fallback supports room create, join, start, roll/move, chat, lea
       }),
     });
     assert.equal(chatRes.status, 200);
+    await chatRes.body?.cancel();
     await wsGuest.waitFor(
       (m) =>
         m.type === 'room:state' &&
@@ -382,6 +416,7 @@ test('HTTP REST fallback supports room create, join, start, roll/move, chat, lea
       }),
     });
     assert.equal(startRes.status, 200);
+    await startRes.body?.cancel();
     const startedWs = (await wsGuest.waitFor(
       (m) => m.type === 'room:state' && m.room.status === 'PLAYING'
     )) as Extract<ServerToClientMessage, { type: 'room:state' }>;
@@ -774,6 +809,7 @@ test('durable room recovery: restores two independent rooms after server restart
     ]);
     assert.equal(lookupA.status, 200);
     assert.equal(lookupB.status, 200);
+    await Promise.all([lookupA.body?.cancel(), lookupB.body?.cancel()]);
 
     restoredHostA = await connectClient(restoredWsUrl);
     restoredHostA.send({
@@ -990,7 +1026,16 @@ test('reconnect staged commit: Firestore save() failure preserves resume token, 
     assert.notEqual(takeoverJoined.resumeToken, rotatedToken1);
     const rotatedToken2 = takeoverJoined.resumeToken;
     await closedPromise;
+    const activeHost = host;
+    assert.ok(activeHost);
+    const msgCountBeforeClose = activeHost.messages.length;
     await guestTakeoverOkWs.close();
+    await activeHost.waitFor(
+      (m) =>
+        activeHost.messages.lastIndexOf(m) >= msgCountBeforeClose &&
+        m.type === 'room:state' &&
+        m.room.seats[0].connected === false
+    );
 
     // 5. Failed HTTP POST /api/rooms/:code/join preserves rotatedToken2; retry succeeds and rotates it.
     store.failNextSaves = 1;
@@ -1004,6 +1049,7 @@ test('reconnect staged commit: Firestore save() failure preserves resume token, 
       }),
     });
     assert.equal(httpFailRes.status, 503);
+    await httpFailRes.body?.cancel();
 
     const httpOkRes = await fetch(`${baseHttp}/api/rooms/${roomCode}/join`, {
       method: 'POST',
@@ -1035,6 +1081,7 @@ test('reconnect staged commit: Firestore save() failure preserves resume token, 
       }),
     });
     assert.equal(httpReplayRes.status, 403);
+    await httpReplayRes.body?.cancel();
   } finally {
     if (host) await host.close();
     if (guest) await guest.close();

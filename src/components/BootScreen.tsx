@@ -173,7 +173,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
         className="relative z-10 flex items-center justify-between gap-2 min-w-0"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#140F34]/75 border border-[#FAF0DC]/20 backdrop-blur-md shadow-lg min-w-0 flex-1 max-w-fit">
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#140F34]/88 border border-[#FAF0DC]/25 shadow-lg min-w-0 flex-1 max-w-fit">
           <Sparkles className="w-3.5 h-3.5 text-[#FAD282] shrink-0" />
           <span className="text-[11px] sm:text-xs font-bold tracking-wide text-[#FAF0DC] truncate">
             {t.brandSubtitle}

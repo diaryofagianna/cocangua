@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const service = await readFile(new URL('./recordsService.ts', import.meta.url), 'utf8');
+const appTsx = await readFile(new URL('../App.tsx', import.meta.url), 'utf8');
 const rules = await readFile(new URL('../../firestore.rules', import.meta.url), 'utf8');
 const spec = await readFile(new URL('../../RANKED_MATCH_VERIFICATION.md', import.meta.url), 'utf8');
 
@@ -17,7 +18,10 @@ function findRuleBlock(start: string): string {
 test('legacy leaderboard is client-readable but no client document write remains', () => {
   assert.match(service, /collection\(db, 'leaderboard'\)/);
   assert.doesNotMatch(service, /doc\(db, 'leaderboard'/);
-  assert.match(findRuleBlock('match /leaderboard/{userId}'), /allow write: if false;/);
+  const block = findRuleBlock('match /leaderboard/{userId}');
+  assert.match(block, /allow get:/);
+  assert.match(block, /allow list:/);
+  assert.match(block, /allow write: if false;/);
 });
 
 test('cloud profile career counters remain immutable to client writes', () => {
@@ -34,6 +38,8 @@ test('cloud profile career counters remain immutable to client writes', () => {
 test('completed client history is written independently of cloud profile counters', () => {
   assert.match(service, /await setDoc\(matchRef, matchPayload\)/);
   assert.doesNotMatch(service, /writeBatch\(db\)/);
+  assert.match(appTsx, /if \(firebaseUser && !isOnline\)/);
+  assert.match(appTsx, /recordCloudMatchResult\(firebaseUser, entry\)/);
 });
 
 test('client-created match history is explicitly non-ranked', () => {
@@ -43,22 +49,37 @@ test('client-created match history is explicitly non-ranked', () => {
   assert.match(rules, /data\.rankedEligible == false/);
 });
 
-test('ranked result and rating paths deny client writes', () => {
-  const paths = [
-    'match /rankedSeasons/{seasonId}/entries/{userId}',
-    'match /rankedMatches/{matchId}',
+test('ranked seasons, matches, results, ledgers, and onlineRooms declare explicit read/deny-write rules', () => {
+  const rankedSeasons = findRuleBlock('match /rankedSeasons/{seasonId}/entries/{userId}');
+  assert.match(rankedSeasons, /allow get:/);
+  assert.match(rankedSeasons, /allow list:/);
+  assert.match(rankedSeasons, /allow write: if false;/);
+
+  const legacySeasons = findRuleBlock('match /leaderboards/{seasonId}/entries/{userId}');
+  assert.match(legacySeasons, /allow get:/);
+  assert.match(legacySeasons, /allow list:/);
+  assert.match(legacySeasons, /allow write: if false;/);
+
+  const rankedMatches = findRuleBlock('match /rankedMatches/{matchId}');
+  assert.match(rankedMatches, /allow get:[\s\S]*request\.auth\.uid in resource\.data\.participantUids/);
+  assert.match(rankedMatches, /allow list, write: if false;/);
+
+  const matchResults = findRuleBlock('match /matchResults/{matchId}');
+  assert.match(matchResults, /allow get:[\s\S]*request\.auth\.uid in resource\.data\.participantUids/);
+  assert.match(matchResults, /allow list, write: if false;/);
+
+  const privateServerPaths = [
     'match /rankedMatches/{matchId}/events/{eventId}',
-    'match /matchResults/{matchId}',
+    'match /rankedMatches/{matchId}/commands/{commandHash}',
     'match /ratingLedger/{matchId}',
     'match /ratingEvents/{matchId}',
+    'match /onlineRooms/{roomCode}',
   ];
-  for (const path of paths) {
-    const start = rules.indexOf(path);
-    assert.notEqual(start, -1, `Missing rule: ${path}`);
-    const end = rules.indexOf('\n    }', start);
-    const block = rules.slice(start, end + 6);
-    assert.match(block, /allow (?:write|read, write|list, write): if false;/, path);
+  for (const path of privateServerPaths) {
+    const block = findRuleBlock(path);
+    assert.match(block, /allow read, write: if false;/, path);
   }
+
   assert.match(spec, /ratingLedger\/\{matchId\}/);
   assert.match(spec, /idempotency/i);
 });

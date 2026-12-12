@@ -66,6 +66,7 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
   const [cloudHistory, setCloudHistory] = useState<CloudMatchRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState(false);
+  const [historyFallbackLocal, setHistoryFallbackLocal] = useState(false);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntryRecord[]>([]);
   const [boardLoading, setBoardLoading] = useState(false);
   const [boardError, setBoardError] = useState(false);
@@ -83,14 +84,16 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
   const loadCloudHistory = useCallback(async () => {
     if (!user) {
       setCloudHistory([]);
+      setHistoryFallbackLocal(false);
       return;
     }
     setHistoryLoading(true);
+    setHistoryFallbackLocal(false);
     try {
       const list = await fetchMyCloudMatchHistory(user.uid);
       setCloudHistory(list);
     } catch {
-      // Fall back quietly to local history if offline
+      setHistoryFallbackLocal(true);
     } finally {
       setHistoryLoading(false);
     }
@@ -125,9 +128,10 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
       ? Math.round((playerProfile.wins / playerProfile.gamesPlayed) * 100)
       : 0;
 
-  const shownHistory: Array<LocalMatchRecord & { isCloud?: boolean }> = user
-    ? cloudHistory.map((m) => ({ ...m, isCloud: true }))
-    : localHistory;
+  const shownHistory: Array<LocalMatchRecord & { isCloud?: boolean }> =
+    user && !historyFallbackLocal
+      ? cloudHistory.map((m) => ({ ...m, isCloud: true }))
+      : localHistory;
 
   const formatModeLabel = (mode: LocalMatchRecord['mode']) => {
     if (mode === 'online') return t.recordsModeOnline;

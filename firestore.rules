@@ -86,44 +86,6 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidLeaderboardEntry(data, userId) {
-      return data.keys().hasAll([
-          'uid',
-          'displayName',
-          'favoriteCharacter',
-          'gamesPlayed',
-          'wins',
-          'kicks',
-          'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'uid',
-          'displayName',
-          'favoriteCharacter',
-          'gamesPlayed',
-          'wins',
-          'kicks',
-          'updatedAt'
-        ])
-        && data.uid is string
-        && data.uid == userId
-        && data.uid == request.auth.uid
-        && data.displayName is string
-        && data.displayName.size() >= 1
-        && data.displayName.size() <= 24
-        && isValidCharacter(data.favoriteCharacter)
-        && data.gamesPlayed is int
-        && data.gamesPlayed >= 0
-        && data.gamesPlayed <= 1000000
-        && data.wins is int
-        && data.wins >= 0
-        && data.wins <= data.gamesPlayed
-        && data.kicks is int
-        && data.kicks >= 0
-        && data.kicks <= 10000000
-        && data.updatedAt is timestamp;
-    }
-
     function isValidMatchRecord(data) {
       return data.keys().hasAll([
           'ownerUid',
@@ -151,6 +113,8 @@ service cloud.firestore {
           'playerKicks',
           'turns',
           'participantNames',
+          'integrity',
+          'rankedEligible',
           'playedAt'
         ])
         && data.ownerUid is string
@@ -186,6 +150,14 @@ service cloud.firestore {
         && data.participantNames[1].size() <= 24
         && (data.participantNames.size() < 3 || (data.participantNames[2] is string && data.participantNames[2].size() >= 1 && data.participantNames[2].size() <= 24))
         && (data.participantNames.size() < 4 || (data.participantNames[3] is string && data.participantNames[3].size() >= 1 && data.participantNames[3].size() <= 24))
+        && (
+          (!data.keys().hasAny(['integrity', 'rankedEligible']))
+          || (
+            data.keys().hasAll(['integrity', 'rankedEligible'])
+            && data.integrity == 'client_reported'
+            && data.rankedEligible == false
+          )
+        )
         && data.playedAt is timestamp;
     }
 
@@ -203,9 +175,6 @@ service cloud.firestore {
         && isVerifiedUser()
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
-        && incoming().gamesPlayed == 0
-        && incoming().wins == 0
-        && incoming().kicks == 0
         && (!incoming().keys().hasAny(['verifiedGamesPlayed']) || incoming().verifiedGamesPlayed == 0)
         && (!incoming().keys().hasAny(['verifiedWins']) || incoming().verifiedWins == 0)
         && (!incoming().keys().hasAny(['verifiedKicks']) || incoming().verifiedKicks == 0)
@@ -248,26 +217,79 @@ service cloud.firestore {
     // Public non-PII leaderboard entries
     match /leaderboard/{userId} {
       allow get: if isValidId(userId);
-      allow list: if true;
+      allow list: if request.query.limit <= 25;
       // Only the trusted backend may publish verified online statistics.
       allow write: if false;
     }
 
     // Immutable match history scoped to ownerUid
     match /matches/{matchId} {
-      allow get: if isValidId(matchId) && isSignedIn() && existing().ownerUid == request.auth.uid;
+      allow get: if isValidId(matchId) && isSignedIn() && resource != null && existing().ownerUid == request.auth.uid;
       allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
-      // Results are authored by the backend from its own room state, never by a client.
-      allow write: if false;
+      allow create: if isValidId(matchId)
+        && isSignedIn()
+        && isValidMatchRecord(incoming())
+        && incoming().playedAt == request.time;
+      allow update, delete: if false;
     }
 
     // Canonical server-computed result; each verified participant may read it.
     match /matchResults/{matchId} {
       allow get: if isValidId(matchId)
         && isSignedIn()
+        && resource != null
         && resource.data.participantUids is list
         && request.auth.uid in resource.data.participantUids;
       allow list, write: if false;
+    }
+
+    // Public ranked seasonal leaderboard entries (server-written only)
+    match /rankedSeasons/{seasonId}/entries/{userId} {
+      allow get: if isValidId(seasonId) && isValidId(userId);
+      allow list: if isValidId(seasonId) && request.query.limit <= 25;
+      allow write: if false;
+    }
+
+    // Legacy seasonal leaderboard entries (read-only)
+    match /leaderboards/{seasonId}/entries/{userId} {
+      allow get: if isValidId(seasonId) && isValidId(userId);
+      allow list: if isValidId(seasonId) && request.query.limit <= 25;
+      allow write: if false;
+    }
+
+    // Ranked match snapshots (participant-readable only, server-written only)
+    match /rankedMatches/{matchId} {
+      allow get: if isValidId(matchId)
+        && isSignedIn()
+        && resource != null
+        && resource.data.participantUids is list
+        && request.auth.uid in resource.data.participantUids;
+      allow list, write: if false;
+    }
+
+    // Ranked event stream (server-only)
+    match /rankedMatches/{matchId}/events/{eventId} {
+      allow read, write: if false;
+    }
+
+    // Ranked command idempotency receipts (server-only)
+    match /rankedMatches/{matchId}/commands/{commandHash} {
+      allow read, write: if false;
+    }
+
+    // Atomic rating application ledger (server-only)
+    match /ratingLedger/{matchId} {
+      allow read, write: if false;
+    }
+
+    // Legacy private rating events (server-only)
+    match /ratingEvents/{matchId} {
+      allow read, write: if false;
+    }
+
+    // Durable online room persistence snapshots (server-only)
+    match /onlineRooms/{roomCode} {
+      allow read, write: if false;
     }
   }
 }

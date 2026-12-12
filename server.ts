@@ -348,6 +348,7 @@ async function broadcastRoom(
   room: ServerRoom,
   event?: 'rolled' | 'moved' | 'kicked' | 'won' | 'chat'
 ): Promise<void> {
+  if (rooms.get(room.roomCode) !== room) return;
   room.updatedAt = Date.now();
   try {
     await ensureRoomResultRecorded(room);
@@ -361,7 +362,7 @@ async function broadcastRoom(
       message: 'Không thể lưu kết quả hoặc trạng thái phòng. Máy chủ đang thử lại; vui lòng chưa thực hiện thao tác tiếp theo.',
     };
     for (const ws of room.clients.values()) sendToSocket(ws, message);
-    if (room.gameState?.phase === 'GAME_OVER' && !room.resultRecorded && !room.timer) {
+    if (rooms.get(room.roomCode) === room && room.gameState?.phase === 'GAME_OVER' && !room.resultRecorded && !room.timer) {
       room.timer = setTimeout(() => { room.timer = null; void broadcastRoom(room, event); }, 5000);
       room.timer.unref?.();
     }
@@ -420,6 +421,7 @@ function reassignHostIfNeeded(room: ServerRoom): void {
 
 function scheduleServerAutomation(room: ServerRoom): void {
   clearRoomTimer(room);
+  if (rooms.get(room.roomCode) !== room) return;
   if (activeRoomStore && !persistenceHealthy) return;
   if (room.status !== 'PLAYING' || !room.gameState) return;
   const gs = room.gameState;
@@ -432,6 +434,7 @@ function scheduleServerAutomation(room: ServerRoom): void {
   );
   if (room.recoveryHoldUntil > Date.now() && disconnectedHuman) {
     room.timer = setTimeout(() => {
+      if (rooms.get(room.roomCode) !== room) return;
       room.recoveryHoldUntil = 0;
       scheduleServerAutomation(room);
     }, room.recoveryHoldUntil - Date.now());
@@ -441,7 +444,7 @@ function scheduleServerAutomation(room: ServerRoom): void {
 
   if (gs.phase === 'NO_MOVES') {
     room.timer = setTimeout(() => {
-      if (!room.gameState || room.status !== 'PLAYING') return;
+      if (rooms.get(room.roomCode) !== room || !room.gameState || room.status !== 'PLAYING') return;
       room.gameState = resolveNoMoves(room.gameState);
       void broadcastRoom(room).then(() => scheduleServerAutomation(room));
     }, 950);
@@ -460,14 +463,14 @@ function scheduleServerAutomation(room: ServerRoom): void {
     const delay = isDisconnectedHuman ? 14000 : gs.phase === 'ROLL' ? 650 : 700;
     if (gs.phase === 'ROLL') {
       room.timer = setTimeout(() => {
-        if (!room.gameState || room.status !== 'PLAYING') return;
+        if (rooms.get(room.roomCode) !== room || !room.gameState || room.status !== 'PLAYING') return;
         const dice = rollDiceValues(room.gameState.diceMode);
         room.gameState = applyRoll(room.gameState, dice);
         void broadcastRoom(room, 'rolled').then(() => scheduleServerAutomation(room));
       }, delay);
     } else if (gs.phase === 'MOVE') {
       room.timer = setTimeout(() => {
-        if (!room.gameState || room.status !== 'PLAYING') return;
+        if (rooms.get(room.roomCode) !== room || !room.gameState || room.status !== 'PLAYING') return;
         const move = chooseBotMove(room.gameState);
         if (!move) {
           room.gameState = resolveNoMoves({ ...room.gameState, phase: 'NO_MOVES' });
@@ -1208,6 +1211,7 @@ export async function startServer(options: StartServerOptions = {}) {
     throw new Error('ROOM_PERSISTENCE_REQUIRED is true but no room store is configured.');
   }
 
+  let isServerClosing = false;
   const app = express();
   const server = http.createServer(app);
   const createRoomRateLimits = new Map<string, RateLimitWindow>();
@@ -1558,6 +1562,7 @@ export async function startServer(options: StartServerOptions = {}) {
 
   // WebSocket heartbeat + HTTP fallback staleness check
   const heartbeatInterval = setInterval(() => {
+    if (isServerClosing) return;
     wss.clients.forEach((client) => {
       const ws = client as AliveWebSocket;
       if (ws.isAlive === false) {
@@ -1595,6 +1600,7 @@ export async function startServer(options: StartServerOptions = {}) {
       }
     }
   }, 5000);
+  heartbeatInterval.unref?.();
 
   wss.on('connection', (rawWs) => {
     const ws = rawWs as AliveWebSocket;
@@ -1774,22 +1780,27 @@ export async function startServer(options: StartServerOptions = {}) {
       if (currentConnections <= 1) wsConnectionCountsByIp.delete(connectionIp);
       else wsConnectionCountsByIp.set(connectionIp, currentConnections - 1);
       wsMessageRateLimits.delete(connectionId);
-      if (!activeRoomCode || !activeClientId) return;
-      const room = rooms.get(activeRoomCode);
-      if (!room) return;
-      if (room.clients.get(activeClientId) !== ws) return;
-      room.clients.delete(activeClientId);
-      const seat = findSeatByClientId(room, activeClientId);
-      if (seat !== null && !isClientConnected(room, activeClientId)) {
-        room.seats[seat].connected = false;
-      }
-      if (room.hostClientId === activeClientId) {
-        reassignHostIfNeeded(room);
-      }
-      if (room.status === 'PLAYING') {
-        scheduleServerAutomation(room);
-      }
-      broadcastRoom(room);
+      if (isServerClosing || !activeRoomCode || !activeClientId) return;
+      const closingRoomCode = activeRoomCode;
+      const closingClientId = activeClientId;
+      void withRoomLock(closingRoomCode, async () => {
+        if (isServerClosing) return;
+        const room = rooms.get(closingRoomCode);
+        if (!room) return;
+        if (room.clients.get(closingClientId) !== ws) return;
+        room.clients.delete(closingClientId);
+        const seat = findSeatByClientId(room, closingClientId);
+        if (seat !== null && !isClientConnected(room, closingClientId)) {
+          room.seats[seat].connected = false;
+        }
+        if (room.hostClientId === closingClientId) {
+          reassignHostIfNeeded(room);
+        }
+        if (room.status === 'PLAYING') {
+          scheduleServerAutomation(room);
+        }
+        await broadcastRoom(room);
+      });
     });
   });
 
@@ -1853,10 +1864,13 @@ export async function startServer(options: StartServerOptions = {}) {
   }
 
   const closeServer = async () => {
+    isServerClosing = true;
     clearInterval(heartbeatInterval);
     clearInterval(roomCleanupInterval);
     for (const room of rooms.values()) clearRoomTimer(room);
     await Promise.all([...rooms.values()].map((room) => persistRoom(room).catch(() => undefined)));
+    for (const room of rooms.values()) clearRoomTimer(room);
+    rooms.clear();
     for (const client of wss.clients) client.terminate();
     await new Promise<void>((resolve) => {
       wss.close(() => {
@@ -1864,7 +1878,7 @@ export async function startServer(options: StartServerOptions = {}) {
         server.closeAllConnections?.();
       });
     });
-    rooms.clear();
+    await Promise.allSettled([...roomPersistQueues.values(), ...roomOperationQueues.values()]);
     roomPersistQueues.clear();
     roomOperationQueues.clear();
     activeRoomStore = null;

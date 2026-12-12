@@ -212,6 +212,42 @@ export async function saveCloudProfilePreferences(
   }
 }
 
+export async function recordCloudMatchResult(
+  user: User,
+  entry: Omit<LocalMatchRecord, 'id' | 'playedAtMs'>
+): Promise<void> {
+  const matchRef = doc(collection(db, 'matches'));
+  const matchPath = `matches/${matchRef.id}`;
+  const cleanParticipants = entry.participantNames
+    .map((name) => clampDisplayName(name, 'Người chơi'))
+    .slice(0, 4);
+  while (cleanParticipants.length < 2) {
+    cleanParticipants.push('Người chơi');
+  }
+  const matchPayload = {
+    ownerUid: user.uid,
+    mode: entry.mode,
+    diceMode: entry.diceMode,
+    roomCode: String(entry.roomCode ?? '').slice(0, 12),
+    winnerSeat: Math.max(0, Math.min(3, Math.floor(entry.winnerSeat))),
+    winnerName: clampDisplayName(entry.winnerName, 'Người chơi'),
+    playerSeat: Math.max(0, Math.min(3, Math.floor(entry.playerSeat))),
+    playerWon: Boolean(entry.playerWon),
+    playerKicks: Math.max(0, Math.min(200, Math.floor(entry.playerKicks))),
+    turns: Math.max(1, Math.min(5000, Math.floor(entry.turns))),
+    participantNames: cleanParticipants,
+    integrity: 'client_reported',
+    rankedEligible: false,
+    playedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(matchRef, matchPayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, matchPath);
+  }
+}
+
 export async function fetchMyCloudMatchHistory(uid: string): Promise<CloudMatchRecord[]> {
   try {
     const q = query(
@@ -223,10 +259,15 @@ export async function fetchMyCloudMatchHistory(uid: string): Promise<CloudMatchR
     return snap.docs
       .map((d) => {
         const data = d.data();
+        const rawMode = data.mode;
+        const mode: LocalMatchRecord['mode'] =
+          rawMode === 'ai' || rawMode === 'local' || rawMode === 'online'
+            ? rawMode
+            : 'online';
         return {
           id: d.id,
           ownerUid: String(data.ownerUid ?? uid),
-          mode: 'online' as const,
+          mode,
           diceMode: (data.diceMode === 'one' ? 'one' : 'two') as LocalMatchRecord['diceMode'],
           roomCode: String(data.roomCode ?? ''),
           winnerSeat: Number(data.winnerSeat ?? 0) as LocalMatchRecord['winnerSeat'],
