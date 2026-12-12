@@ -565,10 +565,15 @@ test('durable room recovery: private resume tokens survive server restart and re
     assert.match(persistedBeforeRestart.resumeTokens['durable_guest_02'], /^[a-f0-9]{64}$/);
     assert.notEqual(persistedBeforeRestart.resumeTokens['durable_guest_02'], joinedGuest.resumeToken);
 
+    // Close both players first so their disconnect state is durably flushed,
+    // then restart the server while keeping only the external room store.
+    await host.close();
+    host = null;
+    await guest.close();
+    guest = null;
+
     // Simulate Render restarting: in-memory room registry is discarded; Firestore-like store remains.
     await srv.close();
-    host = null;
-    guest = null;
 
     srv = await startServer({
       port: 0,
