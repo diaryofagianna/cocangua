@@ -55,6 +55,9 @@ service cloud.firestore {
           'gamesPlayed',
           'wins',
           'kicks',
+          'verifiedGamesPlayed',
+          'verifiedWins',
+          'verifiedKicks',
           'createdAt',
           'updatedAt'
         ])
@@ -76,6 +79,9 @@ service cloud.firestore {
         && data.kicks is int
         && data.kicks >= 0
         && data.kicks <= 10000000
+        && (!data.keys().hasAny(['verifiedGamesPlayed']) || (data.verifiedGamesPlayed is int && data.verifiedGamesPlayed >= 0 && data.verifiedGamesPlayed <= 1000000))
+        && (!data.keys().hasAny(['verifiedWins']) || (data.verifiedWins is int && data.verifiedWins >= 0 && data.verifiedWins <= 1000000))
+        && (!data.keys().hasAny(['verifiedKicks']) || (data.verifiedKicks is int && data.verifiedKicks >= 0 && data.verifiedKicks <= 10000000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -197,6 +203,12 @@ service cloud.firestore {
         && isVerifiedUser()
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
+        && incoming().gamesPlayed == 0
+        && incoming().wins == 0
+        && incoming().kicks == 0
+        && (!incoming().keys().hasAny(['verifiedGamesPlayed']) || incoming().verifiedGamesPlayed == 0)
+        && (!incoming().keys().hasAny(['verifiedWins']) || incoming().verifiedWins == 0)
+        && (!incoming().keys().hasAny(['verifiedKicks']) || incoming().verifiedKicks == 0)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
@@ -205,6 +217,12 @@ service cloud.firestore {
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
+        && incoming().gamesPlayed == existing().gamesPlayed
+        && incoming().wins == existing().wins
+        && incoming().kicks == existing().kicks
+        && (!existing().keys().hasAny(['verifiedGamesPlayed']) || (incoming().keys().hasAny(['verifiedGamesPlayed']) && incoming().verifiedGamesPlayed == existing().verifiedGamesPlayed))
+        && (!existing().keys().hasAny(['verifiedWins']) || (incoming().keys().hasAny(['verifiedWins']) && incoming().verifiedWins == existing().verifiedWins))
+        && (!existing().keys().hasAny(['verifiedKicks']) || (incoming().keys().hasAny(['verifiedKicks']) && incoming().verifiedKicks == existing().verifiedKicks))
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName',
@@ -222,39 +240,26 @@ service cloud.firestore {
     // Public non-PII leaderboard entries
     match /leaderboard/{userId} {
       allow get: if isValidId(userId);
-      allow list: if resource.data.wins >= 0;
-      allow create: if isValidId(userId)
-        && isVerifiedUser()
-        && isOwner(userId)
-        && isValidLeaderboardEntry(incoming(), userId)
-        && incoming().updatedAt == request.time;
-      allow update: if isValidId(userId)
-        && isVerifiedUser()
-        && isOwner(userId)
-        && isValidLeaderboardEntry(incoming(), userId)
-        && incoming().uid == existing().uid
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName',
-          'favoriteCharacter',
-          'gamesPlayed',
-          'wins',
-          'kicks',
-          'updatedAt'
-        ]);
-      allow delete: if false;
+      allow list: if true;
+      // Only the trusted backend may publish verified online statistics.
+      allow write: if false;
     }
 
     // Immutable match history scoped to ownerUid
     match /matches/{matchId} {
       allow get: if isValidId(matchId) && isSignedIn() && existing().ownerUid == request.auth.uid;
       allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
-      allow create: if isValidId(matchId)
-        && isVerifiedUser()
-        && isValidMatchRecord(incoming())
-        && incoming().playedAt == request.time;
-      allow update: if false;
-      allow delete: if isValidId(matchId) && isVerifiedUser() && existing().ownerUid == request.auth.uid;
+      // Results are authored by the backend from its own room state, never by a client.
+      allow write: if false;
+    }
+
+    // Canonical server-computed result; each verified participant may read it.
+    match /matchResults/{matchId} {
+      allow get: if isValidId(matchId)
+        && isSignedIn()
+        && resource.data.participantUids is list
+        && request.auth.uid in resource.data.participantUids;
+      allow list, write: if false;
     }
   }
 }

@@ -31,7 +31,6 @@ import {
 } from './game/playerProfile.ts';
 import { signInWithGoogle, signOutUser, subscribeAuthState } from './firebase.ts';
 import {
-  recordCompletedCloudMatch,
   saveCloudProfilePreferences,
   syncUserProfileOnLogin,
 } from './services/recordsService.ts';
@@ -652,25 +651,6 @@ export default function App() {
       });
       setLocalHistory(updatedLocal);
 
-      if (firebaseUser) {
-        void recordCompletedCloudMatch({
-          user: firebaseUser,
-          mode,
-          diceMode: activeGameState.diceMode,
-          roomCode,
-          winnerSeat: activeGameState.winner,
-          winnerName,
-          playerSeat: myActiveSeat,
-          playerWon: won,
-          playerKicks: myKicks,
-          turns: activeGameState.stats.turns,
-          participantNames,
-          nextProfile: nextProf,
-          favoriteCharacter: seatCharacters[myActiveSeat] ?? 'classic',
-        }).catch(() => {
-          // Local record already persisted if offline
-        });
-      }
     }
   }, [
     screen,
@@ -684,7 +664,6 @@ export default function App() {
     mySeat,
     room,
     localMatchMode,
-    firebaseUser,
     seatCharacters,
   ]);
 
@@ -1139,6 +1118,7 @@ export default function App() {
           mySeat?: SeatIndex | null;
           event?: 'rolled' | 'moved' | 'kicked' | 'won' | 'chat';
           left?: boolean;
+          resumeToken?: string;
         } | null;
 
         if (res.status === 404) {
@@ -1148,6 +1128,10 @@ export default function App() {
         if (!res.ok) {
           setOnlineError(data?.message || I18N[langRef.current].wsConnectError);
           return;
+        }
+        if (data?.resumeToken && activeRoomCodeRef.current === roomCode) {
+          safeSessionSet(ROOM_RESUME_TOKEN_KEY, data.resumeToken);
+          writeRoomCredentials(roomCode, clientIdRef.current, data.resumeToken);
         }
         if (data?.room && !data.left && action.type !== 'room:leave') {
           setOnlineError(null);
@@ -1226,9 +1210,12 @@ export default function App() {
       const controller = new AbortController();
       const abortTimer = window.setTimeout(() => controller.abort(), 20000);
       try {
+        const authorization = firebaseUser
+          ? { Authorization: `Bearer ${await firebaseUser.getIdToken()}` }
+          : {};
         const res = await fetch(endpoint, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...authorization },
           body: JSON.stringify(payload),
           signal: controller.signal,
         });
@@ -1254,7 +1241,7 @@ export default function App() {
             const freshCid = createFreshClientId();
             const retryRes = await fetch(endpoint, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 'Content-Type': 'application/json', ...authorization },
               body: JSON.stringify({
                 playerName: entryMsg.playerName,
                 clientId: freshCid,
@@ -1302,7 +1289,7 @@ export default function App() {
         window.clearTimeout(abortTimer);
       }
     },
-    [applyJoinedRoom, handleDeadRoomError, probeSameOriginBackend, startHttpPolling]
+    [applyJoinedRoom, firebaseUser, handleDeadRoomError, probeSameOriginBackend, startHttpPolling]
   );
 
   // WebSocket + HTTP fallback helper
@@ -1468,26 +1455,49 @@ export default function App() {
           opened = true;
           transportModeRef.current = 'ws';
           stopHttpPolling();
-          const pending = pendingActionRef.current;
-          if (pending) {
-            const awaitsEntryReply =
-              pending.type === 'room:create' || pending.type === 'room:join';
-            ws.send(JSON.stringify(pending));
-            if (awaitsEntryReply) {
-              armReplyOrConnectTimeout(7000);
+          armReplyOrConnectTimeout(15_000);
+          void (async () => {
+            // Auth is an optional first-frame ticket. Guest play stays available
+            // when sign-in or the ticket endpoint is unavailable.
+            if (firebaseUser) {
+              try {
+                const idToken = await firebaseUser.getIdToken();
+                const ticketResponse = await fetch(`${resolveApiBase()}/api/ws-ticket`, {
+                  method: 'POST',
+                  headers: { Authorization: `Bearer ${idToken}` },
+                });
+                if (ticketResponse.ok) {
+                  const ticketData = (await ticketResponse.json()) as { ticket?: string };
+                  if (ticketData.ticket && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ type: 'auth:ticket', ticket: ticketData.ticket }));
+                  }
+                }
+              } catch {
+                // Fall back to guest multiplayer; verified stats will not be credited.
+              }
+            }
+            if (wsAttemptTokenRef.current !== attemptToken || ws.readyState !== WebSocket.OPEN) return;
+            const pending = pendingActionRef.current;
+            if (pending) {
+              const awaitsEntryReply =
+                pending.type === 'room:create' || pending.type === 'room:join';
+              ws.send(JSON.stringify(pending));
+              if (awaitsEntryReply) {
+                armReplyOrConnectTimeout(15_000);
+              } else {
+                pendingActionRef.current = null;
+                clearWsTimers();
+                setWsConnecting(false);
+                setWsReconnecting(false);
+                reconnectAttemptRef.current = 0;
+              }
             } else {
-              pendingActionRef.current = null;
               clearWsTimers();
               setWsConnecting(false);
               setWsReconnecting(false);
               reconnectAttemptRef.current = 0;
             }
-          } else {
-            clearWsTimers();
-            setWsConnecting(false);
-            setWsReconnecting(false);
-            reconnectAttemptRef.current = 0;
-          }
+          })();
         };
 
         ws.onmessage = (event) => {
@@ -1524,6 +1534,15 @@ export default function App() {
             }
             setWsConnecting(false);
             handleDeadRoomError(msg.message, entryCode);
+            return;
+          }
+
+          if (msg.type === 'room:resume_token') {
+            const currentRoomCode = activeRoomCodeRef.current;
+            if (currentRoomCode) {
+              safeSessionSet(ROOM_RESUME_TOKEN_KEY, msg.resumeToken);
+              writeRoomCredentials(currentRoomCode, clientIdRef.current, msg.resumeToken);
+            }
             return;
           }
 
@@ -1606,10 +1625,12 @@ export default function App() {
       applyJoinedRoom,
       applyRoomSnapshotUpdate,
       clearWsTimers,
+      firebaseUser,
       executeHttpRoomEntry,
       handleDeadRoomError,
       probeSameOriginBackend,
       resolveJoinIdentity,
+      resolveApiBase,
       stopHttpPolling,
     ]
   );

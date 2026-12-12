@@ -38,6 +38,7 @@ export type ClientToServerMessage =
       seatCharacters?: Record<SeatIndex, CharacterId>;
     }
   | { type: 'room:join'; roomCode: string; playerName: string; clientId: string; resumeToken?: string }
+  | { type: 'auth:ticket'; ticket: string }
   | { type: 'room:leave' }
   | { type: 'room:claim_seat'; targetSeat: SeatIndex }
   | { type: 'room:configure_seat'; seat: SeatIndex; control: SeatControl }
@@ -52,4 +53,5 @@ export type ClientToServerMessage =
 export type ServerToClientMessage =
   | { type: 'room:joined'; roomCode: string; clientId: string; mySeat: SeatIndex | null; resumeToken?: string; room: RoomSnapshot }
   | { type: 'room:state'; room: RoomSnapshot; event?: 'rolled' | 'moved' | 'kicked' | 'won' | 'chat' }
-  | { type: 'room:error'; message: string };
+  | { type: 'room:error'; message: string }
+  | { type: 'room:resume_token'; resumeToken: string };

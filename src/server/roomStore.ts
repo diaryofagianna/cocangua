@@ -7,6 +7,12 @@ export interface PersistedRoomRecord {
   snapshot: RoomSnapshot;
   /** SHA-256 hashes of private seat recovery credentials. Never included in RoomSnapshot or client broadcasts. */
   resumeTokens: Record<string, string>;
+  /** Private account bindings and quota metadata; never included in client snapshots. */
+  seatUids?: Partial<Record<0 | 1 | 2 | 3, string | null>>;
+  clientUids?: Record<string, string | null>;
+  creatorIp?: string | null;
+  matchId?: string | null;
+  resultRecorded?: boolean;
   updatedAt: number;
   expiresAt: number;
 }
@@ -70,6 +76,11 @@ export function createFirestoreRoomStore(): RoomStore {
           schemaVersion: 1 as const,
           snapshot: value.snapshot as RoomSnapshot,
           resumeTokens: value.resumeTokens as Record<string, string>,
+          seatUids: (value.seatUids ?? {}) as PersistedRoomRecord['seatUids'],
+          clientUids: (value.clientUids ?? {}) as Record<string, string | null>,
+          creatorIp: typeof value.creatorIp === 'string' ? value.creatorIp : null,
+          matchId: typeof value.matchId === 'string' ? value.matchId : null,
+          resultRecorded: value.resultRecorded === true,
           updatedAt,
           expiresAt,
         }];
@@ -81,6 +92,11 @@ export function createFirestoreRoomStore(): RoomStore {
         schemaVersion: 1,
         snapshot: record.snapshot,
         resumeTokens: record.resumeTokens,
+        ...(record.seatUids ? { seatUids: record.seatUids } : {}),
+        ...(record.clientUids ? { clientUids: record.clientUids } : {}),
+        ...(record.creatorIp ? { creatorIp: record.creatorIp } : {}),
+        ...(record.matchId ? { matchId: record.matchId } : {}),
+        resultRecorded: record.resultRecorded === true,
         updatedAt: Timestamp.fromMillis(record.updatedAt),
         expiresAt: Timestamp.fromMillis(record.expiresAt),
       });
