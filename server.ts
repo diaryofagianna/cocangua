@@ -34,6 +34,13 @@ import {
 import { consumeRateLimit, generateSecureRoomCode, type RateLimitWindow } from './src/server/abuseProtection.ts';
 import { getFirebaseAdminServices } from './src/server/firebaseAdmin.ts';
 import { saveAuthoritativeMatchResult } from './src/server/matchResults.ts';
+import {
+  canAuthenticatedUserCloseRoom,
+  hasActiveNonOwnerClients,
+  hasActiveRoomClients,
+  isRoomAbandoned,
+  ROOM_ABANDONED_TTL_MS,
+} from './src/server/roomLifecycle.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -57,6 +64,8 @@ interface ServerRoom {
   seatUids: Record<SeatIndex, string | null>;
   clientUids: Map<string, string | null>;
   creatorIp: string;
+  creatorUid: string | null;
+  lastPlayerActivityAt: number;
   matchId: string | null;
   resultRecorded: boolean;
   resultRecording: Promise<void> | null;
@@ -67,6 +76,7 @@ interface ServerRoom {
 type AliveWebSocket = WebSocket & { isAlive?: boolean };
 
 const rooms = new Map<string, ServerRoom>();
+const closingRooms = new Set<string>();
 const MAX_ACTIVE_ROOMS = 200;
 const MAX_ACTIVE_ROOMS_PER_IP = 3;
 const MAX_WS_CONNECTIONS = 500;
@@ -105,6 +115,8 @@ function toPersistedRoom(room: ServerRoom): PersistedRoomRecord {
     seatUids: room.seatUids,
     clientUids: Object.fromEntries(room.clientUids.entries()),
     creatorIp: room.creatorIp,
+    creatorUid: room.creatorUid,
+    lastPlayerActivityAt: room.lastPlayerActivityAt,
     ...(room.matchId ? { matchId: room.matchId } : {}),
     resultRecorded: room.resultRecorded,
     updatedAt: room.updatedAt,
@@ -113,6 +125,7 @@ function toPersistedRoom(room: ServerRoom): PersistedRoomRecord {
 }
 
 async function persistRoom(room: ServerRoom): Promise<void> {
+  if (closingRooms.has(room.roomCode)) return;
   const store = activeRoomStore;
   if (!store) return;
   const record = toPersistedRoom(room);
@@ -180,6 +193,8 @@ async function restorePersistedRooms(store: RoomStore): Promise<void> {
       },
       clientUids: new Map(Object.entries(saved.clientUids ?? {})),
       creatorIp: saved.creatorIp ?? 'unknown',
+      creatorUid: saved.creatorUid ?? null,
+      lastPlayerActivityAt: saved.lastPlayerActivityAt ?? saved.updatedAt,
       matchId: saved.matchId ?? (snapshot.gameState ? randomUUID() : null),
       resultRecorded: saved.resultRecorded === true,
       resultRecording: null,
@@ -239,9 +254,10 @@ function hashClientIp(ip: string): string {
 }
 
 function getRoomCapacityError(ip: string): string | null {
-  if (rooms.size >= MAX_ACTIVE_ROOMS) return 'Máy chủ đã đạt giới hạn số phòng đang hoạt động. Vui lòng thử lại sau.';
+  const countedRooms = [...rooms.entries()].filter(([code]) => !closingRooms.has(code));
+  if (countedRooms.length >= MAX_ACTIVE_ROOMS) return 'Máy chủ đã đạt giới hạn số phòng đang hoạt động. Vui lòng thử lại sau.';
   const ipHash = hashClientIp(ip);
-  const ownedRooms = [...rooms.values()].filter((room) => room.creatorIp === ipHash).length;
+  const ownedRooms = countedRooms.filter(([, room]) => room.creatorIp === ipHash).length;
   if (ownedRooms >= MAX_ACTIVE_ROOMS_PER_IP) return 'Địa chỉ mạng này đã tạo quá nhiều phòng đang hoạt động. Hãy đóng một phòng trước khi tạo phòng mới.';
   return null;
 }
@@ -262,7 +278,7 @@ function sendToSocket(ws: WebSocket, msg: ServerToClientMessage): void {
   }
 }
 
-function toSnapshot(room: ServerRoom): RoomSnapshot {
+function toSnapshot(room: ServerRoom, viewerUid: string | null = null): RoomSnapshot {
   return {
     roomCode: room.roomCode,
     hostClientId: room.hostClientId,
@@ -271,6 +287,7 @@ function toSnapshot(room: ServerRoom): RoomSnapshot {
     seats: room.seats,
     gameState: room.gameState,
     chat: room.chat.slice(-24),
+    canCloseRoom: canAuthenticatedUserCloseRoom(room.creatorUid, viewerUid),
   };
 }
 
@@ -305,12 +322,19 @@ async function broadcastRoom(
   room: ServerRoom,
   event?: 'rolled' | 'moved' | 'kicked' | 'won' | 'chat'
 ): Promise<void> {
+  if (closingRooms.has(room.roomCode)) return;
   room.updatedAt = Date.now();
   try {
     await ensureRoomResultRecorded(room);
     await persistRoom(room);
-    const payload: ServerToClientMessage = { type: 'room:state', room: toSnapshot(room), event };
-    for (const ws of room.clients.values()) sendToSocket(ws, payload);
+    for (const [clientId, ws] of room.clients.entries()) {
+      const payload: ServerToClientMessage = {
+        type: 'room:state',
+        room: toSnapshot(room, room.clientUids.get(clientId) ?? null),
+        event,
+      };
+      sendToSocket(ws, payload);
+    }
   } catch (error) {
     console.error('Room broadcast/persistence failed:', room.roomCode, error);
     const message: ServerToClientMessage = {
@@ -350,6 +374,38 @@ function isClientConnected(room: ServerRoom, clientId: string, now = Date.now())
   return typeof lastHttp === 'number' && now - lastHttp < HTTP_PRESENCE_TTL_MS;
 }
 
+async function cleanupAbandonedRooms(now = Date.now()): Promise<number> {
+  let removed = 0;
+  for (const [roomCode, room] of rooms.entries()) {
+    if (closingRooms.has(roomCode)) continue;
+    const hasActiveClients = hasActiveRoomClients(room, now, HTTP_PRESENCE_TTL_MS);
+    if (!isRoomAbandoned(room.lastPlayerActivityAt, hasActiveClients, now, ROOM_ABANDONED_TTL_MS)) {
+      continue;
+    }
+
+    closingRooms.add(roomCode);
+    try {
+      if (rooms.get(roomCode) !== room) continue;
+      if (room.gameState?.phase === 'GAME_OVER' && !room.resultRecorded) {
+        await ensureRoomResultRecorded(room);
+      }
+      await deletePersistedRoom(roomCode);
+      clearRoomTimer(room);
+      rooms.delete(roomCode);
+      for (const socket of room.clients.values()) {
+        if (socket.readyState === WebSocket.OPEN) socket.close(4000, 'Abandoned room expired');
+      }
+      removed += 1;
+      console.info('Removed abandoned online room:', roomCode);
+    } catch (error) {
+      console.error('Could not clean abandoned room:', roomCode, error);
+    } finally {
+      closingRooms.delete(roomCode);
+    }
+  }
+  return removed;
+}
+
 function reassignHostIfNeeded(room: ServerRoom): void {
   if (isClientConnected(room, room.hostClientId)) return;
 
@@ -377,6 +433,7 @@ function reassignHostIfNeeded(room: ServerRoom): void {
 
 function scheduleServerAutomation(room: ServerRoom): void {
   clearRoomTimer(room);
+  if (closingRooms.has(room.roomCode)) return;
   if (activeRoomStore && !persistenceHealthy) return;
   if (room.status !== 'PLAYING' || !room.gameState) return;
   const gs = room.gameState;
@@ -551,10 +608,12 @@ function createServerRoom(params: {
     lastChatAtByClient: new Map(),
     timer: null,
     updatedAt: now,
+    lastPlayerActivityAt: now,
     resumeTokens: new Map([[clientId, hashResumeToken(resumeToken)]]),
     seatUids: { 0: null, 1: null, 2: null, 3: params.identityUid ?? null },
     clientUids: new Map([[clientId, params.identityUid ?? null]]),
     creatorIp: params.creatorIp ? hashClientIp(params.creatorIp) : 'unknown',
+    creatorUid: params.identityUid ?? null,
     matchId: null,
     resultRecorded: false,
     resultRecording: null,
@@ -567,7 +626,7 @@ function createServerRoom(params: {
     roomCode,
     clientId,
     mySeat: 3,
-    snapshot: toSnapshot(room),
+    snapshot: toSnapshot(room, params.identityUid ?? null),
     resumeToken,
   };
 }
@@ -591,6 +650,9 @@ function joinServerRoom(params: {
     }
   | { ok: false; status: number; message: string } {
   const code = (typeof params.roomCode === 'string' ? params.roomCode : '').toUpperCase().trim();
+  if (closingRooms.has(code)) {
+    return { ok: false, status: 410, message: 'Phòng đang được đóng. Vui lòng tạo hoặc tham gia phòng khác.' };
+  }
   const room = rooms.get(code);
   if (!room) {
     return {
@@ -603,6 +665,7 @@ function joinServerRoom(params: {
   const cleanName = sanitizeName(params.playerName, 'Bạn mới');
   const clientId = sanitizeClientId(params.clientId);
   const now = Date.now();
+  room.lastPlayerActivityAt = now;
   const existingSeat = findSeatByClientId(room, clientId);
   const identityUid = params.identityUid ?? null;
   if (existingSeat !== null && room.seatUids[existingSeat] && identityUid && room.seatUids[existingSeat] !== identityUid) {
@@ -696,7 +759,7 @@ function joinServerRoom(params: {
     roomCode: code,
     clientId,
     mySeat,
-    snapshot: toSnapshot(room),
+    snapshot: toSnapshot(room, identityUid),
     ...(resumeToken ? { resumeToken } : {}),
   };
 }
@@ -707,6 +770,8 @@ function handleRoomAction(
   msg: ClientToServerMessage,
   clientIp = 'unknown'
 ): { ok: true; event?: RoomEventKind; left?: boolean; resumeToken?: string } | { ok: false; message: string } {
+  if (closingRooms.has(room.roomCode)) return { ok: false, message: 'Phòng đang được đóng.' };
+  room.lastPlayerActivityAt = Date.now();
   if (activeRoomStore && !persistenceHealthy) {
     return { ok: false, message: 'Bộ nhớ phòng đang gặp sự cố. Các thao tác đã tạm khóa để tránh mất tiến trình; vui lòng thử lại sau.' };
   }
@@ -932,6 +997,7 @@ const roomCleanupInterval = setInterval(() => {
       void deletePersistedRoom(code).catch((error) => console.error('Could not delete expired room:', code, error));
     }
   }
+  void cleanupAbandonedRooms();
 }, 5 * 60 * 1000);
 roomCleanupInterval.unref?.();
 
@@ -1075,7 +1141,7 @@ export async function startServer(options: StartServerOptions = {}) {
       res.setHeader('Access-Control-Allow-Origin', req.headers.origin as string);
       res.setHeader('Vary', 'Origin');
     }
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Room-Resume-Token, Authorization');
     if (req.method === 'OPTIONS') {
       if (
