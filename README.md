@@ -269,9 +269,7 @@ The server stores each authoritative room snapshot and SHA-256 hashes of private
 3. In Render Environment, verify `GOOGLE_APPLICATION_CREDENTIALS=/etc/secrets/cocangua-firestore-service-account.json`, then set `ROOM_PERSISTENCE_ENABLED=true` and `ROOM_PERSISTENCE_REQUIRED=true`.
 4. Save and deploy. Check `/api/health`; it must report `roomPersistence: "firestore"`. If the credential file or database access is unavailable, the required mode deliberately fails closed rather than accepting RAM-only rooms.
 
-Rooms are restored before the server begins listening. Their stored game state, lobby settings, chat and private resume tokens are reloaded; connected flags are reset and players receive a 60-second rejoin window before disconnected-turn automation resumes. A room is automatically removed only when it has no live WebSocket/HTTP clients and has had no player activity for 30 minutes; bot turns and server broadcasts do not extend that activity clock. The cleanup runs at startup, before room-create quota checks, and every five minutes.
-
-Authenticated, email-verified room creators can close their own lobby or completed room with `DELETE /api/rooms/:code`. The server refuses manual closure while another account or guest is connected, and refuses to close an unfinished match. A room still owned by another account cannot be removed through this endpoint. Older persisted rooms that predate the immutable `creatorUid` field are not assigned an inferred owner; they are released only by the abandoned-room cleanup after the idle threshold. Firestore server writes bypass client Rules, so never use the service-account key in the browser.
+Rooms are restored before the server begins listening. Their stored game state, lobby settings, chat and private resume tokens are reloaded; connected flags are reset and players receive a 60-second rejoin window before disconnected-turn automation resumes. Rooms expire after two hours without activity. Firestore server writes bypass client Rules, so never use the service-account key in the browser.
 
 ---
 

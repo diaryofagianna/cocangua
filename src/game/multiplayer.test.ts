@@ -810,3 +810,239 @@ test('durable room recovery: restores two independent rooms after server restart
     await srv.close();
   }
 });
+
+class FailingSaveRoomStore extends MemoryRoomStore {
+  failNextSaves = 0;
+
+  override async save(record: PersistedRoomRecord): Promise<void> {
+    if (this.failNextSaves > 0) {
+      this.failNextSaves -= 1;
+      throw new Error('Simulated Firestore write failure');
+    }
+    await super.save(record);
+  }
+}
+
+test('reconnect staged commit: Firestore save() failure preserves resume token, active socket, and allows retry', async () => {
+  const store = new FailingSaveRoomStore();
+  const srv = await startServer({
+    port: 0,
+    attachVite: false,
+    allowedOrigins: '*',
+    roomStore: store,
+  });
+  const baseHttp = `http://127.0.0.1:${srv.port}`;
+  const wsUrl = `ws://127.0.0.1:${srv.port}/ws`;
+
+  let host: TestClient | null = null;
+  let guest: TestClient | null = null;
+  let guestFailedWs: TestClient | null = null;
+  let guestRecoveredWs: TestClient | null = null;
+  let guestTakeoverFailWs: TestClient | null = null;
+  let replayWs: TestClient | null = null;
+
+  try {
+    host = await connectClient(wsUrl);
+    host.send({
+      type: 'room:create',
+      playerName: 'Host',
+      diceMode: 'two',
+      clientId: 'staged_host_01',
+    });
+    const created = (await host.waitFor((m) => m.type === 'room:joined')) as Extract<
+      ServerToClientMessage,
+      { type: 'room:joined' }
+    >;
+    const roomCode = created.roomCode;
+
+    guest = await connectClient(wsUrl);
+    guest.send({
+      type: 'room:join',
+      roomCode,
+      playerName: 'Guest',
+      clientId: 'staged_guest_02',
+    });
+    const joinedGuest = (await guest.waitFor((m) => m.type === 'room:joined')) as Extract<
+      ServerToClientMessage,
+      { type: 'room:joined' }
+    >;
+    assert.equal(joinedGuest.mySeat, 0);
+    assert.ok(joinedGuest.resumeToken);
+    const initialToken = joinedGuest.resumeToken;
+
+    host.send({ type: 'room:start' });
+    await host.waitFor((m) => m.type === 'room:state' && m.room.status === 'PLAYING');
+
+    // Disconnect guest and capture the persisted token hash before reconnect attempt.
+    await guest.close();
+    guest = null;
+    await host.waitFor((m) => m.type === 'room:state' && m.room.seats[0].connected === false);
+    const persistedBeforeFail = store.get(roomCode);
+    assert.ok(persistedBeforeFail);
+    const initialTokenHash = persistedBeforeFail.resumeTokens['staged_guest_02'];
+    assert.match(initialTokenHash, /^[a-f0-9]{64}$/);
+    const chatCountBeforeFail = persistedBeforeFail.snapshot.chat.length;
+
+    // 1. Simulate Firestore save() failure during WS reconnect.
+    store.failNextSaves = 1;
+    guestFailedWs = await connectClient(wsUrl);
+    guestFailedWs.send({
+      type: 'room:join',
+      roomCode,
+      playerName: 'Guest',
+      clientId: 'staged_guest_02',
+      resumeToken: initialToken,
+    });
+    const joinErr = (await guestFailedWs.waitFor((m) => m.type === 'room:error')) as Extract<
+      ServerToClientMessage,
+      { type: 'room:error' }
+    >;
+    assert.ok(joinErr.message.includes('Không thể lưu trạng thái phòng'));
+    await guestFailedWs.close();
+    guestFailedWs = null;
+
+    // Persisted record and in-memory state must remain untouched on failed commit.
+    const persistedAfterFail = store.get(roomCode);
+    assert.ok(persistedAfterFail);
+    assert.equal(persistedAfterFail.resumeTokens['staged_guest_02'], initialTokenHash);
+    assert.equal(persistedAfterFail.snapshot.seats[0].connected, false);
+    assert.equal(persistedAfterFail.snapshot.chat.length, chatCountBeforeFail);
+
+    // 2. Once Firestore recovers, retrying with the SAME initial token succeeds and rotates it.
+    guestRecoveredWs = await connectClient(wsUrl);
+    guestRecoveredWs.send({
+      type: 'room:join',
+      roomCode,
+      playerName: 'Guest',
+      clientId: 'staged_guest_02',
+      resumeToken: initialToken,
+    });
+    const recovered = (await guestRecoveredWs.waitFor((m) => m.type === 'room:joined')) as Extract<
+      ServerToClientMessage,
+      { type: 'room:joined' }
+    >;
+    assert.equal(recovered.mySeat, 0);
+    assert.equal(recovered.room.status, 'PLAYING');
+    assert.equal(recovered.room.seats[0].connected, true);
+    assert.ok(recovered.resumeToken);
+    assert.notEqual(recovered.resumeToken, initialToken);
+    const rotatedToken1 = recovered.resumeToken;
+
+    // Old token must now be rejected after successful commit rotation.
+    replayWs = await connectClient(wsUrl);
+    replayWs.send({
+      type: 'room:join',
+      roomCode,
+      playerName: 'Guest',
+      clientId: 'staged_guest_02',
+      resumeToken: initialToken,
+    });
+    const replayErr = (await replayWs.waitFor((m) => m.type === 'room:error')) as Extract<
+      ServerToClientMessage,
+      { type: 'room:error' }
+    >;
+    assert.ok(replayErr.message.includes('mã khôi phục'));
+    await replayWs.close();
+    replayWs = null;
+
+    // 3. Failed takeover over WS must NOT close the already-active socket or invalidate rotatedToken1.
+    store.failNextSaves = 1;
+    guestTakeoverFailWs = await connectClient(wsUrl);
+    guestTakeoverFailWs.send({
+      type: 'room:join',
+      roomCode,
+      playerName: 'Guest',
+      clientId: 'staged_guest_02',
+      resumeToken: rotatedToken1,
+    });
+    await guestTakeoverFailWs.waitFor((m) => m.type === 'room:error');
+    await guestTakeoverFailWs.close();
+    guestTakeoverFailWs = null;
+    assert.equal(guestRecoveredWs.ws.readyState, WebSocket.OPEN);
+
+    // Verify existing active socket can still send actions/chat cleanly.
+    guestRecoveredWs.send({ type: 'chat:send', text: 'Vẫn kết nối!' });
+    await host.waitFor(
+      (m) => m.type === 'room:state' && m.room.chat.some((c) => c.text === 'Vẫn kết nối!')
+    );
+
+    // 4. Retry WS takeover after recovery: succeeds, rotates token, and closes prior WS only after commit.
+    const closedPromise = new Promise<void>((resolve) => {
+      if (guestRecoveredWs!.ws.readyState === WebSocket.CLOSED) {
+        resolve();
+        return;
+      }
+      guestRecoveredWs!.ws.once('close', () => resolve());
+    });
+    const guestTakeoverOkWs = await connectClient(wsUrl);
+    guestTakeoverOkWs.send({
+      type: 'room:join',
+      roomCode,
+      playerName: 'Guest',
+      clientId: 'staged_guest_02',
+      resumeToken: rotatedToken1,
+    });
+    const takeoverJoined = (await guestTakeoverOkWs.waitFor(
+      (m) => m.type === 'room:joined'
+    )) as Extract<ServerToClientMessage, { type: 'room:joined' }>;
+    assert.equal(takeoverJoined.mySeat, 0);
+    assert.ok(takeoverJoined.resumeToken);
+    assert.notEqual(takeoverJoined.resumeToken, rotatedToken1);
+    const rotatedToken2 = takeoverJoined.resumeToken;
+    await closedPromise;
+    await guestTakeoverOkWs.close();
+
+    // 5. Failed HTTP POST /api/rooms/:code/join preserves rotatedToken2; retry succeeds and rotates it.
+    store.failNextSaves = 1;
+    const httpFailRes = await fetch(`${baseHttp}/api/rooms/${roomCode}/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerName: 'Guest',
+        clientId: 'staged_guest_02',
+        resumeToken: rotatedToken2,
+      }),
+    });
+    assert.equal(httpFailRes.status, 503);
+
+    const httpOkRes = await fetch(`${baseHttp}/api/rooms/${roomCode}/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerName: 'Guest',
+        clientId: 'staged_guest_02',
+        resumeToken: rotatedToken2,
+      }),
+    });
+    assert.equal(httpOkRes.status, 200);
+    const httpOkJson = (await httpOkRes.json()) as {
+      type: string;
+      mySeat: number;
+      resumeToken?: string;
+    };
+    assert.equal(httpOkJson.type, 'room:joined');
+    assert.equal(httpOkJson.mySeat, 0);
+    assert.ok(httpOkJson.resumeToken);
+    assert.notEqual(httpOkJson.resumeToken, rotatedToken2);
+
+    const httpReplayRes = await fetch(`${baseHttp}/api/rooms/${roomCode}/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerName: 'Guest',
+        clientId: 'staged_guest_02',
+        resumeToken: rotatedToken2,
+      }),
+    });
+    assert.equal(httpReplayRes.status, 403);
+  } finally {
+    if (host) await host.close();
+    if (guest) await guest.close();
+    if (guestFailedWs) await guestFailedWs.close();
+    if (guestRecoveredWs) await guestRecoveredWs.close();
+    if (guestTakeoverFailWs) await guestTakeoverFailWs.close();
+    if (replayWs) await replayWs.close();
+    await srv.close();
+  }
+});
+

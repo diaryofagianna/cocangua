@@ -1050,10 +1050,7 @@ export default function App() {
             const res = await fetch(
               `${base}/api/rooms/${encodeURIComponent(roomCode)}/snapshot?clientId=${encodeURIComponent(cid)}`,
               {
-                headers: {
-                  'X-Room-Resume-Token': safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? '',
-                  ...(firebaseUser ? { Authorization: `Bearer ${await firebaseUser.getIdToken()}` } : {}),
-                },
+                headers: { 'X-Room-Resume-Token': safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? '' },
                 signal: controller.signal,
               }
             );
@@ -1092,7 +1089,7 @@ export default function App() {
 
       scheduleNext(900);
     },
-    [applyRoomSnapshotUpdate, firebaseUser, handleDeadRoomError, resolveApiBase, stopHttpPolling]
+    [applyRoomSnapshotUpdate, handleDeadRoomError, resolveApiBase, stopHttpPolling]
   );
 
   const executeHttpAction = useCallback(
@@ -1651,7 +1648,7 @@ export default function App() {
       writeRoomTabPing(activeCode);
     }, 4000);
 
-    const syncOnResume = async () => {
+    const syncOnResume = () => {
       if (document.visibilityState === 'hidden' || intentionalLeaveRef.current) return;
       const code = activeRoomCodeRef.current;
       if (!code) return;
@@ -1673,10 +1670,7 @@ export default function App() {
       fetch(
         `${base}/api/rooms/${encodeURIComponent(code)}/snapshot?clientId=${encodeURIComponent(clientIdRef.current)}`,
         {
-          headers: {
-            'X-Room-Resume-Token': safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? '',
-            ...(firebaseUser ? { Authorization: `Bearer ${await firebaseUser.getIdToken()}` } : {}),
-          },
+          headers: { 'X-Room-Resume-Token': safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? '' },
         }
       )
         .then(async (res) => {
@@ -1719,7 +1713,6 @@ export default function App() {
     room?.roomCode,
     applyRoomSnapshotUpdate,
     ensureWsAndSend,
-    firebaseUser,
     handleDeadRoomError,
     resolveApiBase,
   ]);
@@ -2072,68 +2065,6 @@ export default function App() {
     setPreGameScreen('HOME');
   }, [clearWsTimers, room, sendWs, stopHttpPolling, updateRoomUrlParam]);
 
-  const handleCloseRoom = useCallback(async () => {
-    const currentRoom = roomRef.current;
-    if (!currentRoom || !currentRoom.canCloseRoom || !firebaseUser) {
-      setOnlineError('Chỉ chủ phòng đã đăng nhập mới có thể đóng phòng.');
-      return;
-    }
-
-    try {
-      const idToken = await firebaseUser.getIdToken();
-      const response = await fetch(
-        `${resolveApiBase()}/api/rooms/${encodeURIComponent(currentRoom.roomCode)}`,
-        {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${idToken}` },
-        }
-      );
-      const payload = (await response.json().catch(() => null)) as
-        | { type?: string; message?: string; ok?: boolean }
-        | null;
-      if (!response.ok || payload?.ok !== true) {
-        throw new Error(payload?.message || 'Không thể đóng phòng. Vui lòng thử lại.');
-      }
-      setOnlineError(null);
-      handleQuitToTitle();
-    } catch (error) {
-      setOnlineError(
-        error instanceof Error ? error.message : 'Không thể đóng phòng. Vui lòng thử lại.'
-      );
-    }
-  }, [firebaseUser, handleQuitToTitle, resolveApiBase]);
-
-  const handleCloseSavedRoom = useCallback(async (roomCode: string) => {
-    if (!firebaseUser) {
-      setOnlineError('Bạn cần đăng nhập bằng tài khoản chủ phòng để đóng phòng đã lưu.');
-      return;
-    }
-    try {
-      const idToken = await firebaseUser.getIdToken();
-      const response = await fetch(
-        `${resolveApiBase()}/api/rooms/${encodeURIComponent(roomCode)}`,
-        {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${idToken}` },
-        }
-      );
-      const payload = (await response.json().catch(() => null)) as
-        | { type?: string; message?: string; ok?: boolean }
-        | null;
-      if (!response.ok || payload?.ok !== true) {
-        throw new Error(payload?.message || 'Không thể đóng phòng đã lưu. Vui lòng thử lại.');
-      }
-      removeRoomCredentials(roomCode);
-      clearRoomTabPing(roomCode);
-      setResumableRoomCode(getMostRecentResumableRoomCode());
-      setOnlineError(null);
-    } catch (error) {
-      setOnlineError(
-        error instanceof Error ? error.message : 'Không thể đóng phòng đã lưu. Vui lòng thử lại.'
-      );
-    }
-  }, [firebaseUser, resolveApiBase]);
-
   const toggleMute = useCallback(() => {
     setMuted((prev) => {
       const next = !prev;
@@ -2352,7 +2283,6 @@ export default function App() {
           onlineEnabled={ONLINE_ENABLED}
           apiBaseUrl={sameOriginHealthy === true ? '' : CONFIGURED_API_BASE_URL}
           resumableRoomCode={resumableRoomCode}
-          onCloseSavedRoom={firebaseUser ? handleCloseSavedRoom : undefined}
           onResumeSavedRoom={(code) => {
             if (document.activeElement instanceof HTMLElement) {
               document.activeElement.blur();
@@ -2393,7 +2323,6 @@ export default function App() {
             });
           }}
           onLeaveRoom={handleQuitToTitle}
-          onCloseRoom={handleCloseRoom}
           onClaimSeat={(targetSeat) =>
             sendWs({ type: 'room:claim_seat', targetSeat })
           }

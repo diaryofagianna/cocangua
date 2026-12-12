@@ -27,8 +27,6 @@ export interface RoomSnapshot {
   seats: Record<SeatIndex, RoomSeatInfo>;
   gameState: GameState | null;
   chat: ChatMessage[];
-  /** True only for the authenticated creator viewing this room. */
-  canCloseRoom?: boolean;
 }
 
 export type ClientToServerMessage =
