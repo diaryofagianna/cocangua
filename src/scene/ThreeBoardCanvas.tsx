@@ -16,7 +16,6 @@ import {
 import type { GameState, HorseZone, MoveOption } from '../game/rules.ts';
 import {
   DEFAULT_SEAT_CHARACTERS,
-  ZODIAC_IDS,
   type CharacterId,
 } from '../game/characters.ts';
 import { createSceneMaterials } from './materials.ts';
@@ -26,7 +25,6 @@ import {
 } from './horseModel.ts';
 import {
   createCharacterPiece,
-  ensureAllZodiacModelsLoaded,
   ensureCharactersLoaded,
   isCharacterModelReady,
 } from './zodiacModels.ts';
@@ -388,7 +386,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
 
     scene.add(tabletopGroup);
 
-    // Home / Showcase Stage for Hero Sleepy Goat Mascot + Rotating 12-Zodiac Halo Ring
+    // Home / Showcase Stage for the Hero Sleepy Goat Mascot
     const showcaseMascotsGroup = new THREE.Group();
     const mascotPadGeo = new THREE.CylinderGeometry(0.52, 0.58, 0.16, 32);
     const spotlightHaloGeo = new THREE.CircleGeometry(0.78, 36);
@@ -422,79 +420,11 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
 
     showcaseMascotsGroup.add(sleepyGoat.group);
 
-    // 12-Zodiac Rotating Carousel Ring around the Home board showcase
-    const zodiacRingGroup = new THREE.Group();
-    const zodiacOrbitTorusGeo = new THREE.TorusGeometry(9.45, 0.045, 10, 84);
-    const zodiacOrbitTorusMat = new THREE.MeshStandardMaterial({
-      color: '#FAD282',
-      roughness: 0.3,
-      metalness: 0.25,
-    });
-    const zodiacOrbitTorus = new THREE.Mesh(zodiacOrbitTorusGeo, zodiacOrbitTorusMat);
-    zodiacOrbitTorus.rotation.x = Math.PI / 2;
-    zodiacOrbitTorus.position.y = 0.92;
-    zodiacRingGroup.add(zodiacOrbitTorus);
-
-    const zodiacPadGeo = new THREE.CylinderGeometry(0.42, 0.48, 0.11, 20);
-    const zodiacShowcasePieces: {
-      zodiacId: CharacterId;
-      seatColor: SeatIndex;
-      handle: HorseMeshHandle;
-      baseAngle: number;
-      pad: THREE.Mesh;
-      builtReady: boolean;
-    }[] = ZODIAC_IDS.map((zodiacId, idx) => {
-      const seatColor = (idx % 4) as SeatIndex;
-      const baseAngle = (idx / ZODIAC_IDS.length) * Math.PI * 2;
-      const radius = 9.45;
-      const x = Math.cos(baseAngle) * radius;
-      const z = Math.sin(baseAngle) * radius;
-
-      const pad = new THREE.Mesh(zodiacPadGeo, mats.seatPad[seatColor]);
-      pad.position.set(x, 0.92, z);
-      zodiacRingGroup.add(pad);
-
-      const builtReady = isCharacterModelReady(zodiacId);
-      const handle = createCharacterPiece(zodiacId, seatColor, idx, mats, horseGeos, false);
-      handle.shadowMesh.visible = false;
-      handle.group.position.set(x, 0.98, z);
-      handle.group.scale.setScalar(0.86);
-      handle.group.rotation.y = Math.atan2(x, z);
-      zodiacRingGroup.add(handle.group);
-
-      return { zodiacId, seatColor, handle, baseAngle, pad, builtReady };
-    });
-
-    showcaseMascotsGroup.add(zodiacRingGroup);
     scene.add(showcaseMascotsGroup);
 
     const cosmicHandle = createCosmicVictoryDiorama(mats, horseGeos);
     cosmicHandle.setCharacters(initialChars);
     scene.add(cosmicHandle.group);
-
-    const refreshZodiacRing = () => {
-      if (disposed) return;
-      zodiacShowcasePieces.forEach((entry, idx) => {
-        if (entry.builtReady || !isCharacterModelReady(entry.zodiacId)) return;
-        const fresh = createCharacterPiece(
-          entry.zodiacId,
-          entry.seatColor,
-          idx,
-          mats,
-          horseGeos,
-          false
-        );
-        fresh.shadowMesh.visible = false;
-        fresh.group.position.copy(entry.handle.group.position);
-        fresh.group.scale.copy(entry.handle.group.scale);
-        fresh.group.rotation.copy(entry.handle.group.rotation);
-        zodiacRingGroup.remove(entry.handle.group);
-        entry.handle.dispose();
-        zodiacRingGroup.add(fresh.group);
-        entry.handle = fresh;
-        entry.builtReady = true;
-      });
-    };
 
     const syncCharacters = () => {
       const desired = resolveDesiredCharacters();
@@ -505,7 +435,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
         void ensureCharactersLoaded(missingChars).then(() => {
           if (!disposed) {
             syncCharacters();
-            refreshZodiacRing();
+            
           }
         });
       }
@@ -560,17 +490,9 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     };
     syncCharactersRef.current = syncCharacters;
 
-    // Preload active 4 seat characters first, then remaining 12-zodiac ring modules asynchronously
+    // Load only the character models used by the active four seats.
     void ensureCharactersLoaded(Object.values(initialChars)).then(() => {
-      if (!disposed) {
-        syncCharacters();
-        refreshZodiacRing();
-      }
-      void ensureAllZodiacModelsLoaded().then(() => {
-        if (!disposed) {
-          refreshZodiacRing();
-        }
-      });
+      if (!disposed) syncCharacters();
     });
 
     // Kick impact VFX pool (shockwave ring + bursting sparkle particles)
@@ -1053,7 +975,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
       showcaseMascotsGroup.visible = isShowcase;
       cosmicHandle.group.visible = isVictory || isBoot;
 
-      // Position Hero Sleepy Goat mascot + slowly rotating 12-Zodiac showcase ring
+      // Position the Hero Sleepy Goat mascot in the Home showcase
       if (isShowcase) {
         const aspect = camera.aspect || 1;
         const isPortrait = aspect < 0.9;
@@ -1063,13 +985,6 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
         spotlightHaloMat.opacity = 0.28 + Math.sin(elapsed * 2.2) * 0.08;
         sleepyGoat.update(elapsed, dt);
 
-        zodiacRingGroup.rotation.y = elapsed * 0.1;
-        zodiacShowcasePieces.forEach(({ handle, pad }, idx) => {
-          const bob = Math.sin(elapsed * 1.9 + idx * 0.55) * 0.09;
-          pad.position.y = 0.92 + bob;
-          handle.group.position.y = 0.98 + bob;
-          handle.updateExpression(elapsed, false, false, false);
-        });
       }
 
       // Smooth sky/fog transition (transparent over BootScreen cosmic illustration when in BOOT mode)
@@ -1338,10 +1253,6 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
       }
 
       horsesMap.forEach((h) => h.dispose());
-      zodiacShowcasePieces.forEach((p) => p.handle.dispose());
-      zodiacOrbitTorusGeo.dispose();
-      zodiacOrbitTorusMat.dispose();
-      zodiacPadGeo.dispose();
       sleepyGoat.dispose();
       mascotPadGeo.dispose();
       spotlightHaloGeo.dispose();
