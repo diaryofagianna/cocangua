@@ -194,7 +194,9 @@ async function restorePersistedRooms(store: RoomStore): Promise<void> {
       clientUids: new Map(Object.entries(saved.clientUids ?? {})),
       creatorIp: saved.creatorIp ?? 'unknown',
       creatorUid: saved.creatorUid ?? null,
-      lastPlayerActivityAt: saved.lastPlayerActivityAt ?? saved.updatedAt,
+      // Give clients time to reconnect after a process restart before considering
+      // a previously persisted room abandoned.
+      lastPlayerActivityAt: Math.max(saved.lastPlayerActivityAt ?? saved.updatedAt, now),
       matchId: saved.matchId ?? (snapshot.gameState ? randomUUID() : null),
       resultRecorded: saved.resultRecorded === true,
       resultRecording: null,
