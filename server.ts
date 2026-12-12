@@ -1060,8 +1060,10 @@ export async function startServer(options: StartServerOptions = {}) {
       ? createFirestoreRoomStore()
       : null;
   persistenceHealthy = true;
-  if (activeRoomStore) await restorePersistedRooms(activeRoomStore);
-  else if (process.env.ROOM_PERSISTENCE_REQUIRED === 'true') {
+  if (activeRoomStore) {
+    await restorePersistedRooms(activeRoomStore);
+    await cleanupAbandonedRooms();
+  } else if (process.env.ROOM_PERSISTENCE_REQUIRED === 'true') {
     throw new Error('ROOM_PERSISTENCE_REQUIRED is true but no room store is configured.');
   }
 
@@ -1072,6 +1074,7 @@ export async function startServer(options: StartServerOptions = {}) {
   const lookupRoomRateLimits = new Map<string, RateLimitWindow>();
   const snapshotRateLimits = new Map<string, RateLimitWindow>();
   const actionRateLimits = new Map<string, RateLimitWindow>();
+  const closeRoomRateLimits = new Map<string, RateLimitWindow>();
   const wsTicketIpRateLimits = new Map<string, RateLimitWindow>();
   const wsTicketUidRateLimits = new Map<string, RateLimitWindow>();
   const wsConnectionCountsByIp = new Map<string, number>();
@@ -1204,7 +1207,7 @@ export async function startServer(options: StartServerOptions = {}) {
       return;
     }
     const code = String(req.params.code || '').toUpperCase().trim();
-    const room = rooms.get(code);
+    const room = closingRooms.has(code) ? undefined : rooms.get(code);
     if (!room) {
       res.status(404).json({ exists: false });
       return;
@@ -1227,6 +1230,7 @@ export async function startServer(options: StartServerOptions = {}) {
     if (!consumeRateLimit(createRoomRateLimits, ip, 6, 10 * 60_000)) {
       res.status(429).json({ type: 'room:error', message: 'Bạn đã tạo phòng quá thường xuyên. Vui lòng thử lại sau.' }); return;
     }
+    await cleanupAbandonedRooms();
     const capacityError = getRoomCapacityError(ip);
     if (capacityError) { res.status(429).json({ type: 'room:error', message: capacityError }); return; }
     let identityUid: string | null;
@@ -1312,15 +1316,90 @@ export async function startServer(options: StartServerOptions = {}) {
     });
   });
 
+  app.delete('/api/rooms/:code', async (req, res) => {
+    const ip = getRequestIp(req);
+    if (!consumeRateLimit(closeRoomRateLimits, ip, 10, 10 * 60_000)) {
+      res.status(429).json({ type: 'room:error', message: 'Bạn đã yêu cầu đóng phòng quá thường xuyên. Vui lòng thử lại sau.' });
+      return;
+    }
+
+    let identityUid: string | null;
+    try {
+      identityUid = await verifyOptionalRequestIdentity(req);
+    } catch {
+      res.status(401).json({ type: 'room:error', message: 'Phiên đăng nhập không hợp lệ hoặc email chưa được xác minh.' });
+      return;
+    }
+    if (!identityUid) {
+      res.status(401).json({ type: 'room:error', message: 'Bạn cần đăng nhập bằng tài khoản đã xác minh để đóng phòng.' });
+      return;
+    }
+
+    const code = String(req.params.code || '').toUpperCase().trim();
+    const room = rooms.get(code);
+    if (!room) {
+      res.status(404).json({ type: 'room:error', message: 'Phòng không còn tồn tại hoặc đã được đóng.' });
+      return;
+    }
+    if (!canAuthenticatedUserCloseRoom(room.creatorUid, identityUid)) {
+      res.status(403).json({ type: 'room:error', message: 'Chỉ tài khoản đã tạo phòng mới được đóng phòng này.' });
+      return;
+    }
+    if (closingRooms.has(code)) {
+      res.status(409).json({ type: 'room:error', message: 'Phòng đang được đóng. Vui lòng thử lại.' });
+      return;
+    }
+    if (hasActiveNonOwnerClients(room, identityUid, Date.now(), HTTP_PRESENCE_TTL_MS)) {
+      res.status(409).json({
+        type: 'room:error',
+        message: 'Phòng vẫn còn người chơi khác đang kết nối. Hãy đợi họ rời phòng trước khi đóng.',
+      });
+      return;
+    }
+
+    closingRooms.add(code);
+    try {
+      if (room.gameState?.phase === 'GAME_OVER' && !room.resultRecorded) {
+        await ensureRoomResultRecorded(room);
+      }
+      await deletePersistedRoom(code);
+      clearRoomTimer(room);
+      rooms.delete(code);
+      for (const socket of room.clients.values()) {
+        sendToSocket(socket, { type: 'room:error', message: 'Chủ phòng đã đóng phòng.' });
+        if (socket.readyState === WebSocket.OPEN) socket.close(4000, 'Room closed by creator');
+      }
+      room.clients.clear();
+      room.httpClients.clear();
+      res.json({ ok: true, closed: true, roomCode: code });
+    } catch (error) {
+      console.error('Could not close room:', code, error);
+      res.status(503).json({ type: 'room:error', message: 'Không thể đóng phòng an toàn lúc này. Vui lòng thử lại.' });
+    } finally {
+      closingRooms.delete(code);
+    }
+  });
+
   app.get('/api/rooms/:code/snapshot', async (req, res) => {
     const ip = getRequestIp(req);
     if (!consumeRateLimit(snapshotRateLimits, ip, 120, 60_000)) {
       res.status(429).json({ type: 'room:error', message: 'Quá nhiều lượt đồng bộ phòng. Vui lòng giảm tốc độ.' }); return;
     }
     const code = String(req.params.code || '').toUpperCase().trim();
+    if (closingRooms.has(code)) {
+      res.status(410).json({ type: 'room:error', message: 'Phòng đang được đóng.' });
+      return;
+    }
     const room = rooms.get(code);
     if (!room) {
       res.status(404).json({ type: 'room:error', message: 'Phòng không còn tồn tại.' });
+      return;
+    }
+    let identityUid: string | null;
+    try {
+      identityUid = await verifyOptionalRequestIdentity(req);
+    } catch {
+      res.status(401).json({ type: 'room:error', message: 'Phiên đăng nhập không hợp lệ.' });
       return;
     }
     const rawCid = typeof req.query.clientId === 'string' ? req.query.clientId : '';
@@ -1333,7 +1412,9 @@ export async function startServer(options: StartServerOptions = {}) {
         res.status(403).json({ type: 'room:error', message: 'Phiên khôi phục không hợp lệ.' });
         return;
       }
-      room.httpClients.set(clientId, Date.now());
+      const now = Date.now();
+      room.httpClients.set(clientId, now);
+      room.lastPlayerActivityAt = now;
       if (mySeat !== null && !room.seats[mySeat].connected) {
         room.seats[mySeat].connected = true;
         if (room.gameState) {
@@ -1353,7 +1434,7 @@ export async function startServer(options: StartServerOptions = {}) {
     }
     res.json({
       type: 'room:state',
-      room: toSnapshot(room),
+      room: toSnapshot(room, identityUid),
       mySeat,
     });
   });
@@ -1406,7 +1487,7 @@ export async function startServer(options: StartServerOptions = {}) {
     }
     res.json({
       type: 'room:state',
-      room: toSnapshot(room),
+      room: toSnapshot(room, room.clientUids.get(clientId) ?? null),
       mySeat: findSeatByClientId(room, clientId),
       event: result.event,
       left: Boolean(result.left),
@@ -1514,6 +1595,7 @@ export async function startServer(options: StartServerOptions = {}) {
         if (!consumeRateLimit(createRoomRateLimits, connectionIp, 6, 10 * 60_000)) {
           sendToSocket(ws, { type: 'room:error', message: 'Bạn đã tạo phòng quá thường xuyên. Vui lòng thử lại sau.' }); return;
         }
+        await cleanupAbandonedRooms();
         const capacityError = getRoomCapacityError(connectionIp);
         if (capacityError) { sendToSocket(ws, { type: 'room:error', message: capacityError }); return; }
         const created = createServerRoom({
