@@ -899,7 +899,7 @@ export async function startServer(options: StartServerOptions = {}) {
       res.setHeader('Vary', 'Origin');
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Room-Resume-Token');
     if (req.method === 'OPTIONS') {
       if (
         apiCorsOrigins.length > 0 &&
@@ -1015,7 +1015,7 @@ export async function startServer(options: StartServerOptions = {}) {
     }
     const rawCid = typeof req.query.clientId === 'string' ? req.query.clientId : '';
     const clientId = rawCid ? sanitizeClientId(rawCid) : '';
-    const rawResumeToken = typeof req.query.resumeToken === 'string' ? req.query.resumeToken : '';
+    const rawResumeToken = typeof req.headers['x-room-resume-token'] === 'string' ? req.headers['x-room-resume-token'] : '';
     let mySeat: SeatIndex | null = null;
     if (clientId) {
       mySeat = findSeatByClientId(room, clientId);
