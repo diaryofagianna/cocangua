@@ -1,6 +1,7 @@
 import express from 'express';
 import fs from 'node:fs';
 import http from 'node:http';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -25,6 +26,11 @@ import type {
   RoomSnapshot,
   ServerToClientMessage,
 } from './src/game/protocol.ts';
+import {
+  createFirestoreRoomStore,
+  type PersistedRoomRecord,
+  type RoomStore,
+} from './src/server/roomStore.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -42,11 +48,110 @@ interface ServerRoom {
   lastChatAtByClient: Map<string, number>;
   timer: NodeJS.Timeout | null;
   updatedAt: number;
+  /** Private bearer tokens used to reclaim an occupied seat after reconnect/restart. */
+  resumeTokens: Map<string, string>;
+  /** Short post-restart hold to let players resume before automatic bot takeover. */
+  recoveryHoldUntil: number;
 }
 
 type AliveWebSocket = WebSocket & { isAlive?: boolean };
 
 const rooms = new Map<string, ServerRoom>();
+let activeRoomStore: RoomStore | null = null;
+let persistenceHealthy = true;
+const roomPersistQueues = new Map<string, Promise<void>>();
+const ROOM_TTL_MS = 2 * 60 * 60 * 1000;
+const RESTART_RECOVERY_GRACE_MS = 60 * 1000;
+
+function createResumeToken(): string {
+  return randomBytes(32).toString('hex');
+}
+
+function hasValidResumeToken(expected: string | undefined, supplied: unknown): boolean {
+  if (!expected || typeof supplied !== 'string') return false;
+  const left = Buffer.from(expected, 'utf8');
+  const right = Buffer.from(supplied, 'utf8');
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+function toPersistedRoom(room: ServerRoom): PersistedRoomRecord {
+  const now = Date.now();
+  return {
+    schemaVersion: 1,
+    snapshot: toSnapshot(room),
+    resumeTokens: Object.fromEntries(room.resumeTokens.entries()),
+    updatedAt: room.updatedAt,
+    expiresAt: Math.max(room.updatedAt, now) + ROOM_TTL_MS,
+  };
+}
+
+async function persistRoom(room: ServerRoom): Promise<void> {
+  const store = activeRoomStore;
+  if (!store) return;
+  const record = toPersistedRoom(room);
+  const previous = roomPersistQueues.get(room.roomCode) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(() => store.save(record));
+  roomPersistQueues.set(room.roomCode, next);
+  try {
+    await next;
+    persistenceHealthy = true;
+  } catch (error) {
+    persistenceHealthy = false;
+    console.error('Room persistence failed:', room.roomCode, error);
+    throw error;
+  } finally {
+    if (roomPersistQueues.get(room.roomCode) === next) {
+      roomPersistQueues.delete(room.roomCode);
+    }
+  }
+}
+
+async function deletePersistedRoom(roomCode: string): Promise<void> {
+  const store = activeRoomStore;
+  if (!store) return;
+  const previous = roomPersistQueues.get(roomCode) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(() => store.delete(roomCode));
+  roomPersistQueues.set(roomCode, next);
+  try {
+    await next;
+  } finally {
+    if (roomPersistQueues.get(roomCode) === next) roomPersistQueues.delete(roomCode);
+  }
+}
+
+async function restorePersistedRooms(store: RoomStore): Promise<void> {
+  const now = Date.now();
+  await store.deleteExpired(now);
+  const savedRooms = await store.loadActive(now);
+  for (const saved of savedRooms) {
+    const snapshot = saved.snapshot;
+    if (!snapshot?.roomCode || rooms.has(snapshot.roomCode)) continue;
+    const seats = { ...snapshot.seats };
+    for (const seat of CLOCKWISE_SEATS) {
+      seats[seat] = { ...seats[seat], connected: false };
+    }
+    const room: ServerRoom = {
+      roomCode: snapshot.roomCode,
+      hostClientId: snapshot.hostClientId,
+      status: snapshot.status,
+      diceMode: snapshot.diceMode,
+      seats,
+      gameState: snapshot.gameState,
+      chat: Array.isArray(snapshot.chat) ? snapshot.chat.slice(-40) : [],
+      clients: new Map(),
+      httpClients: new Map(),
+      lastChatAtByClient: new Map(),
+      timer: null,
+      updatedAt: saved.updatedAt,
+      resumeTokens: new Map(Object.entries(saved.resumeTokens ?? {})),
+      recoveryHoldUntil: snapshot.status === 'PLAYING' ? now + RESTART_RECOVERY_GRACE_MS : 0,
+    };
+    rooms.set(room.roomCode, room);
+    await persistRoom(room);
+    if (room.status === 'PLAYING') scheduleServerAutomation(room);
+  }
+  console.info('Restored online rooms from Firestore:', savedRooms.length);
+}
 
 function isSeatIndex(val: unknown): val is SeatIndex {
   return val === 0 || val === 1 || val === 2 || val === 3;
@@ -107,9 +212,15 @@ function broadcastRoom(
     room: toSnapshot(room),
     event,
   };
-  for (const ws of room.clients.values()) {
-    sendToSocket(ws, payload);
-  }
+  void persistRoom(room).then(() => {
+    for (const ws of room.clients.values()) sendToSocket(ws, payload);
+  }).catch(() => {
+    const error: ServerToClientMessage = {
+      type: 'room:error',
+      message: 'Không thể lưu trạng thái phòng. Máy chủ đang thử lại; vui lòng chưa thực hiện nước đi tiếp theo.',
+    };
+    for (const ws of room.clients.values()) sendToSocket(ws, error);
+  });
 }
 
 function findSeatByClientId(room: ServerRoom, clientId: string): SeatIndex | null {
@@ -167,6 +278,20 @@ function scheduleServerAutomation(room: ServerRoom): void {
   if (room.status !== 'PLAYING' || !room.gameState) return;
   const gs = room.gameState;
   if (gs.phase === 'GAME_OVER') return;
+
+  const disconnectedHuman = CLOCKWISE_SEATS.some((seat) =>
+    room.seats[seat].control === 'human' &&
+    Boolean(room.seats[seat].occupantClientId) &&
+    !room.seats[seat].connected
+  );
+  if (room.recoveryHoldUntil > Date.now() && disconnectedHuman) {
+    room.timer = setTimeout(() => {
+      room.recoveryHoldUntil = 0;
+      scheduleServerAutomation(room);
+    }, room.recoveryHoldUntil - Date.now());
+    return;
+  }
+  if (!disconnectedHuman) room.recoveryHoldUntil = 0;
 
   if (gs.phase === 'NO_MOVES') {
     room.timer = setTimeout(() => {
@@ -295,11 +420,13 @@ function createServerRoom(params: {
   clientId: string;
   mySeat: SeatIndex;
   snapshot: RoomSnapshot;
+  resumeToken: string;
 } {
   const cleanName = sanitizeName(params.playerName, 'Người chơi');
   const clientId = sanitizeClientId(params.clientId);
   const roomCode = generateRoomCode();
   const now = Date.now();
+  const resumeToken = createResumeToken();
 
   const room: ServerRoom = {
     roomCode,
@@ -322,6 +449,8 @@ function createServerRoom(params: {
     lastChatAtByClient: new Map(),
     timer: null,
     updatedAt: now,
+    resumeTokens: new Map([[clientId, resumeToken]]),
+    recoveryHoldUntil: 0,
   };
 
   rooms.set(roomCode, room);
@@ -331,6 +460,7 @@ function createServerRoom(params: {
     clientId,
     mySeat: 3,
     snapshot: toSnapshot(room),
+    resumeToken,
   };
 }
 
@@ -338,6 +468,7 @@ function joinServerRoom(params: {
   roomCode: unknown;
   playerName: unknown;
   clientId: unknown;
+  resumeToken?: unknown;
   ws?: WebSocket;
 }):
   | {
@@ -347,6 +478,7 @@ function joinServerRoom(params: {
       clientId: string;
       mySeat: SeatIndex | null;
       snapshot: RoomSnapshot;
+      resumeToken?: string;
     }
   | { ok: false; status: number; message: string } {
   const code = (typeof params.roomCode === 'string' ? params.roomCode : '').toUpperCase().trim();
@@ -362,14 +494,27 @@ function joinServerRoom(params: {
   const cleanName = sanitizeName(params.playerName, 'Bạn mới');
   const clientId = sanitizeClientId(params.clientId);
   const now = Date.now();
+  const existingSeat = findSeatByClientId(room, clientId);
+  if (existingSeat !== null && !hasValidResumeToken(room.resumeTokens.get(clientId), params.resumeToken)) {
+    return {
+      ok: false,
+      status: 403,
+      message: 'Không thể khôi phục ghế trong phòng: mã khôi phục không hợp lệ hoặc đã hết hiệu lực.',
+    };
+  }
   if (params.ws) {
+    const previousSocket = room.clients.get(clientId);
+    if (previousSocket && previousSocket !== params.ws) previousSocket.close(4001, 'Session resumed on another connection');
     room.clients.set(clientId, params.ws);
   } else {
     room.httpClients.set(clientId, now);
   }
 
-  let mySeat = findSeatByClientId(room, clientId);
+  let mySeat = existingSeat;
+  let resumeToken: string | undefined;
   if (mySeat !== null) {
+    resumeToken = createResumeToken();
+    room.resumeTokens.set(clientId, resumeToken);
     room.seats[mySeat].connected = true;
     room.seats[mySeat].name = cleanName;
     if (room.gameState) {
@@ -397,9 +542,17 @@ function joinServerRoom(params: {
         connected: true,
       };
       mySeat = chosen;
+      resumeToken = createResumeToken();
+      room.resumeTokens.set(clientId, resumeToken);
     }
   }
 
+  const allOccupiedHumansConnected = CLOCKWISE_SEATS.every((seat) =>
+    room.seats[seat].control !== 'human' ||
+    !room.seats[seat].occupantClientId ||
+    room.seats[seat].connected
+  );
+  if (allOccupiedHumansConnected) room.recoveryHoldUntil = 0;
   reassignHostIfNeeded(room);
 
   room.chat.push({
@@ -422,6 +575,7 @@ function joinServerRoom(params: {
     clientId,
     mySeat,
     snapshot: toSnapshot(room),
+    ...(resumeToken ? { resumeToken } : {}),
   };
 }
 
@@ -445,6 +599,7 @@ function handleRoomAction(
     }
     room.clients.delete(activeClientId);
     room.httpClients.delete(activeClientId);
+    room.resumeTokens.delete(activeClientId);
     if (room.hostClientId === activeClientId) {
       reassignHostIfNeeded(room);
     }
@@ -618,9 +773,10 @@ const roomCleanupInterval = setInterval(() => {
     const hasHttpPresence = Array.from(room.httpClients.values()).some(
       (ts) => now - ts < HTTP_PRESENCE_TTL_MS
     );
-    if (room.clients.size === 0 && !hasHttpPresence && now - room.updatedAt > 2 * 60 * 60 * 1000) {
+    if (room.clients.size === 0 && !hasHttpPresence && now - room.updatedAt > ROOM_TTL_MS) {
       clearRoomTimer(room);
       rooms.delete(code);
+      void deletePersistedRoom(code).catch((error) => console.error('Could not delete expired room:', code, error));
     }
   }
 }, 5 * 60 * 1000);
@@ -675,9 +831,21 @@ export interface StartServerOptions {
   port?: number;
   attachVite?: boolean;
   allowedOrigins?: string | string[];
+  roomStore?: RoomStore | null;
 }
 
 export async function startServer(options: StartServerOptions = {}) {
+  activeRoomStore = options.roomStore !== undefined
+    ? options.roomStore
+    : process.env.ROOM_PERSISTENCE_ENABLED === 'true'
+      ? createFirestoreRoomStore()
+      : null;
+  persistenceHealthy = true;
+  if (activeRoomStore) await restorePersistedRooms(activeRoomStore);
+  else if (process.env.ROOM_PERSISTENCE_REQUIRED === 'true') {
+    throw new Error('ROOM_PERSISTENCE_REQUIRED is true but no room store is configured.');
+  }
+
   const app = express();
   const server = http.createServer(app);
   const wss = new WebSocketServer({
@@ -748,7 +916,12 @@ export async function startServer(options: StartServerOptions = {}) {
   app.use(express.json({ limit: '32kb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, activeRooms: rooms.size });
+    const ok = !activeRoomStore || persistenceHealthy;
+    res.status(ok ? 200 : 503).json({
+      ok,
+      activeRooms: rooms.size,
+      roomPersistence: activeRoomStore ? (persistenceHealthy ? 'firestore' : 'degraded') : 'memory-only',
+    });
   });
 
   app.get('/api/rooms/:code', (req, res) => {
@@ -771,7 +944,7 @@ export async function startServer(options: StartServerOptions = {}) {
     });
   });
 
-  app.post('/api/rooms', (req, res) => {
+  app.post('/api/rooms', async (req, res) => {
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
       playerName?: unknown;
       diceMode?: unknown;
@@ -784,28 +957,43 @@ export async function startServer(options: StartServerOptions = {}) {
       clientId: body.clientId,
       seatCharacters: body.seatCharacters,
     });
+    try {
+      await persistRoom(created.room);
+    } catch {
+      res.status(503).json({ type: 'room:error', message: 'Không thể lưu phòng vào bộ nhớ bền vững. Vui lòng thử lại.' });
+      return;
+    }
     res.status(201).json({
       type: 'room:joined',
       roomCode: created.roomCode,
       clientId: created.clientId,
       mySeat: created.mySeat,
+      resumeToken: created.resumeToken,
       room: created.snapshot,
     });
   });
 
-  app.post('/api/rooms/:code/join', (req, res) => {
+  app.post('/api/rooms/:code/join', async (req, res) => {
     const code = String(req.params.code || '').toUpperCase().trim();
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
       playerName?: unknown;
       clientId?: unknown;
+      resumeToken?: unknown;
     };
     const joined = joinServerRoom({
       roomCode: code,
       playerName: body.playerName,
       clientId: body.clientId,
+      resumeToken: body.resumeToken,
     });
     if (!joined.ok) {
       res.status(joined.status).json({ type: 'room:error', message: joined.message });
+      return;
+    }
+    try {
+      await persistRoom(joined.room);
+    } catch {
+      res.status(503).json({ type: 'room:error', message: 'Không thể lưu trạng thái phòng. Vui lòng thử lại.' });
       return;
     }
     res.json({
@@ -813,11 +1001,12 @@ export async function startServer(options: StartServerOptions = {}) {
       roomCode: joined.roomCode,
       clientId: joined.clientId,
       mySeat: joined.mySeat,
+      ...(joined.resumeToken ? { resumeToken: joined.resumeToken } : {}),
       room: joined.snapshot,
     });
   });
 
-  app.get('/api/rooms/:code/snapshot', (req, res) => {
+  app.get('/api/rooms/:code/snapshot', async (req, res) => {
     const code = String(req.params.code || '').toUpperCase().trim();
     const room = rooms.get(code);
     if (!room) {
@@ -826,10 +1015,15 @@ export async function startServer(options: StartServerOptions = {}) {
     }
     const rawCid = typeof req.query.clientId === 'string' ? req.query.clientId : '';
     const clientId = rawCid ? sanitizeClientId(rawCid) : '';
+    const rawResumeToken = typeof req.query.resumeToken === 'string' ? req.query.resumeToken : '';
     let mySeat: SeatIndex | null = null;
     if (clientId) {
-      room.httpClients.set(clientId, Date.now());
       mySeat = findSeatByClientId(room, clientId);
+      if (mySeat !== null && !hasValidResumeToken(room.resumeTokens.get(clientId), rawResumeToken)) {
+        res.status(403).json({ type: 'room:error', message: 'Phiên khôi phục không hợp lệ.' });
+        return;
+      }
+      room.httpClients.set(clientId, Date.now());
       if (mySeat !== null && !room.seats[mySeat].connected) {
         room.seats[mySeat].connected = true;
         if (room.gameState) {
@@ -839,6 +1033,12 @@ export async function startServer(options: StartServerOptions = {}) {
           }
         }
         broadcastRoom(room);
+        try {
+          await persistRoom(room);
+        } catch {
+          res.status(503).json({ type: 'room:error', message: 'Không thể lưu trạng thái kết nối.' });
+          return;
+        }
       }
     }
     res.json({
@@ -848,7 +1048,7 @@ export async function startServer(options: StartServerOptions = {}) {
     });
   });
 
-  app.post('/api/rooms/:code/action', (req, res) => {
+  app.post('/api/rooms/:code/action', async (req, res) => {
     const code = String(req.params.code || '').toUpperCase().trim();
     const room = rooms.get(code);
     if (!room) {
@@ -857,9 +1057,15 @@ export async function startServer(options: StartServerOptions = {}) {
     }
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
       clientId?: unknown;
+      resumeToken?: unknown;
       action?: ClientToServerMessage;
     };
     const clientId = sanitizeClientId(body.clientId);
+    const occupiedSeat = findSeatByClientId(room, clientId);
+    if (occupiedSeat !== null && !hasValidResumeToken(room.resumeTokens.get(clientId), body.resumeToken)) {
+      res.status(403).json({ type: 'room:error', message: 'Phiên người chơi không hợp lệ.' });
+      return;
+    }
     const msg = body.action;
     if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') {
       res.status(400).json({ type: 'room:error', message: 'Dữ liệu không hợp lệ.' });
@@ -871,6 +1077,12 @@ export async function startServer(options: StartServerOptions = {}) {
     const result = handleRoomAction(room, clientId, msg);
     if (!result.ok) {
       res.status(400).json({ type: 'room:error', message: result.message });
+      return;
+    }
+    try {
+      await persistRoom(room);
+    } catch {
+      res.status(503).json({ type: 'room:error', message: 'Không thể lưu thao tác. Vui lòng thử lại.' });
       return;
     }
     res.json({
@@ -932,7 +1144,8 @@ export async function startServer(options: StartServerOptions = {}) {
     let activeRoomCode: string | null = null;
     let activeClientId: string | null = null;
 
-    ws.on('message', (raw) => {
+    let inboundQueue = Promise.resolve();
+    const processMessage = async (raw: unknown) => {
       let msg: ClientToServerMessage;
       try {
         const parsed = JSON.parse(String(raw)) as unknown;
@@ -956,12 +1169,19 @@ export async function startServer(options: StartServerOptions = {}) {
         });
         activeRoomCode = created.roomCode;
         activeClientId = created.clientId;
+        try {
+          await persistRoom(created.room);
+        } catch {
+          sendToSocket(ws, { type: 'room:error', message: 'Không thể lưu phòng. Vui lòng thử lại.' });
+          return;
+        }
 
         sendToSocket(ws, {
           type: 'room:joined',
           roomCode: created.roomCode,
           clientId: created.clientId,
           mySeat: created.mySeat,
+          resumeToken: created.resumeToken,
           room: created.snapshot,
         });
         return;
@@ -972,6 +1192,7 @@ export async function startServer(options: StartServerOptions = {}) {
           roomCode: msg.roomCode,
           playerName: msg.playerName,
           clientId: msg.clientId,
+          resumeToken: msg.resumeToken,
           ws,
         });
         if (!joined.ok) {
@@ -983,12 +1204,19 @@ export async function startServer(options: StartServerOptions = {}) {
         }
         activeRoomCode = joined.roomCode;
         activeClientId = joined.clientId;
+        try {
+          await persistRoom(joined.room);
+        } catch {
+          sendToSocket(ws, { type: 'room:error', message: 'Không thể lưu trạng thái phòng. Vui lòng thử lại.' });
+          return;
+        }
 
         sendToSocket(ws, {
           type: 'room:joined',
           roomCode: joined.roomCode,
           clientId: joined.clientId,
           mySeat: joined.mySeat,
+          ...(joined.resumeToken ? { resumeToken: joined.resumeToken } : {}),
           room: joined.snapshot,
         });
         return;
@@ -1009,15 +1237,29 @@ export async function startServer(options: StartServerOptions = {}) {
         sendToSocket(ws, { type: 'room:error', message: result.message });
         return;
       }
+      try {
+        await persistRoom(room);
+      } catch {
+        sendToSocket(ws, { type: 'room:error', message: 'Không thể lưu trạng thái phòng. Vui lòng thử lại.' });
+        return;
+      }
       if (result.left) {
         activeRoomCode = null;
       }
+    };
+
+    ws.on('message', (raw) => {
+      inboundQueue = inboundQueue.then(() => processMessage(raw)).catch((error) => {
+        console.error('WebSocket message handling failed:', error);
+        sendToSocket(ws, { type: 'room:error', message: 'Có lỗi khi xử lý thao tác. Vui lòng thử lại.' });
+      });
     });
 
     ws.on('close', () => {
       if (!activeRoomCode || !activeClientId) return;
       const room = rooms.get(activeRoomCode);
       if (!room) return;
+      if (room.clients.get(activeClientId) !== ws) return;
       room.clients.delete(activeClientId);
       const seat = findSeatByClientId(room, activeClientId);
       if (seat !== null && !isClientConnected(room, activeClientId)) {
@@ -1084,21 +1326,22 @@ export async function startServer(options: StartServerOptions = {}) {
     console.log(`Co Ca Ngua server listening on http://localhost:${activePort}`);
   }
 
-  const closeServer = () =>
-    new Promise<void>((resolve) => {
-      clearInterval(heartbeatInterval);
-      clearInterval(roomCleanupInterval);
-      for (const room of rooms.values()) {
-        clearRoomTimer(room);
-      }
-      for (const client of wss.clients) {
-        client.terminate();
-      }
+  const closeServer = async () => {
+    clearInterval(heartbeatInterval);
+    clearInterval(roomCleanupInterval);
+    for (const room of rooms.values()) clearRoomTimer(room);
+    await Promise.all([...rooms.values()].map((room) => persistRoom(room).catch(() => undefined)));
+    for (const client of wss.clients) client.terminate();
+    await new Promise<void>((resolve) => {
       wss.close(() => {
         server.close(() => resolve());
         server.closeAllConnections?.();
       });
     });
+    rooms.clear();
+    roomPersistQueues.clear();
+    activeRoomStore = null;
+  };
 
   return { app, server, wss, port: activePort, close: closeServer };
 }
