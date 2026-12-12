@@ -11,6 +11,8 @@ export interface PersistedRoomRecord {
   seatUids?: Partial<Record<0 | 1 | 2 | 3, string | null>>;
   clientUids?: Record<string, string | null>;
   creatorIp?: string | null;
+  creatorUid?: string | null;
+  lastPlayerActivityAt?: number;
   matchId?: string | null;
   resultRecorded?: boolean;
   updatedAt: number;
@@ -79,6 +81,13 @@ export function createFirestoreRoomStore(): RoomStore {
           seatUids: (value.seatUids ?? {}) as PersistedRoomRecord['seatUids'],
           clientUids: (value.clientUids ?? {}) as Record<string, string | null>,
           creatorIp: typeof value.creatorIp === 'string' ? value.creatorIp : null,
+          creatorUid: typeof value.creatorUid === 'string' ? value.creatorUid : null,
+          lastPlayerActivityAt:
+            value.lastPlayerActivityAt instanceof Timestamp
+              ? value.lastPlayerActivityAt.toMillis()
+              : typeof value.lastPlayerActivityAt === 'number'
+                ? value.lastPlayerActivityAt
+                : updatedAt,
           matchId: typeof value.matchId === 'string' ? value.matchId : null,
           resultRecorded: value.resultRecorded === true,
           updatedAt,
@@ -95,6 +104,10 @@ export function createFirestoreRoomStore(): RoomStore {
         ...(record.seatUids ? { seatUids: record.seatUids } : {}),
         ...(record.clientUids ? { clientUids: record.clientUids } : {}),
         ...(record.creatorIp ? { creatorIp: record.creatorIp } : {}),
+        ...(record.creatorUid !== undefined ? { creatorUid: record.creatorUid } : {}),
+        ...(record.lastPlayerActivityAt !== undefined
+          ? { lastPlayerActivityAt: Timestamp.fromMillis(record.lastPlayerActivityAt) }
+          : {}),
         ...(record.matchId ? { matchId: record.matchId } : {}),
         resultRecorded: record.resultRecorded === true,
         updatedAt: Timestamp.fromMillis(record.updatedAt),
