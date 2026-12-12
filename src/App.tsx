@@ -1210,12 +1210,11 @@ export default function App() {
       const controller = new AbortController();
       const abortTimer = window.setTimeout(() => controller.abort(), 20000);
       try {
-        const authorization = firebaseUser
-          ? { Authorization: `Bearer ${await firebaseUser.getIdToken()}` }
-          : {};
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (firebaseUser) headers.Authorization = `Bearer ${await firebaseUser.getIdToken()}`;
         const res = await fetch(endpoint, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authorization },
+          headers,
           body: JSON.stringify(payload),
           signal: controller.signal,
         });
@@ -1241,7 +1240,7 @@ export default function App() {
             const freshCid = createFreshClientId();
             const retryRes = await fetch(endpoint, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json', ...authorization },
+              headers,
               body: JSON.stringify({
                 playerName: entryMsg.playerName,
                 clientId: freshCid,
