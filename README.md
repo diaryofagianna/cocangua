@@ -218,7 +218,7 @@ cp .env.example .env
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `VITE_WS_URL` | Only for split hosting | Public WebSocket endpoint for the multiplayer server (e.g. `wss://cocangua-multiplayer.onrender.com/ws`). When served from `server.ts` (`BASE_URL === '/'`), the client probes `/api/health` and prefers the live same-origin `/ws` backend automatically, falling back cleanly if `VITE_WS_URL` is unreachable. |
+| `VITE_WS_URL` | Only for split hosting | Public WebSocket endpoint for the multiplayer server (e.g. `wss://cocangua-multiplayer-izu6.onrender.com/ws`). When served from `server.ts` (`BASE_URL === '/'`), the client probes `/api/health` and prefers the live same-origin `/ws` backend automatically, falling back cleanly if `VITE_WS_URL` is unreachable. |
 | `WEBSOCKET_ALLOWED_ORIGINS` | Only for split hosting | Comma-separated allowed `Origin` values for cross-origin `/ws` upgrades (e.g. `https://diaryofagianna.github.io`). Same-origin browser requests are always allowed alongside listed origins; leave empty to allow all origins. |
 | `CORS_ORIGIN` | No | Allowed origin(s) for `/api/*` endpoints when frontend and backend run on different domains (falls back to `WEBSOCKET_ALLOWED_ORIGINS` or `*`). |
 | `PORT` | No | HTTP & WebSocket server port (defaults to `3000`; injected automatically by hosting platforms). |
@@ -243,7 +243,7 @@ The project is structured for a **split deployment**: static frontend on **GitHu
 To enable cross-device online multiplayer and Google Sign-In on GitHub Pages:
 
 1. In GitHub **Settings → Pages → Source**, select **GitHub Actions**.
-2. In Render, create a Blueprint from this repository and apply `render.yaml`. The Blueprint creates a Free Web Service named `cocangua-multiplayer` in Singapore with `/api/health` health checks and the GitHub Pages origin allowlisted. After the first deploy, copy its public hostname and set GitHub **Settings → Secrets and variables → Actions → Variables** to `VITE_WS_URL=wss://<your-render-hostname>/ws`; then re-run the Pages workflow.
+2. The Render Free Web Service is provisioned in Singapore at `https://cocangua-multiplayer-izu6.onrender.com` with `/api/health` health checks and the GitHub Pages origin allowlisted. The Pages workflow defaults `VITE_WS_URL` to `wss://cocangua-multiplayer-izu6.onrender.com/ws`; an Actions repository variable named `VITE_WS_URL` can override this default. Merge the deployment pull request to `main` to apply the Pages workflow change, then check the GitHub Pages workflow run.
 3. Add `diaryofagianna.github.io` under **Firebase Console → Authentication → Settings → Authorized domains** if using Google Sign-In on the live site.
 
 ---
