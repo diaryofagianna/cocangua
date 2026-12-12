@@ -194,13 +194,11 @@ async function restorePersistedRooms(store: RoomStore): Promise<void> {
       clientUids: new Map(Object.entries(saved.clientUids ?? {})),
       creatorIp: saved.creatorIp ?? 'unknown',
       creatorUid: saved.creatorUid ?? null,
-      // Give clients time to reconnect after a process restart before considering
-      // a previously persisted room abandoned.
-      lastPlayerActivityAt: Math.max(saved.lastPlayerActivityAt ?? saved.updatedAt, now),
+      lastPlayerActivityAt: saved.lastPlayerActivityAt ?? saved.updatedAt,
       matchId: saved.matchId ?? (snapshot.gameState ? randomUUID() : null),
       resultRecorded: saved.resultRecorded === true,
       resultRecording: null,
-      recoveryHoldUntil: snapshot.status === 'PLAYING' ? now + RESTART_RECOVERY_GRACE_MS : 0,
+      recoveryHoldUntil: now + RESTART_RECOVERY_GRACE_MS,
     };
     rooms.set(room.roomCode, room);
     restoredCount += 1;
@@ -379,7 +377,7 @@ function isClientConnected(room: ServerRoom, clientId: string, now = Date.now())
 async function cleanupAbandonedRooms(now = Date.now()): Promise<number> {
   let removed = 0;
   for (const [roomCode, room] of rooms.entries()) {
-    if (closingRooms.has(roomCode)) continue;
+    if (closingRooms.has(roomCode) || room.recoveryHoldUntil > now) continue;
     const hasActiveClients = hasActiveRoomClients(room, now, HTTP_PRESENCE_TTL_MS);
     if (!isRoomAbandoned(room.lastPlayerActivityAt, hasActiveClients, now, ROOM_ABANDONED_TTL_MS)) {
       continue;
