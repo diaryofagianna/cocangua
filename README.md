@@ -248,6 +248,18 @@ cp .env.example .env
 
 Keep private credentials out of version control and client-side `VITE_*` variables.
 
+### Deploy Firestore rules to the application database
+
+The web client and backend both use the named Firestore database `ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a` in Firebase project `ai-studio-applet-webapp-b8f8f`. `firebase.json` explicitly associates `firestore.rules` with this database so the deploy command cannot silently target only `(default)`.
+
+After reviewing the Rules diff and confirming the Firebase CLI is authenticated to the intended account, run from the repository root:
+
+```bash
+firebase deploy --only firestore:rules --project ai-studio-applet-webapp-b8f8f
+```
+
+This deploys Rules only; it does not deploy Render or GitHub Pages. Verify the published Rules release under that named database in Firebase Console before deploying the matching backend.
+
 ### Enable durable room recovery on Render
 
 The server stores each authoritative room snapshot and SHA-256 hashes of private seat-resume tokens in the existing named Firestore database. The browser client cannot read or write the `onlineRooms` collection; it remains protected by the default-deny Firestore Rules, while the trusted server uses Application Default Credentials.

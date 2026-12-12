@@ -220,18 +220,26 @@ service cloud.firestore {
         && incoming().gamesPlayed == existing().gamesPlayed
         && incoming().wins == existing().wins
         && incoming().kicks == existing().kicks
-        && (!existing().keys().hasAny(['verifiedGamesPlayed']) || (incoming().keys().hasAny(['verifiedGamesPlayed']) && incoming().verifiedGamesPlayed == existing().verifiedGamesPlayed))
-        && (!existing().keys().hasAny(['verifiedWins']) || (incoming().keys().hasAny(['verifiedWins']) && incoming().verifiedWins == existing().verifiedWins))
-        && (!existing().keys().hasAny(['verifiedKicks']) || (incoming().keys().hasAny(['verifiedKicks']) && incoming().verifiedKicks == existing().verifiedKicks))
+        // Verified counters are backend-owned. Existing legacy docs that do not
+        // yet have these fields must not let a client add them during an update.
+        && (
+          (!existing().keys().hasAny(['verifiedGamesPlayed']) && !incoming().keys().hasAny(['verifiedGamesPlayed']))
+          || (existing().keys().hasAny(['verifiedGamesPlayed']) && incoming().keys().hasAny(['verifiedGamesPlayed']) && incoming().verifiedGamesPlayed == existing().verifiedGamesPlayed)
+        )
+        && (
+          (!existing().keys().hasAny(['verifiedWins']) && !incoming().keys().hasAny(['verifiedWins']))
+          || (existing().keys().hasAny(['verifiedWins']) && incoming().keys().hasAny(['verifiedWins']) && incoming().verifiedWins == existing().verifiedWins)
+        )
+        && (
+          (!existing().keys().hasAny(['verifiedKicks']) && !incoming().keys().hasAny(['verifiedKicks']))
+          || (existing().keys().hasAny(['verifiedKicks']) && incoming().keys().hasAny(['verifiedKicks']) && incoming().verifiedKicks == existing().verifiedKicks)
+        )
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName',
           'photoUrl',
           'botDifficulty',
           'favoriteCharacter',
-          'gamesPlayed',
-          'wins',
-          'kicks',
           'updatedAt'
         ]);
       allow delete: if false;
