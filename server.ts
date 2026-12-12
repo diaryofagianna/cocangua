@@ -38,6 +38,7 @@ import {
 } from './src/server/abuseProtection.ts';
 import { getFirebaseAdminServices } from './src/server/firebaseAdmin.ts';
 import { saveAuthoritativeMatchResult } from './src/server/matchResults.ts';
+import { hasActiveRoomClients, isRoomAbandoned } from './src/server/roomLifecycle.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -55,6 +56,7 @@ interface ServerRoom {
   lastChatAtByClient: Map<string, number>;
   timer: NodeJS.Timeout | null;
   updatedAt: number;
+  lastPlayerActivityAt: number;
   /** Private bearer tokens used to reclaim an occupied seat after reconnect/restart. */
   resumeTokens: Map<string, string>;
   /** Private account bindings used only by the server; never exposed in snapshots. */
@@ -218,6 +220,7 @@ async function restorePersistedRooms(store: RoomStore): Promise<void> {
       lastChatAtByClient: new Map(),
       timer: null,
       updatedAt: now,
+      lastPlayerActivityAt: saved.updatedAt ?? now,
       resumeTokens: new Map(Object.entries(saved.resumeTokens ?? {})),
       seatUids: {
         0: saved.seatUids?.[0] ?? null,
@@ -258,6 +261,22 @@ function sanitizeClientId(raw: unknown): string {
   return cleaned.length >= 3
     ? cleaned
     : `c_${Date.now()}_${randomUUID().slice(0, 8)}`;
+}
+
+function parseExistingClientId(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 36);
+  return cleaned.length >= 3 ? cleaned : null;
+}
+
+function hasConfirmedRoomSession(
+  room: ServerRoom,
+  clientId: string,
+  resumeToken: unknown
+): boolean {
+  const isMember = room.clientUids.has(clientId) || findSeatByClientId(room, clientId) !== null;
+  if (!isMember) return false;
+  return hasValidResumeToken(room.resumeTokens.get(clientId), resumeToken);
 }
 
 function sanitizeName(raw: unknown, fallback: string): string {
@@ -601,6 +620,7 @@ function createServerRoom(params: {
     lastChatAtByClient: new Map(),
     timer: null,
     updatedAt: now,
+    lastPlayerActivityAt: now,
     resumeTokens: new Map([[clientId, hashResumeToken(resumeToken)]]),
     seatUids: { 0: null, 1: null, 2: null, 3: params.identityUid ?? null },
     clientUids: new Map([[clientId, params.identityUid ?? null]]),
@@ -696,14 +716,19 @@ async function joinServerRoom(params: {
     const clientId = sanitizeClientId(params.clientId);
     const now = Date.now();
     const existingSeat = findSeatByClientId(room, clientId);
+    const existingSession = existingSeat !== null || room.resumeTokens.has(clientId);
+    const existingUid =
+      existingSeat !== null
+        ? room.seatUids[existingSeat]
+        : (room.clientUids.get(clientId) ?? null);
     const identityUid = params.identityUid ?? null;
-    if (existingSeat !== null && room.seatUids[existingSeat] && identityUid && room.seatUids[existingSeat] !== identityUid) {
+    if (existingSession && existingUid && identityUid && existingUid !== identityUid) {
       return { ok: false, status: 403, message: 'Tài khoản này không khớp với chủ sở hữu ghế.' };
     }
     const sameAccountSeat = identityUid
       ? CLOCKWISE_SEATS.find((seat) => room.seatUids[seat] === identityUid && room.seats[seat].occupantClientId !== clientId)
       : undefined;
-    if (existingSeat !== null && !hasValidResumeToken(room.resumeTokens.get(clientId), params.resumeToken)) {
+    if (existingSession && !hasValidResumeToken(room.resumeTokens.get(clientId), params.resumeToken)) {
       return {
         ok: false,
         status: 403,
@@ -782,6 +807,11 @@ async function joinServerRoom(params: {
       }
     }
 
+    if (!resumeToken) {
+      resumeToken = createResumeToken();
+      stagedResumeTokens.set(clientId, hashResumeToken(resumeToken));
+    }
+
     const stagedHostClientId = resolveHostClientIdForJoin(room, stagedSeats, clientId, now);
     const stagedChat = [
       ...room.chat,
@@ -855,6 +885,7 @@ async function joinServerRoom(params: {
     room.seatUids = stagedSeatUids;
     room.clientUids = stagedClientUids;
     room.updatedAt = now;
+    room.lastPlayerActivityAt = now;
 
     if (mySeat !== null && room.gameState && room.gameState.currentSeat === mySeat && room.gameState.phase !== 'NO_MOVES') {
       clearRoomTimer(room);
@@ -894,10 +925,21 @@ function handleRoomAction(
   activeClientId: string,
   msg: ClientToServerMessage,
   clientIp = 'unknown'
-): { ok: true; event?: RoomEventKind; left?: boolean; resumeToken?: string } | { ok: false; message: string } {
+):
+  | { ok: true; event?: RoomEventKind; left?: boolean; resumeToken?: string }
+  | { ok: false; status: 400 | 403 | 409 | 429 | 503; message: string } {
   if (activeRoomStore && !persistenceHealthy) {
-    return { ok: false, message: 'Bộ nhớ phòng đang gặp sự cố. Các thao tác đã tạm khóa để tránh mất tiến trình; vui lòng thử lại sau.' };
+    return {
+      ok: false,
+      status: 503,
+      message: 'Bộ nhớ phòng đang gặp sự cố. Các thao tác đã tạm khóa để tránh mất tiến trình; vui lòng thử lại sau.',
+    };
   }
+  const isMember = room.clientUids.has(activeClientId) || findSeatByClientId(room, activeClientId) !== null;
+  if (!isMember) {
+    return { ok: false, status: 403, message: 'Bạn chưa tham gia phòng này.' };
+  }
+
   if (msg.type === 'room:leave') {
     const seat = findSeatByClientId(room, activeClientId);
     if (seat !== null) {
@@ -919,21 +961,31 @@ function handleRoomAction(
     if (room.hostClientId === activeClientId) {
       reassignHostIfNeeded(room);
     }
+    room.lastPlayerActivityAt = Date.now();
     broadcastRoom(room);
     return { ok: true, left: true };
   }
 
-  if (msg.type === 'room:claim_seat' && room.status === 'LOBBY') {
-    if (!isSeatIndex(msg.targetSeat)) return { ok: true };
+  if (msg.type === 'room:claim_seat') {
+    if (room.status !== 'LOBBY') {
+      return { ok: false, status: 409, message: 'Chỉ có thể chọn ghế khi đang ở phòng chờ.' };
+    }
+    if (!isSeatIndex(msg.targetSeat)) {
+      return { ok: false, status: 400, message: 'Ghế không hợp lệ.' };
+    }
     const target = room.seats[msg.targetSeat];
-    if (!target || target.occupantClientId !== null || target.control === 'off') return { ok: true };
+    if (!target || target.occupantClientId !== null || target.control === 'off') {
+      return { ok: false, status: 409, message: 'Ghế này không còn trống.' };
+    }
     const oldSeat = findSeatByClientId(room, activeClientId);
     const myName = oldSeat !== null ? room.seats[oldSeat].name : 'Người chơi';
     const accountUid = room.clientUids.get(activeClientId) ?? (oldSeat !== null ? room.seatUids[oldSeat] : null);
     const anotherOwnedSeat = accountUid
       ? CLOCKWISE_SEATS.find((seat) => seat !== oldSeat && room.seatUids[seat] === accountUid && room.seats[seat].occupantClientId !== null)
       : undefined;
-    if (anotherOwnedSeat !== undefined) return { ok: false, message: 'Tài khoản này đã sở hữu ghế khác trong phòng.' };
+    if (anotherOwnedSeat !== undefined) {
+      return { ok: false, status: 403, message: 'Tài khoản này đã sở hữu ghế khác trong phòng.' };
+    }
     if (oldSeat !== null) {
       room.seats[oldSeat] = {
         seat: oldSeat,
@@ -957,15 +1009,25 @@ function handleRoomAction(
     const resumeToken = createResumeToken();
     room.resumeTokens.set(activeClientId, hashResumeToken(resumeToken));
     room.clientUids.set(activeClientId, accountUid);
+    room.lastPlayerActivityAt = Date.now();
     broadcastRoom(room);
     return { ok: true, resumeToken };
   }
 
-  if (msg.type === 'room:configure_seat' && room.status === 'LOBBY') {
-    if (room.hostClientId !== activeClientId) return { ok: true };
-    if (!isSeatIndex(msg.seat) || !isSeatControl(msg.control)) return { ok: true };
+  if (msg.type === 'room:configure_seat') {
+    if (room.hostClientId !== activeClientId) {
+      return { ok: false, status: 403, message: 'Chỉ chủ phòng mới có quyền cấu hình ghế.' };
+    }
+    if (room.status !== 'LOBBY') {
+      return { ok: false, status: 409, message: 'Chỉ có thể cấu hình ghế khi đang ở phòng chờ.' };
+    }
+    if (!isSeatIndex(msg.seat) || !isSeatControl(msg.control)) {
+      return { ok: false, status: 400, message: 'Thông tin cấu hình ghế không hợp lệ.' };
+    }
     const info = room.seats[msg.seat];
-    if (!info || info.occupantClientId !== null) return { ok: true };
+    if (!info || info.occupantClientId !== null) {
+      return { ok: false, status: 409, message: 'Không thể thay đổi ghế đang có người ngồi.' };
+    }
     info.control = msg.control;
     info.name =
       msg.control === 'bot'
@@ -973,35 +1035,60 @@ function handleRoomAction(
         : msg.control === 'off'
           ? 'Trống'
           : `Chờ bạn (${SEAT_THEMES[msg.seat].name})`;
+    room.lastPlayerActivityAt = Date.now();
     broadcastRoom(room);
     return { ok: true };
   }
 
-  if (msg.type === 'room:set_seat_character' && room.status === 'LOBBY') {
-    if (!isSeatIndex(msg.seat) || !isCharacterId(msg.character)) return { ok: true };
+  if (msg.type === 'room:set_seat_character') {
+    if (room.status !== 'LOBBY') {
+      return { ok: false, status: 409, message: 'Chỉ có thể đổi nhân vật khi đang ở phòng chờ.' };
+    }
+    if (!isSeatIndex(msg.seat) || !isCharacterId(msg.character)) {
+      return { ok: false, status: 400, message: 'Thông tin nhân vật hoặc ghế không hợp lệ.' };
+    }
     const info = room.seats[msg.seat];
-    if (!info) return { ok: true };
+    if (!info) {
+      return { ok: false, status: 400, message: 'Ghế không tồn tại.' };
+    }
     const canEdit =
       room.hostClientId === activeClientId || info.occupantClientId === activeClientId;
-    if (!canEdit) return { ok: true };
+    if (!canEdit) {
+      return { ok: false, status: 403, message: 'Bạn không có quyền đổi nhân vật của ghế này.' };
+    }
     info.character = msg.character;
+    room.lastPlayerActivityAt = Date.now();
     broadcastRoom(room);
     return { ok: true };
   }
 
-  if (msg.type === 'room:set_dice_mode' && room.status === 'LOBBY') {
-    if (room.hostClientId !== activeClientId) return { ok: true };
-    room.diceMode = msg.diceMode === 'one' ? 'one' : 'two';
+  if (msg.type === 'room:set_dice_mode') {
+    if (room.hostClientId !== activeClientId) {
+      return { ok: false, status: 403, message: 'Chỉ chủ phòng mới có quyền đổi chế độ xúc xắc.' };
+    }
+    if (room.status !== 'LOBBY') {
+      return { ok: false, status: 409, message: 'Chỉ có thể đổi chế độ xúc xắc khi đang ở phòng chờ.' };
+    }
+    if (msg.diceMode !== 'one' && msg.diceMode !== 'two') {
+      return { ok: false, status: 400, message: 'Chế độ xúc xắc không hợp lệ.' };
+    }
+    room.diceMode = msg.diceMode;
+    room.lastPlayerActivityAt = Date.now();
     broadcastRoom(room);
     return { ok: true };
   }
 
   if (msg.type === 'room:start') {
-    if (room.hostClientId !== activeClientId) return { ok: true };
+    if (room.hostClientId !== activeClientId) {
+      return { ok: false, status: 403, message: 'Chỉ chủ phòng mới có quyền bắt đầu trận đấu.' };
+    }
+    if (room.status !== 'LOBBY') {
+      return { ok: false, status: 409, message: 'Trận đấu đã bắt đầu.' };
+    }
     const players = buildPlayersForRoom(room.seats);
     const activeCount = CLOCKWISE_SEATS.filter((s) => players[s].control !== 'off').length;
     if (activeCount < 2) {
-      return { ok: false, message: 'Cần ít nhất 2 người chơi hoặc máy để bắt đầu.' };
+      return { ok: false, status: 400, message: 'Cần ít nhất 2 người chơi hoặc máy để bắt đầu.' };
     }
     room.status = 'PLAYING';
     room.matchId = randomUUID();
@@ -1012,15 +1099,18 @@ function handleRoomAction(
       players,
       startingSeat: 3,
     });
+    room.lastPlayerActivityAt = Date.now();
     broadcastRoom(room);
     scheduleServerAutomation(room);
     return { ok: true };
   }
 
   if (msg.type === 'game:restart') {
-    if (room.hostClientId !== activeClientId) return { ok: true };
+    if (room.hostClientId !== activeClientId) {
+      return { ok: false, status: 403, message: 'Chỉ chủ phòng mới có quyền khởi động lại trận đấu.' };
+    }
     if (room.gameState?.phase === 'GAME_OVER' && !room.resultRecorded) {
-      return { ok: false, message: 'Kết quả trận đấu đang được xác minh và lưu. Vui lòng thử lại sau ít giây.' };
+      return { ok: false, status: 409, message: 'Kết quả trận đấu đang được xác minh và lưu. Vui lòng thử lại sau ít giây.' };
     }
     clearRoomTimer(room);
     if (msg.backToLobby) {
@@ -1029,6 +1119,7 @@ function handleRoomAction(
       room.matchId = null;
       room.resultRecorded = false;
       room.resultRecording = null;
+      room.lastPlayerActivityAt = Date.now();
       broadcastRoom(room);
       return { ok: true };
     }
@@ -1042,54 +1133,77 @@ function handleRoomAction(
       players,
       startingSeat: 3,
     });
+    room.lastPlayerActivityAt = Date.now();
     broadcastRoom(room);
     scheduleServerAutomation(room);
     return { ok: true };
   }
 
   if (msg.type === 'game:roll') {
-    if (room.status !== 'PLAYING' || !room.gameState) return { ok: true };
+    if (room.status !== 'PLAYING' || !room.gameState) {
+      return { ok: false, status: 409, message: 'Trận đấu chưa sẵn sàng để tung xúc xắc.' };
+    }
     const gs = room.gameState;
     const mySeat = findSeatByClientId(room, activeClientId);
-    if (mySeat === null || gs.currentSeat !== mySeat || gs.phase !== 'ROLL') return { ok: true };
+    if (mySeat === null) {
+      return { ok: false, status: 403, message: 'Chỉ người chơi trong bàn mới có thể tung xúc xắc.' };
+    }
+    if (gs.currentSeat !== mySeat || gs.phase !== 'ROLL') {
+      return { ok: false, status: 409, message: 'Hiện chưa phải lượt tung xúc xắc của bạn.' };
+    }
 
     const dice = rollCryptographicDice(gs.diceMode);
     room.gameState = applyRoll(gs, dice);
+    room.lastPlayerActivityAt = Date.now();
     broadcastRoom(room, 'rolled');
     scheduleServerAutomation(room);
     return { ok: true, event: 'rolled' };
   }
 
   if (msg.type === 'game:move') {
-    if (room.status !== 'PLAYING' || !room.gameState) return { ok: true };
-    if (!msg.move || typeof msg.move !== 'object') return { ok: true };
+    if (room.status !== 'PLAYING' || !room.gameState) {
+      return { ok: false, status: 409, message: 'Trận đấu chưa sẵn sàng để đi quân.' };
+    }
+    if (!msg.move || typeof msg.move !== 'object') {
+      return { ok: false, status: 400, message: 'Dữ liệu nước đi không hợp lệ.' };
+    }
     const gs = room.gameState;
     const mySeat = findSeatByClientId(room, activeClientId);
-    if (mySeat === null || gs.currentSeat !== mySeat || gs.phase !== 'MOVE') return { ok: true };
+    if (mySeat === null) {
+      return { ok: false, status: 403, message: 'Chỉ người chơi trong bàn mới có thể đi quân.' };
+    }
+    if (gs.currentSeat !== mySeat || gs.phase !== 'MOVE') {
+      return { ok: false, status: 409, message: 'Hiện chưa phải lượt đi quân của bạn.' };
+    }
 
     try {
       const hadKick = Boolean(msg.move.kicks);
       room.gameState = applyMove(gs, msg.move);
       const ev: RoomEventKind = room.gameState.winner !== null ? 'won' : hadKick ? 'kicked' : 'moved';
+      room.lastPlayerActivityAt = Date.now();
       broadcastRoom(room, ev);
       scheduleServerAutomation(room);
       return { ok: true, event: ev };
     } catch {
-      return { ok: false, message: 'Nước đi không hợp lệ.' };
+      return { ok: false, status: 400, message: 'Nước đi không hợp lệ.' };
     }
   }
 
   if (msg.type === 'chat:send') {
     const now = Date.now();
     const lastChatAt = room.lastChatAtByClient.get(activeClientId) ?? 0;
-    if (now - lastChatAt < 350) return { ok: true };
-    if (!consumeRateLimit(chatIpRateLimits, clientIp, CHAT_IP_LIMIT_PER_MINUTE, 60_000, now)) {
-      return { ok: false, message: 'Bạn gửi tin nhắn quá nhanh. Vui lòng thử lại sau.' };
+    if (now - lastChatAt < 350) {
+      return { ok: false, status: 429, message: 'Bạn gửi tin nhắn quá nhanh.' };
     }
-    room.lastChatAtByClient.set(activeClientId, now);
+    if (!consumeRateLimit(chatIpRateLimits, clientIp, CHAT_IP_LIMIT_PER_MINUTE, 60_000, now)) {
+      return { ok: false, status: 429, message: 'Bạn gửi tin nhắn quá nhanh. Vui lòng thử lại sau.' };
+    }
 
     const text = typeof msg.text === 'string' ? msg.text.replace(/\s+/g, ' ').trim().slice(0, 140) : '';
-    if (!text) return { ok: true };
+    if (!text) {
+      return { ok: false, status: 400, message: 'Nội dung tin nhắn không được để trống.' };
+    }
+    room.lastChatAtByClient.set(activeClientId, now);
     const seat = findSeatByClientId(room, activeClientId);
     const sender = seat !== null ? room.seats[seat].name : 'Khán giả';
     room.chat.push({
@@ -1100,21 +1214,20 @@ function handleRoomAction(
       timestamp: now,
     });
     room.chat = room.chat.slice(-40);
+    room.lastPlayerActivityAt = now;
     broadcastRoom(room, 'chat');
     return { ok: true, event: 'chat' };
   }
 
-  return { ok: true };
+  return { ok: false, status: 400, message: 'Thao tác không được hỗ trợ.' };
 }
 
 // Periodically clean up empty stale rooms (> 2 hours idle)
 const roomCleanupInterval = setInterval(() => {
   const now = Date.now();
   for (const [code, room] of rooms.entries()) {
-    const hasHttpPresence = Array.from(room.httpClients.values()).some(
-      (ts) => now - ts < HTTP_PRESENCE_TTL_MS
-    );
-    if (room.clients.size === 0 && !hasHttpPresence && now - room.updatedAt > ROOM_TTL_MS) {
+    const activeClients = hasActiveRoomClients(room, now, HTTP_PRESENCE_TTL_MS);
+    if (isRoomAbandoned(room.lastPlayerActivityAt, activeClients, now, ROOM_TTL_MS)) {
       clearRoomTimer(room);
       rooms.delete(code);
       void deletePersistedRoom(code).catch((error) => console.error('Could not delete expired room:', code, error));
@@ -1464,17 +1577,21 @@ export async function startServer(options: StartServerOptions = {}) {
       res.status(404).json({ type: 'room:error', message: 'Phòng không còn tồn tại.' });
       return;
     }
-    const rawCid = typeof req.query.clientId === 'string' ? req.query.clientId : '';
-    const clientId = rawCid ? sanitizeClientId(rawCid) : '';
+    const clientId = parseExistingClientId(req.query.clientId);
     const rawResumeToken = typeof req.headers['x-room-resume-token'] === 'string' ? req.headers['x-room-resume-token'] : '';
-    let mySeat: SeatIndex | null = null;
-    if (clientId) {
-      mySeat = findSeatByClientId(room, clientId);
-      if (mySeat !== null && !hasValidResumeToken(room.resumeTokens.get(clientId), rawResumeToken)) {
-        res.status(403).json({ type: 'room:error', message: 'Phiên khôi phục không hợp lệ.' });
-        return;
+    if (!clientId) {
+      res.status(403).json({ type: 'room:error', message: 'Phiên khôi phục không hợp lệ.' });
+      return;
+    }
+
+    const snapOutcome = await withRoomLock(room.roomCode, async () => {
+      if (rooms.get(code) !== room) {
+        return { kind: 'error' as const, status: 404, message: 'Phòng không còn tồn tại.' };
       }
-      room.httpClients.set(clientId, Date.now());
+      if (!hasConfirmedRoomSession(room, clientId, rawResumeToken)) {
+        return { kind: 'error' as const, status: 403, message: 'Phiên khôi phục không hợp lệ.' };
+      }
+      const mySeat = findSeatByClientId(room, clientId);
       if (mySeat !== null && !room.seats[mySeat].connected) {
         room.seats[mySeat].connected = true;
         if (room.gameState) {
@@ -1487,15 +1604,21 @@ export async function startServer(options: StartServerOptions = {}) {
         try {
           await persistRoom(room);
         } catch {
-          res.status(503).json({ type: 'room:error', message: 'Không thể lưu trạng thái kết nối.' });
-          return;
+          return { kind: 'error' as const, status: 503, message: 'Không thể lưu trạng thái kết nối.' };
         }
       }
+      room.httpClients.set(clientId, Date.now());
+      return { kind: 'ok' as const, mySeat, snapshot: toSnapshot(room) };
+    });
+
+    if (snapOutcome.kind === 'error') {
+      res.status(snapOutcome.status).json({ type: 'room:error', message: snapOutcome.message });
+      return;
     }
     res.json({
       type: 'room:state',
-      room: toSnapshot(room),
-      mySeat,
+      room: snapOutcome.snapshot,
+      mySeat: snapOutcome.mySeat,
     });
   });
 
@@ -1515,22 +1638,24 @@ export async function startServer(options: StartServerOptions = {}) {
       resumeToken?: unknown;
       action?: ClientToServerMessage;
     };
-    const clientId = sanitizeClientId(body.clientId);
-    const clientIp = getRequestIp(req);
-    const occupiedSeat = findSeatByClientId(room, clientId);
-    if (occupiedSeat !== null && !hasValidResumeToken(room.resumeTokens.get(clientId), body.resumeToken)) {
-      res.status(403).json({ type: 'room:error', message: 'Phiên người chơi không hợp lệ.' });
+    const clientId = parseExistingClientId(body.clientId);
+    if (!clientId) {
+      res.status(403).json({ type: 'room:error', message: 'Phiên người chơi không hợp lệ hoặc chưa tham gia phòng.' });
       return;
     }
+    const clientIp = getRequestIp(req);
     const msg = body.action;
     if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') {
       res.status(400).json({ type: 'room:error', message: 'Dữ liệu không hợp lệ.' });
       return;
     }
-    if (msg.type !== 'room:leave') {
-      room.httpClients.set(clientId, Date.now());
-    }
     const actionOutcome = await withRoomLock(room.roomCode, async () => {
+      if (rooms.get(code) !== room) {
+        return { kind: 'error' as const, status: 404, message: 'Phòng không còn tồn tại.' };
+      }
+      if (!hasConfirmedRoomSession(room, clientId, body.resumeToken)) {
+        return { kind: 'error' as const, status: 403, message: 'Phiên người chơi không hợp lệ hoặc bạn chưa tham gia phòng.' };
+      }
       if (activeRoomStore && !persistenceHealthy) {
         try {
           await persistRoom(room);
@@ -1540,12 +1665,15 @@ export async function startServer(options: StartServerOptions = {}) {
       }
       const result = handleRoomAction(room, clientId, msg, clientIp);
       if (!result.ok) {
-        return { kind: 'error' as const, status: 400, message: result.message };
+        return { kind: 'error' as const, status: result.status, message: result.message };
       }
       try {
         await persistRoom(room);
       } catch {
         return { kind: 'error' as const, status: 503, message: 'Không thể lưu thao tác. Vui lòng thử lại.' };
+      }
+      if (msg.type !== 'room:leave') {
+        room.httpClients.set(clientId, Date.now());
       }
       return { kind: 'ok' as const, result };
     });

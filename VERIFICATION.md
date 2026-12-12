@@ -2,7 +2,7 @@
 
 ## Automated test suites
 
-- **`npm test`** (`node --import tsx --test src/game/rules.test.ts src/server/abuseProtection.test.ts src/server/roomLifecycle.test.ts src/server/rankedService.test.ts src/services/leaderboardSecurity.test.ts src/game/multiplayer.test.ts`): **49 tests passed, 0 failed** (19 rules/audio/i18n/profile + 4 abuse-protection/CSPRNG-dice + 6 room-lifecycle + 8 ranked-service/Elo + 5 leaderboard/rules-security + 7 multiplayer integration tests).
+- **`npm test`** (`node --import tsx --test src/game/rules.test.ts src/server/abuseProtection.test.ts src/server/roomLifecycle.test.ts src/server/rankedService.test.ts src/services/leaderboardSecurity.test.ts src/game/multiplayer.test.ts`): **51 tests passed, 0 failed** (19 rules/audio/i18n/profile + 4 abuse-protection/CSPRNG-dice + 7 room-lifecycle + 8 ranked-service/Elo + 5 leaderboard/rules-security + 8 multiplayer integration tests).
 - **`npm run test:emulator:suite`** (`tests/firestore.rules.test.mjs` + `src/server/rankedService.emulator.test.ts`): **8 emulator tests** (7 Firestore Rules tests seeding server-only fixtures with `@google-cloud/firestore` and verifying client read/write rules + 1 ranked Admin transaction/replay test). In containers without a Java runtime, these skip cleanly unless `FIRESTORE_EMULATOR_HOST` is provided; `.github/workflows/ci.yml` installs Java 21 and executes them against `firebase.emulator.json` (`--only firestore`).
 
 ### Coverage
@@ -18,20 +18,20 @@
   - 8-character room codes generated from the non-ambiguous alphabet via `crypto.randomInt`.
   - Fixed-window rate limiting enforcement and expiry reset.
   - Cryptographic dice (`rollCryptographicDice`) using `crypto.randomInt(1, 7)` for server human/bot rolls and regression guard verifying zero `Math.random()` usage in `server.ts`.
-- **Room lifecycle (`src/server/roomLifecycle.test.ts` — 6 tests)**:
-  - Authenticated room creator ownership for closing rooms, active guest socket protection, and abandoned-room quota release.
+- **Room lifecycle (`src/server/roomLifecycle.test.ts` — 7 tests)**:
+  - Authenticated room creator ownership for closing rooms, active guest socket protection, unconfirmed `httpClients` exclusion, and abandoned-room quota release.
 - **Ranked service & Elo (`src/server/rankedService.test.ts` — 8 tests)**:
   - Firebase ID token verification, email-verification gate, App Check enforcement, single-use rate-limited WS tickets, and zero-sum multiplayer Elo calculation.
 - **Leaderboard & rules security (`src/services/leaderboardSecurity.test.ts` — 5 tests)**:
   - `leaderboard` read-only for clients, immutable `users/{uid}` career/verified counters, non-ranked client match history (`matches` with `integrity: 'client_reported'` and `rankedEligible: false` wired via `recordCloudMatchResult`), explicit `rankedSeasons` / `rankedMatches` / `matchResults` read gates, and deny-all client writes on server-only paths (`events`, `commands`, `ratingLedger`, `ratingEvents`, `onlineRooms`).
-- **Multiplayer integration (`src/game/multiplayer.test.ts` — 7 end-to-end/integration tests)**:
+- **Multiplayer integration (`src/game/multiplayer.test.ts` — 8 end-to-end/integration tests)**:
   - Health endpoint (`GET /api/health`) and CORS header (`Access-Control-Allow-Origin`) check.
   - Two WebSocket clients connecting to `/ws`: Client A creates room, REST room lookup (`GET /api/rooms/:code`) returns active room metadata, Client B joins room.
   - Real-time room chat broadcast from Client A to Client B.
   - Host starts match, rolls dice, executes legal moves until deterministic turn transition to seat `0`, and Client B rolls on seat `0` with state synced to Client A.
   - Client B disconnects (`connected: false` reflected on seat) and reconnects with the same `clientId` and `resumeToken`, restoring seat ownership and active `gameState`.
   - `WEBSOCKET_ALLOWED_ORIGINS` enforcement alongside same-origin browser upgrades.
-  - HTTP REST fallback (`/api/rooms`, `/api/rooms/:code/join`, `/start`, `/roll`, `/move`, `/chat`, `/leave`) and mixed WS + HTTP sync.
+  - HTTP REST fallback (`/api/rooms`, `/api/rooms/:code/join`, `/start`, `/roll`, `/move`, `/chat`, `/leave`), mixed WS + HTTP sync, and rejection of unjoined/unauthenticated HTTP `/action` & `/snapshot` presence spoofing and unauthorized/no-op actions.
   - Multi-room durable persistence restore across server restarts (`1` and `2` independent rooms with private resume tokens) and staged reconnect failure recovery.
 - **Firestore Emulator suites (`tests/firestore.rules.test.mjs`, `src/server/rankedService.emulator.test.ts`)**:
   - `tests/firestore.rules.test.mjs` uses `@google-cloud/firestore` Admin seeding (no client SDK admin bypass) to verify read/write boundaries across `leaderboard`, `users`, `matches`, `rankedSeasons`, `leaderboards`, `rankedMatches`, `matchResults`, `events`, `commands`, `ratingLedger`, `ratingEvents`, and `onlineRooms`.

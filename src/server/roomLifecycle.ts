@@ -18,7 +18,9 @@ function getActiveClientIds(
     if (socket.readyState === WEBSOCKET_OPEN_STATE) activeClientIds.add(clientId);
   }
   for (const [clientId, lastSeen] of room.httpClients.entries()) {
-    if (now - lastSeen < httpPresenceTtlMs) activeClientIds.add(clientId);
+    if (room.clientUids.has(clientId) && now - lastSeen < httpPresenceTtlMs) {
+      activeClientIds.add(clientId);
+    }
   }
   return activeClientIds;
 }

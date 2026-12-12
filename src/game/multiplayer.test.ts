@@ -1093,3 +1093,128 @@ test('reconnect staged commit: Firestore save() failure preserves resume token, 
   }
 });
 
+test('HTTP action and snapshot reject unjoined clients and unauthorized actions without spoofing presence or host', async () => {
+  const srv = await startServer({ port: 0, attachVite: false, allowedOrigins: '*' });
+  const baseHttp = `http://127.0.0.1:${srv.port}`;
+
+  try {
+    // 1. Host creates room over HTTP
+    const createRes = await fetch(`${baseHttp}/api/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerName: 'RealHost',
+        diceMode: 'two',
+        clientId: 'real_host_001',
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const created = (await createRes.json()) as {
+      roomCode: string;
+      resumeToken: string;
+      room: RoomSnapshot;
+    };
+    const roomCode = created.roomCode;
+
+    // 2. Unjoined caller with arbitrary clientId cannot create HTTP presence via /action or /snapshot
+    const spoofActionRes = await fetch(`${baseHttp}/api/rooms/${roomCode}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientId: 'fake_attacker_999',
+        action: { type: 'game:roll' },
+      }),
+    });
+    assert.equal(spoofActionRes.status, 403);
+    await spoofActionRes.body?.cancel();
+
+    const spoofSnapRes = await fetch(
+      `${baseHttp}/api/rooms/${roomCode}/snapshot?clientId=fake_attacker_999`
+    );
+    assert.equal(spoofSnapRes.status, 403);
+    await spoofSnapRes.body?.cancel();
+
+    // 3. Impersonating the real host without the private resumeToken is rejected
+    const badTokenRes = await fetch(`${baseHttp}/api/rooms/${roomCode}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientId: 'real_host_001',
+        resumeToken: 'wrong-token',
+        action: { type: 'room:start' },
+      }),
+    });
+    assert.equal(badTokenRes.status, 403);
+    await badTokenRes.body?.cancel();
+
+    // 4. Joined guest gets a valid resumeToken, but unauthorized/invalid actions return 403/400 (no silent no-op 200)
+    const joinRes = await fetch(`${baseHttp}/api/rooms/${roomCode}/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerName: 'RealGuest',
+        clientId: 'real_guest_002',
+      }),
+    });
+    assert.equal(joinRes.status, 200);
+    const joinedGuest = (await joinRes.json()) as {
+      resumeToken?: string;
+      mySeat: number | null;
+    };
+    assert.ok(joinedGuest.resumeToken);
+
+    const unauthorizedStart = await fetch(`${baseHttp}/api/rooms/${roomCode}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientId: 'real_guest_002',
+        resumeToken: joinedGuest.resumeToken,
+        action: { type: 'room:start' },
+      }),
+    });
+    assert.equal(unauthorizedStart.status, 403);
+    await unauthorizedStart.body?.cancel();
+
+    const invalidRoll = await fetch(`${baseHttp}/api/rooms/${roomCode}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientId: 'real_guest_002',
+        resumeToken: joinedGuest.resumeToken,
+        action: { type: 'game:roll' },
+      }),
+    });
+    assert.equal(invalidRoll.status, 409);
+    await invalidRoll.body?.cancel();
+
+    const unknownAction = await fetch(`${baseHttp}/api/rooms/${roomCode}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientId: 'real_guest_002',
+        resumeToken: joinedGuest.resumeToken,
+        action: { type: 'bogus:noop' },
+      }),
+    });
+    assert.equal(unknownAction.status, 400);
+    await unknownAction.body?.cancel();
+
+    // 5. Real host leaves; hostClientId moves only to the real confirmed guest (never to fake_attacker_999)
+    const leaveRes = await fetch(`${baseHttp}/api/rooms/${roomCode}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientId: 'real_host_001',
+        resumeToken: created.resumeToken,
+        action: { type: 'room:leave' },
+      }),
+    });
+    assert.equal(leaveRes.status, 200);
+    const leaveData = (await leaveRes.json()) as { room: RoomSnapshot };
+    assert.equal(leaveData.room.hostClientId, 'real_guest_002');
+  } finally {
+    await srv.close();
+  }
+});
+
+

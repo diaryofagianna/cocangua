@@ -7,7 +7,7 @@
 - Enabled required Firestore persistence in both the live Render environment and `render.yaml`, preventing a future Blueprint sync from reverting the feature to RAM-only rooms.
 - Set the current online-room reconnect grace window to 60 seconds and retained the two-hour inactive-room expiry policy.
 - Added Google Sign-In profile sync, client-reported non-ranked match history (`/matches`), read-only public global leaderboard (`/leaderboard`), and hardened `firestore.rules` + `firebase-blueprint.json` with explicit read rules (`rankedSeasons`, `rankedMatches`, `matchResults`) and server-only locks.
-- Unified all 49 unit, rules-security, room-lifecycle, ranked Elo, abuse-protection (including Node.js `crypto.randomInt()` online dice & `randomUUID()` server IDs), and multiplayer integration tests into `npm test`, added `npm run lint:rules` and `npm run test:emulator` (`firebase.emulator.json` with `@google-cloud/firestore` admin seeding in `tests/firestore.rules.test.mjs`), and wired both into `.github/workflows/ci.yml`.
+- Unified all 51 unit, rules-security, room-lifecycle, ranked Elo, abuse-protection (including Node.js `crypto.randomInt()` online dice & `randomUUID()` server IDs), HTTP presence/authorization verification, and multiplayer integration tests into `npm test`, added `npm run lint:rules` and `npm run test:emulator` (`firebase.emulator.json` with `@google-cloud/firestore` admin seeding in `tests/firestore.rules.test.mjs`), and wired both into `.github/workflows/ci.yml`.
 
 ## 0.5.0 — Real-time WebSocket Multiplayer, Two-Dice Rules & Split Deployment
 

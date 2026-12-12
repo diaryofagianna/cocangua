@@ -63,3 +63,14 @@ test('unattended rooms release their quota after the configured idle threshold',
   assert.equal(isRoomAbandoned(now - ROOM_ABANDONED_TTL_MS, false, now), true);
   assert.equal(isRoomAbandoned(now, false, now), false);
 });
+
+test('unconfirmed httpClients entries without membership do not count as active or block owner closure', () => {
+  const room = createPresence();
+  room.clients.set('owner-tab', { readyState: 1 });
+  room.clientUids.set('owner-tab', 'owner-1');
+  room.httpClients.set('unconfirmed-attacker', 9_900);
+  assert.equal(hasActiveNonOwnerClients(room, 'owner-1', 10_000), false);
+
+  room.clients.clear();
+  assert.equal(hasActiveRoomClients(room, 10_000), false);
+});
