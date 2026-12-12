@@ -1,5 +1,6 @@
-import { Firestore, Timestamp } from '@google-cloud/firestore';
+import { Timestamp } from '@google-cloud/firestore';
 import type { RoomSnapshot } from '../game/protocol.ts';
+import { getFirebaseAdminServices } from './firebaseAdmin.ts';
 
 export interface PersistedRoomRecord {
   schemaVersion: 1;
@@ -25,15 +26,8 @@ export interface RoomStore {
  * browser reads/writes by the repository's default-deny Rules.
  */
 export function createFirestoreRoomStore(): RoomStore {
-  const projectId =
-    process.env.FIREBASE_PROJECT_ID ||
-    process.env.GOOGLE_CLOUD_PROJECT ||
-    'ai-studio-applet-webapp-b8f8f';
-  const databaseId =
-    process.env.FIRESTORE_DATABASE_ID ||
-    'ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a';
   const collectionName = process.env.FIRESTORE_ROOMS_COLLECTION || 'onlineRooms';
-  const firestore = new Firestore({ projectId, databaseId });
+  const firestore = getFirebaseAdminServices().firestore;
   const collection = firestore.collection(collectionName);
 
   return {
