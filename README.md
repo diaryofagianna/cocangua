@@ -68,7 +68,7 @@ Traditional **Cờ Cá Ngựa** thrives on tense table moments: rolling doubles 
 
 - **Authoritative rules engine & multiplayer sync:** All legal moves, no-jumping path checks, bonus-roll caps, and turn transitions run on a shared deterministic ruleset (`src/game/rules.ts`) enforced on both client and WebSocket server (`server.ts`).
 - **Procedural 3D world with zero heavy asset packs:** The 52-cell board, dice tray, Sleepy Goat mascot, classic horse, and all 12 zodiac figurines are generated procedurally in Three.js (`src/scene/`).
-- **Graceful offline-to-cloud progression:** Guest players keep stats and match history in `localStorage`, while optional Google Sign-In syncs career stats, personal match history, and global leaderboard rankings via Firestore.
+- **Graceful offline-to-cloud progression:** Guest/local play keeps stats and history in `localStorage`. Signed-in, email-verified online participants receive server-verified cloud history and leaderboard totals; the client only reads its own history/profile and the public aggregate leaderboard.
 
 ---
 
@@ -80,7 +80,7 @@ Switch seamlessly between single-player, local tabletop, and real-time multiplay
 
 - **vs AI & Quick Match:** Face 3 AI opponents with selectable `casual` or `smart` decision heuristics.
 - **Pass & Play (Local):** Configure 2–4 seats on a single device with `Human`, `Bot`, or `Off` per color.
-- **Online Multiplayer:** Create a private room with a 6-character code, share a one-tap invite link, claim open seats, chat or send quick reactions in-room, and recover automatically from brief disconnects within a 60-second grace window; active room snapshots are persisted to Firestore and restored after backend restarts.
+- **Online Multiplayer:** Create a private room with an 8-character cryptographically random code, share a one-tap invite link, claim open seats, chat or send quick reactions in-room, and recover automatically from brief disconnects within a 60-second grace window; active room snapshots are persisted to Firestore and restored after backend restarts.
 
 ### 2. Traditional Two-Dice & One-Dice Rules
 
@@ -96,7 +96,7 @@ Customize each color team and track your career over time:
 
 - **13 playable 3D skins:** Classic toy horse plus all 12 Vietnamese zodiac figurines (`Tý` through `Hợi`), mirrored in real time across the 3D board and UI avatar snapshots.
 - **Synthesized Web Audio FX:** Procedural dice tumbles, piece hops, kick impacts, finish chimes, mascot chirps, and victory fanfare with a persistent mute toggle.
-- **Profile, Match History & Leaderboard:** Track matches played, wins, win rate, and kicks locally, or sign in with Google to sync preferences and view the global leaderboard.
+- **Profile, Match History & Leaderboard:** Track local/AI career records on the device. Sign in with Google to save profile preferences, read your own server-verified online match history, and view the verified global leaderboard.
 
 ---
 
@@ -163,7 +163,7 @@ cocangua/
 └── package.json          # Scripts, dependencies, and Node >=22.0.0 engine requirement
 ```
 
-The browser client renders the 3D scene via Three.js and drives local/AI games directly through `src/game/rules.ts`. In online mode, player actions (`ROLL`, `MOVE`, `CHAT`) are sent over WebSocket to `server.ts`, which validates every move against the same `rules.ts` engine and broadcasts authoritative `RoomSnapshot` state back to connected clients. Completed matches record stats to `localStorage` and, when signed in, sync to Firestore under rules defined in `firestore.rules`.
+The browser client renders the 3D scene via Three.js and drives local/AI games directly through `src/game/rules.ts`. In online mode, player actions (`ROLL`, `MOVE`, `CHAT`) are sent over WebSocket to `server.ts`, which validates every move against the same `rules.ts` engine and broadcasts authoritative `RoomSnapshot` state back to connected clients. Local/AI play records stats in `localStorage`; online match outcomes are derived from the server's authoritative state and written by Firebase Admin to Firestore. Browser writes to `/matches`, `/matchResults`, and `/leaderboard` are denied by `firestore.rules`.
 
 ---
 
@@ -197,7 +197,7 @@ Open `http://localhost:3000`.
 ### Test & build
 
 ```bash
-# Run unit rules and two-client WebSocket multiplayer tests (21 tests)
+# Run unit rules, multiplayer recovery, and anti-abuse tests
 npm test
 
 # Run TypeScript type check
@@ -212,7 +212,7 @@ npm run build
 ## Usage
 
 1. Wait briefly on the **Boot Screen** (or press `Enter` / `Space` / **Enter Board**) to reveal the interactive 3D tabletop.
-2. Tap the **Sleepy Goat (`Dê Ngủ`)** mascot, press `Space`, or click **Start Playing** / **Play With Friends** to start a solo match or open/join a 6-character online room.
+2. Tap the **Sleepy Goat (`Dê Ngủ`)** mascot, press `Space`, or click **Start Playing** / **Play With Friends** to start a solo match or open/join an 8-character online room.
 3. Roll the dice, tap any highlighted piece (or die filter pill) to move, and race all 4 pieces into finish slots `3, 4, 5, 6`.
 
 | Action | Control | Result |
@@ -289,7 +289,7 @@ Active development — currently at **`v0.5.0`** (see [`CHANGELOG.md`](CHANGELOG
 | --- | --- |
 | Done | Core 3D tabletop, 12 zodiac skins, Sleepy Goat tap-to-enter, procedural audio, and traditional two-dice rules (`19` unit tests passing) |
 | Done | Express + WebSocket multiplayer backend with room codes, chat, origin controls, HTTP fallback, disconnect recovery, and durable room-recovery coverage (`5` multiplayer integration tests) |
-| Done | Firebase Auth (Google Sign-In) & Firestore match history, profile sync, and global leaderboard (`firestore.rules` audited) |
+| Done | Firebase Auth (Google Sign-In), owner-scoped profile/history reads, and server-verified online leaderboard results (`firestore.rules` reviewed; deploy rules before release) |
 | Done | GitHub Pages frontend + Render Free Singapore WebSocket backend, with `VITE_WS_URL` configured in the Pages workflow and Render origin allowlists |
 | Done | Firestore durable room recovery enabled in the Render Blueprint; room snapshots and hashed resume tokens restored after server restart |
 
