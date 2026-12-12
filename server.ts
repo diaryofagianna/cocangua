@@ -230,13 +230,18 @@ function getRequestIp(req: Pick<http.IncomingMessage, 'headers' | 'socket'>): st
   if (expressIp) return expressIp;
   const forwarded = req.headers['x-forwarded-for'];
   const first = Array.isArray(forwarded) ? forwarded[0] : forwarded;
-  const forwardedIp = typeof first === 'string' ? first.split(',')[0].trim() : '';
+  const forwardedIp = typeof first === 'string' ? first.split(',').at(-1)?.trim() ?? '' : '';
   return forwardedIp || req.socket.remoteAddress || 'unknown';
+}
+
+function hashClientIp(ip: string): string {
+  return createHash('sha256').update(ip).digest('hex');
 }
 
 function getRoomCapacityError(ip: string): string | null {
   if (rooms.size >= MAX_ACTIVE_ROOMS) return 'Máy chủ đã đạt giới hạn số phòng đang hoạt động. Vui lòng thử lại sau.';
-  const ownedRooms = [...rooms.values()].filter((room) => room.creatorIp === ip).length;
+  const ipHash = hashClientIp(ip);
+  const ownedRooms = [...rooms.values()].filter((room) => room.creatorIp === ipHash).length;
   if (ownedRooms >= MAX_ACTIVE_ROOMS_PER_IP) return 'Địa chỉ mạng này đã tạo quá nhiều phòng đang hoạt động. Hãy đóng một phòng trước khi tạo phòng mới.';
   return null;
 }
@@ -549,7 +554,7 @@ function createServerRoom(params: {
     resumeTokens: new Map([[clientId, hashResumeToken(resumeToken)]]),
     seatUids: { 0: null, 1: null, 2: null, 3: params.identityUid ?? null },
     clientUids: new Map([[clientId, params.identityUid ?? null]]),
-    creatorIp: params.creatorIp ?? 'unknown',
+    creatorIp: params.creatorIp ? hashClientIp(params.creatorIp) : 'unknown',
     matchId: null,
     resultRecorded: false,
     resultRecording: null,
@@ -1535,7 +1540,12 @@ export async function startServer(options: StartServerOptions = {}) {
         sendToSocket(ws, { type: 'room:error', message: 'Không thể lưu trạng thái phòng. Vui lòng thử lại.' });
         return;
       }
-      if (result.resumeToken) sendToSocket(ws, { type: 'room:resume_token', resumeToken: result.resumeToken });
+      if (result.resumeToken) sendToSocket(ws, {
+        type: 'room:resume_token',
+        roomCode: room.roomCode,
+        clientId: activeClientId,
+        resumeToken: result.resumeToken,
+      });
       if (result.left) {
         activeRoomCode = null;
       }

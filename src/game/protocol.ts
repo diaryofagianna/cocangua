@@ -54,4 +54,4 @@ export type ServerToClientMessage =
   | { type: 'room:joined'; roomCode: string; clientId: string; mySeat: SeatIndex | null; resumeToken?: string; room: RoomSnapshot }
   | { type: 'room:state'; room: RoomSnapshot; event?: 'rolled' | 'moved' | 'kicked' | 'won' | 'chat' }
   | { type: 'room:error'; message: string }
-  | { type: 'room:resume_token'; resumeToken: string };
+  | { type: 'room:resume_token'; roomCode: string; clientId: string; resumeToken: string };

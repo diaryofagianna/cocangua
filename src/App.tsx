@@ -1539,7 +1539,11 @@ export default function App() {
 
           if (msg.type === 'room:resume_token') {
             const currentRoomCode = activeRoomCodeRef.current;
-            if (currentRoomCode) {
+            if (
+              currentRoomCode &&
+              msg.roomCode === currentRoomCode &&
+              msg.clientId === clientIdRef.current
+            ) {
               safeSessionSet(ROOM_RESUME_TOKEN_KEY, msg.resumeToken);
               writeRoomCredentials(currentRoomCode, clientIdRef.current, msg.resumeToken);
             }
