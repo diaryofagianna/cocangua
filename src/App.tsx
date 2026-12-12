@@ -539,19 +539,18 @@ export default function App() {
 
   // Keep iOS / browser status bar theme-color and document backdrop matched to active scene
   useEffect(() => {
-    const color =
-      sceneMode === 'BOOT'
-        ? '#070514'
-        : sceneMode === 'VICTORY'
-          ? '#090B1A'
-          : '#AA6048';
+    const color = showBootScreen
+      ? '#070514'
+      : sceneMode === 'VICTORY'
+        ? '#090B1A'
+        : '#AA6048';
     document.documentElement.style.backgroundColor = color;
     document.body.style.backgroundColor = color;
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
       metaTheme.setAttribute('content', color);
     }
-  }, [sceneMode]);
+  }, [showBootScreen, sceneMode]);
 
   useEffect(() => {
     resetViewportScroll();
@@ -1289,14 +1288,39 @@ export default function App() {
         let shouldRetry = false;
 
         try {
-          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-          if (firebaseUser) headers.Authorization = `Bearer ${await firebaseUser.getIdToken()}`;
-          const res = await fetch(endpoint, {
+          const baseHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+          const headers: Record<string, string> = { ...baseHeaders };
+          if (firebaseUser) {
+            try {
+              const idToken = await Promise.race([
+                firebaseUser.getIdToken(),
+                new Promise<never>((_, reject) =>
+                  window.setTimeout(() => reject(new Error('Auth token timeout')), 3500)
+                ),
+              ]);
+              if (idToken) {
+                headers.Authorization = `Bearer ${idToken}`;
+              }
+            } catch {
+              // Fall back to guest room entry when token refresh fails or times out
+            }
+          }
+          let res = await fetch(endpoint, {
             method: 'POST',
             headers,
             body: JSON.stringify(payload),
             signal: controller.signal,
           });
+          if (res.status === 401 && headers.Authorization) {
+            // Optional auth rejected (e.g. unverified email or mismatched project): retry as guest
+            delete headers.Authorization;
+            res = await fetch(endpoint, {
+              method: 'POST',
+              headers: baseHeaders,
+              body: JSON.stringify(payload),
+              signal: controller.signal,
+            });
+          }
           const data = (await res.json().catch(() => null)) as
             | {
                 type: 'room:joined';
@@ -1611,11 +1635,19 @@ export default function App() {
             // Auth is an optional first-frame ticket. Guest play stays available
             // when sign-in or the ticket endpoint is unavailable.
             if (firebaseUser) {
+              const ticketAbort = new AbortController();
+              const ticketTimer = window.setTimeout(() => ticketAbort.abort(), 3500);
               try {
-                const idToken = await firebaseUser.getIdToken();
+                const idToken = await Promise.race([
+                  firebaseUser.getIdToken(),
+                  new Promise<never>((_, reject) =>
+                    window.setTimeout(() => reject(new Error('Auth token timeout')), 3500)
+                  ),
+                ]);
                 const ticketResponse = await fetch(`${resolveApiBase()}/api/ws-ticket`, {
                   method: 'POST',
                   headers: { Authorization: `Bearer ${idToken}` },
+                  signal: ticketAbort.signal,
                 });
                 if (ticketResponse.ok) {
                   const ticketData = (await ticketResponse.json()) as { ticket?: string };
@@ -1625,6 +1657,8 @@ export default function App() {
                 }
               } catch {
                 // Fall back to guest multiplayer; verified stats will not be credited.
+              } finally {
+                window.clearTimeout(ticketTimer);
               }
             }
             if (wsAttemptTokenRef.current !== attemptToken || ws.readyState !== WebSocket.OPEN) return;
@@ -2340,12 +2374,16 @@ export default function App() {
   return (
     <div
       className={`app-shell fixed inset-0 w-full overflow-hidden select-none ${
-        showBootScreen && !bootLeaving ? 'bg-[#070514]' : 'bg-[#AA6048]'
+        showBootScreen ? 'bg-[#070514]' : 'bg-[#AA6048]'
       }`}
     >
       {/* Animated Cosmic Artwork Backdrop behind transparent 3D orbit canvas during boot */}
-      {showBootScreen && !bootLeaving && (
-        <BootArtBackdrop alt={t.bootImageAlt} parallaxRef={bootParallaxRef} />
+      {showBootScreen && (
+        <BootArtBackdrop
+          alt={t.bootImageAlt}
+          parallaxRef={bootParallaxRef}
+          leaving={bootLeaving}
+        />
       )}
 
       {/* Full-Viewport 3D Toy Tabletop & Cosmic Victory Canvas */}
@@ -2458,6 +2496,11 @@ export default function App() {
               playerName: playerName || t.defaultOnlinePlayer,
               clientId,
             });
+          }}
+          onClearResumableRoom={(code) => {
+            removeRoomCredentials(code);
+            clearRoomTabPing(code);
+            setResumableRoomCode(getMostRecentResumableRoomCode());
           }}
           onCreateRoom={() => {
             if (document.activeElement instanceof HTMLElement) {

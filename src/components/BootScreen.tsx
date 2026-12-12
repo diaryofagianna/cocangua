@@ -19,12 +19,15 @@ export const BOOT_ART_SRC = `${import.meta.env.BASE_URL}assets/aistudio/67621925
 export const BootArtBackdrop: React.FC<{
   alt: string;
   parallaxRef?: React.RefObject<HTMLDivElement | null>;
-}> = ({ alt, parallaxRef }) => {
+  leaving?: boolean;
+}> = ({ alt, parallaxRef, leaving = false }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
   return (
     <div
-      className="absolute inset-0 z-0 pointer-events-none overflow-hidden"
+      className={`absolute inset-0 pointer-events-none overflow-hidden transition-opacity duration-500 ${
+        leaving ? 'z-30 opacity-0' : 'z-0 opacity-100'
+      }`}
       style={{
         background:
           'radial-gradient(circle at 32% 48%, #21205A 0%, #100C2E 52%, #070514 100%)',
@@ -61,7 +64,6 @@ export const BootScreen: React.FC<BootScreenProps> = ({
   const t = I18N[lang];
   const [leaving, setLeaving] = useState(false);
   const [timedFallbackReady, setTimedFallbackReady] = useState(false);
-  const [imgFailed, setImgFailed] = useState(false);
   const [iconFailed, setIconFailed] = useState(false);
   const dismissedRef = useRef(false);
   const completeTimerRef = useRef<number | null>(null);
@@ -147,27 +149,6 @@ export const BootScreen: React.FC<BootScreenProps> = ({
         leaving ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
-      {/* During active boot, background stays transparent so z-10 3D horses orbit over z-0 artwork; on exit, crossfade smoothly */}
-      {leaving && (
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background:
-              'radial-gradient(circle at 32% 48%, #21205A 0%, #100C2E 52%, #070514 100%)',
-          }}
-        >
-          {!imgFailed && (
-            <img
-              src={BOOT_ART_SRC}
-              alt={t.bootImageAlt}
-              referrerPolicy="no-referrer"
-              onError={() => setImgFailed(true)}
-              className="w-full h-full object-cover object-center animate-boot-drift select-none"
-            />
-          )}
-        </div>
-      )}
-
       {/* Top Header: Cleanly separated from center 3D orbit */}
       <header
         className="relative z-10 flex items-center justify-between gap-2 min-w-0"

@@ -101,6 +101,7 @@ interface ScreenOverlaysProps {
   apiBaseUrl?: string;
   resumableRoomCode?: string | null;
   onResumeSavedRoom?: (code: string) => void;
+  onClearResumableRoom?: (code: string) => void;
   onCreateRoom: () => void;
   onJoinRoom: () => void;
   onLeaveRoom: () => void;
@@ -146,6 +147,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
   apiBaseUrl = '',
   resumableRoomCode = null,
   onResumeSavedRoom,
+  onClearResumableRoom,
   onCreateRoom,
   onJoinRoom,
   onLeaveRoom,
@@ -215,6 +217,41 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
       window.clearTimeout(timer);
     };
   }, [onlineEnabled, apiBaseUrl, preGameScreen, joinCodeInput]);
+
+  // Verify whether a previously saved room still exists on the server when entering ONLINE_ENTRY
+  useEffect(() => {
+    if (!onlineEnabled || preGameScreen !== 'ONLINE_ENTRY' || !resumableRoomCode || !onClearResumableRoom) {
+      return;
+    }
+    const clean = resumableRoomCode.trim().toUpperCase();
+    if (!clean) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5000);
+    fetch(`${apiBaseUrl}/api/rooms/${encodeURIComponent(clean)}`, {
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (res.status === 404) {
+          onClearResumableRoom(clean);
+          return;
+        }
+        if (!res.ok) return;
+        const data = (await res.json().catch(() => null)) as { exists?: boolean } | null;
+        if (data && data.exists === false) {
+          onClearResumableRoom(clean);
+        }
+      })
+      .catch(() => {
+        // Keep saved credentials on transient offline/network/cold-start errors
+      })
+      .finally(() => {
+        window.clearTimeout(timer);
+      });
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [onlineEnabled, apiBaseUrl, preGameScreen, resumableRoomCode, onClearResumableRoom]);
 
   const handleCopyInvite = () => {
     if (!room) return;

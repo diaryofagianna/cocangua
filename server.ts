@@ -346,7 +346,25 @@ async function verifyOptionalRequestIdentity(req: http.IncomingMessage): Promise
   if (!authorization) return null;
   const match = /^Bearer\s+(\S+)$/i.exec(authorization);
   if (!match) throw new Error('Authorization header không hợp lệ.');
-  const decoded = await getFirebaseAdminServices().auth.verifyIdToken(match[1], true);
+  const authService = getFirebaseAdminServices().auth;
+  let decoded;
+  try {
+    decoded = await authService.verifyIdToken(match[1], true);
+  } catch (error) {
+    const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code) : '';
+    const isTokenRejection =
+      code === 'auth/id-token-revoked' ||
+      code === 'auth/id-token-expired' ||
+      code === 'auth/argument-error' ||
+      code === 'auth/user-disabled' ||
+      code === 'auth/user-not-found';
+    if (isTokenRejection || (activeRoomStore && process.env.ROOM_PERSISTENCE_REQUIRED === 'true')) {
+      throw error;
+    }
+    // Starter-tier / preview service accounts lack IAM for Auth revocation lookups;
+    // still verify cryptographic signature, issuer, audience, and expiry locally.
+    decoded = await authService.verifyIdToken(match[1], false);
+  }
   if (decoded.email_verified !== true) throw new Error('Tài khoản cần xác minh email trước khi ghi thống kê online.');
   return decoded.uid;
 }
@@ -391,6 +409,13 @@ async function ensureRoomResultRecorded(room: ServerRoom): Promise<void> {
   try {
     await pending;
     if (room.matchId === matchId && room.resultRecording === pending) room.resultRecorded = true;
+  } catch (error) {
+    if (!activeRoomStore && process.env.ROOM_PERSISTENCE_REQUIRED !== 'true') {
+      console.warn('Skipping authoritative match result persistence in memory-only mode:', error instanceof Error ? error.message : error);
+      if (room.matchId === matchId && room.resultRecording === pending) room.resultRecorded = true;
+      return;
+    }
+    throw error;
   } finally {
     if (room.resultRecording === pending) room.resultRecording = null;
   }
@@ -1290,14 +1315,14 @@ function parseOriginList(raw: string | undefined): string[] {
 function extractHeaderHost(raw: string | string[] | undefined): string {
   const first = Array.isArray(raw) ? raw[0] : raw;
   if (typeof first !== 'string') return '';
-  return first.split(',')[0].trim().toLowerCase();
+  return first.split(',')[0].trim().toLowerCase().replace(/:(80|443)$/, '');
 }
 
 function isSameOriginRequest(req: http.IncomingMessage, reqOrigin: string): boolean {
   if (!reqOrigin) return false;
   let originHost = '';
   try {
-    originHost = new URL(reqOrigin).host.toLowerCase();
+    originHost = new URL(reqOrigin).host.toLowerCase().replace(/:(80|443)$/, '');
   } catch {
     return false;
   }
@@ -1318,16 +1343,17 @@ export interface StartServerOptions {
 }
 
 export async function startServer(options: StartServerOptions = {}) {
-  const isDevRuntime = process.env.NODE_ENV !== 'production' && options.roomStore === undefined;
+  const persistenceRequired =
+    process.env.ROOM_PERSISTENCE_REQUIRED === 'true' && options.roomStore === undefined;
   const credPath = process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim();
   const missingCredFile = Boolean(credPath && !fs.existsSync(credPath));
 
   if (options.roomStore !== undefined) {
     activeRoomStore = options.roomStore;
   } else if (process.env.ROOM_PERSISTENCE_ENABLED === 'true') {
-    if (isDevRuntime && missingCredFile) {
+    if (!persistenceRequired && missingCredFile) {
       console.warn(
-        `ROOM_PERSISTENCE_ENABLED=true but GOOGLE_APPLICATION_CREDENTIALS file does not exist (${credPath}); falling back to memory-only room store in development.`
+        `ROOM_PERSISTENCE_ENABLED=true but GOOGLE_APPLICATION_CREDENTIALS file does not exist (${credPath}); falling back to memory-only room store.`
       );
       activeRoomStore = null;
     } else {
@@ -1342,9 +1368,9 @@ export async function startServer(options: StartServerOptions = {}) {
     try {
       await restorePersistedRooms(activeRoomStore);
     } catch (error) {
-      if (isDevRuntime) {
+      if (!persistenceRequired) {
         console.warn(
-          'Could not restore persisted rooms from Firestore in development; falling back to memory-only room store:',
+          'Could not restore persisted rooms from Firestore; falling back to memory-only room store:',
           error instanceof Error ? error.message : error
         );
         activeRoomStore = null;
@@ -1353,7 +1379,7 @@ export async function startServer(options: StartServerOptions = {}) {
         throw error;
       }
     }
-  } else if (process.env.ROOM_PERSISTENCE_REQUIRED === 'true' && !isDevRuntime) {
+  } else if (persistenceRequired) {
     throw new Error('ROOM_PERSISTENCE_REQUIRED is true but no room store is configured.');
   }
 
