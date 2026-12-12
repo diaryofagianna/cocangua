@@ -16,3 +16,16 @@ services:
         value: https://diaryofagianna.github.io
       - key: CORS_ORIGIN
         value: https://diaryofagianna.github.io
+
+      - key: ROOM_PERSISTENCE_ENABLED
+        value: "false"
+      - key: ROOM_PERSISTENCE_REQUIRED
+        value: "false"
+      - key: FIREBASE_PROJECT_ID
+        value: ai-studio-applet-webapp-b8f8f
+      - key: FIRESTORE_DATABASE_ID
+        value: ai-studio-cocangua-88f95c5a-4cc5-4ffc-bdaf-0d961bc3235a
+      - key: FIRESTORE_ROOMS_COLLECTION
+        value: onlineRooms
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        value: /etc/secrets/cocangua-firestore-service-account.json
