@@ -2,7 +2,7 @@
 
 ## Automated test suites
 
-- **`npm test`** (`node --import tsx --test src/game/rules.test.ts src/server/abuseProtection.test.ts src/server/roomLifecycle.test.ts src/server/rankedService.test.ts src/services/leaderboardSecurity.test.ts src/game/multiplayer.test.ts`): **47 tests passed, 0 failed** (19 rules/audio/i18n/profile + 2 abuse-protection + 6 room-lifecycle + 8 ranked-service/Elo + 5 leaderboard/rules-security + 7 multiplayer integration tests).
+- **`npm test`** (`node --import tsx --test src/game/rules.test.ts src/server/abuseProtection.test.ts src/server/roomLifecycle.test.ts src/server/rankedService.test.ts src/services/leaderboardSecurity.test.ts src/game/multiplayer.test.ts`): **49 tests passed, 0 failed** (19 rules/audio/i18n/profile + 4 abuse-protection/CSPRNG-dice + 6 room-lifecycle + 8 ranked-service/Elo + 5 leaderboard/rules-security + 7 multiplayer integration tests).
 - **`npm run test:emulator:suite`** (`tests/firestore.rules.test.mjs` + `src/server/rankedService.emulator.test.ts`): **8 emulator tests** (7 Firestore Rules tests seeding server-only fixtures with `@google-cloud/firestore` and verifying client read/write rules + 1 ranked Admin transaction/replay test). In containers without a Java runtime, these skip cleanly unless `FIRESTORE_EMULATOR_HOST` is provided; `.github/workflows/ci.yml` installs Java 21 and executes them against `firebase.emulator.json` (`--only firestore`).
 
 ### Coverage
@@ -14,9 +14,10 @@
   - `casual` and `smart` bot move selection and clockwise skipping of closed seats.
   - Web Audio adapter safe fallback and mute persistence.
   - `vn` / `en` / `ru` i18n key parity, log formatting, zodiac/classic character storage, and `PlayerProfile` persistence.
-- **Abuse protection (`src/server/abuseProtection.test.ts` — 2 tests)**:
-  - 8-character room codes generated from the non-ambiguous alphabet.
+- **Abuse protection & server CSPRNG (`src/server/abuseProtection.test.ts` — 4 tests)**:
+  - 8-character room codes generated from the non-ambiguous alphabet via `crypto.randomInt`.
   - Fixed-window rate limiting enforcement and expiry reset.
+  - Cryptographic dice (`rollCryptographicDice`) using `crypto.randomInt(1, 7)` for server human/bot rolls and regression guard verifying zero `Math.random()` usage in `server.ts`.
 - **Room lifecycle (`src/server/roomLifecycle.test.ts` — 6 tests)**:
   - Authenticated room creator ownership for closing rooms, active guest socket protection, and abandoned-room quota release.
 - **Ranked service & Elo (`src/server/rankedService.test.ts` — 8 tests)**:

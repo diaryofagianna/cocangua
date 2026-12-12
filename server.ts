@@ -13,7 +13,6 @@ import {
   chooseBotMove,
   createInitialGameState,
   resolveNoMoves,
-  rollDiceValues,
   type DiceMode,
   type GameState,
   type PlayerConfig,
@@ -31,7 +30,12 @@ import {
   type PersistedRoomRecord,
   type RoomStore,
 } from './src/server/roomStore.ts';
-import { consumeRateLimit, generateSecureRoomCode, type RateLimitWindow } from './src/server/abuseProtection.ts';
+import {
+  consumeRateLimit,
+  generateSecureRoomCode,
+  rollCryptographicDice,
+  type RateLimitWindow,
+} from './src/server/abuseProtection.ts';
 import { getFirebaseAdminServices } from './src/server/firebaseAdmin.ts';
 import { saveAuthoritativeMatchResult } from './src/server/matchResults.ts';
 
@@ -249,11 +253,11 @@ function isSeatControl(val: unknown): val is SeatControl {
 }
 
 function sanitizeClientId(raw: unknown): string {
-  if (typeof raw !== 'string') return `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  if (typeof raw !== 'string') return `c_${Date.now()}_${randomUUID().slice(0, 8)}`;
   const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 36);
   return cleaned.length >= 3
     ? cleaned
-    : `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    : `c_${Date.now()}_${randomUUID().slice(0, 8)}`;
 }
 
 function sanitizeName(raw: unknown, fallback: string): string {
@@ -464,7 +468,7 @@ function scheduleServerAutomation(room: ServerRoom): void {
     if (gs.phase === 'ROLL') {
       room.timer = setTimeout(() => {
         if (rooms.get(room.roomCode) !== room || !room.gameState || room.status !== 'PLAYING') return;
-        const dice = rollDiceValues(room.gameState.diceMode);
+        const dice = rollCryptographicDice(room.gameState.diceMode);
         room.gameState = applyRoll(room.gameState, dice);
         void broadcastRoom(room, 'rolled').then(() => scheduleServerAutomation(room));
       }, delay);
@@ -782,7 +786,7 @@ async function joinServerRoom(params: {
     const stagedChat = [
       ...room.chat,
       {
-        id: `join_${now}_${Math.random()}`,
+        id: `join_${now}_${randomUUID().slice(0, 8)}`,
         seat: mySeat,
         sender: cleanName,
         text:
@@ -1049,7 +1053,7 @@ function handleRoomAction(
     const mySeat = findSeatByClientId(room, activeClientId);
     if (mySeat === null || gs.currentSeat !== mySeat || gs.phase !== 'ROLL') return { ok: true };
 
-    const dice = rollDiceValues(gs.diceMode);
+    const dice = rollCryptographicDice(gs.diceMode);
     room.gameState = applyRoll(gs, dice);
     broadcastRoom(room, 'rolled');
     scheduleServerAutomation(room);
@@ -1089,7 +1093,7 @@ function handleRoomAction(
     const seat = findSeatByClientId(room, activeClientId);
     const sender = seat !== null ? room.seats[seat].name : 'Khán giả';
     room.chat.push({
-      id: `c_${now}_${Math.random()}`,
+      id: `c_${now}_${randomUUID().slice(0, 8)}`,
       seat,
       sender,
       text,

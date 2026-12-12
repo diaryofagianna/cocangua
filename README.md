@@ -300,8 +300,8 @@ Active development — currently at **`v0.5.0`** (see [`CHANGELOG.md`](CHANGELOG
 | Status | Milestone |
 | --- | --- |
 | Done | Core 3D tabletop, 12 zodiac skins, Sleepy Goat tap-to-enter, procedural audio, and traditional two-dice rules (`19` unit tests passing) |
-| Done | Express + WebSocket multiplayer backend with 8-character room codes, abuse protection, chat, origin controls, HTTP fallback, disconnect recovery, and durable room-recovery coverage (`2` abuse-protection + `7` multiplayer integration tests passing) |
-| Done | Firebase Auth (Google Sign-In), owner-scoped profile/history reads, server-verified online leaderboard results, room lifecycle, and ranked Elo (`47/47` in `npm test`, `npm run lint:rules`, and Emulator Rules/Ranked CI via `firebase.emulator.json`; deploy updated `firestore.rules` to target DB) |
+| Done | Express + WebSocket multiplayer backend with 8-character room codes, cryptographic online dice (`crypto.randomInt()`), abuse protection, chat, origin controls, HTTP fallback, disconnect recovery, and durable room-recovery coverage (`4` abuse-protection + `7` multiplayer integration tests passing) |
+| Done | Firebase Auth (Google Sign-In), owner-scoped profile/history reads, server-verified online leaderboard results, room lifecycle, and ranked Elo (`49/49` in `npm test`, `npm run lint:rules`, and Emulator Rules/Ranked CI via `firebase.emulator.json`; deploy updated `firestore.rules` to target DB) |
 | Done | GitHub Pages frontend + Render Free Singapore WebSocket backend (`render.yaml` & `railway.json`), with `VITE_WS_URL` configured in the Pages workflow and origin allowlists |
 | Done | Firestore durable room recovery enabled in the Render Blueprint; room snapshots and hashed resume tokens restored after server restart |
 

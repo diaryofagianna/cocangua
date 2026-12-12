@@ -37,3 +37,9 @@ export function generateSecureRoomCode(): string {
     () => ROOM_CODE_ALPHABET[randomInt(0, ROOM_CODE_ALPHABET.length)]
   ).join('');
 }
+
+/** Server-authoritative CSPRNG dice roll using Node.js crypto.randomInt(1, 7). */
+export function rollCryptographicDice(diceMode: 'one' | 'two'): number[] {
+  return diceMode === 'one' ? [randomInt(1, 7)] : [randomInt(1, 7), randomInt(1, 7)];
+}
+
