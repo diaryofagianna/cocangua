@@ -973,23 +973,23 @@ export default function App() {
   );
 
   const ensureWsAndSend = useCallback(
-    (initialMsg: ClientToServerMessage) => {
+    (incomingMsg: ClientToServerMessage) => {
+      const messageToSend: ClientToServerMessage =
+        incomingMsg.type === 'room:join' && !incomingMsg.resumeToken
+          ? { ...incomingMsg, resumeToken: safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? undefined }
+          : incomingMsg;
       setOnlineError(null);
       intentionalLeaveRef.current = false;
       clearWsTimers();
       const attemptToken = ++wsAttemptTokenRef.current;
-      if (initialMsg.type === 'room:join' && !initialMsg.resumeToken) {
-        initialMsg = { ...initialMsg, resumeToken: safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? undefined };
-      }
-
       const isRoomEntry =
-        initialMsg.type === 'room:create' || initialMsg.type === 'room:join';
+        messageToSend.type === 'room:create' || messageToSend.type === 'room:join';
 
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN && transportModeRef.current === 'ws') {
-        wsRef.current.send(JSON.stringify(initialMsg));
+        wsRef.current.send(JSON.stringify(messageToSend));
         if (isRoomEntry) {
           setWsConnecting(true);
-          pendingActionRef.current = initialMsg;
+          pendingActionRef.current = messageToSend;
           wsConnectTimerRef.current = window.setTimeout(() => {
             if (wsAttemptTokenRef.current !== attemptToken || intentionalLeaveRef.current) return;
             const pending = pendingActionRef.current;
@@ -1010,16 +1010,19 @@ export default function App() {
         return;
       }
 
-      if (transportModeRef.current === 'http' && isRoomEntry) {
+      if (
+        transportModeRef.current === 'http' &&
+        (messageToSend.type === 'room:create' || messageToSend.type === 'room:join')
+      ) {
         stopHttpPolling();
         setWsConnecting(true);
-        void executeHttpRoomEntry(initialMsg);
+        void executeHttpRoomEntry(messageToSend);
         return;
       }
 
       stopHttpPolling();
       setWsConnecting(true);
-      pendingActionRef.current = initialMsg;
+      pendingActionRef.current = messageToSend;
 
       if (wsRef.current) {
         const previousWs = wsRef.current;
