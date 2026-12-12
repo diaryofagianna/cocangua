@@ -56,6 +56,16 @@ import type {
 } from './game/protocol.ts';
 import { ThreeBoardCanvas, type SceneMode } from './scene/ThreeBoardCanvas.tsx';
 import {
+  COLD_START_BUDGET_MS,
+  WAKING_NOTICE_DELAY_MS,
+  WS_CONNECT_TIMEOUT_MS,
+  WS_ENTRY_REPLY_TIMEOUT_MS,
+  createCreateRoomRequestId,
+  getHttpAttemptTimeoutMs,
+  getRetryBackoffMs,
+  isRetryableRoomEntryFailure,
+} from './game/onlineConnect.ts';
+import {
   extractRoomCode,
   ScreenOverlays,
   type PreGameScreen,
@@ -357,6 +367,7 @@ export default function App() {
   const [mySeat, setMySeat] = useState<SeatIndex | null>(null);
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const [wsConnecting, setWsConnecting] = useState(false);
+  const [serverWaking, setServerWaking] = useState(false);
   const [wsReconnecting, setWsReconnecting] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [unreadChat, setUnreadChat] = useState(0);
@@ -410,6 +421,9 @@ export default function App() {
   const reconnectTimerRef = useRef<number | null>(null);
   const reconnectAttemptRef = useRef(0);
   const wsConnectTimerRef = useRef<number | null>(null);
+  const wakingTimerRef = useRef<number | null>(null);
+  const httpEntryAbortRef = useRef<AbortController | null>(null);
+  const httpRetryTimerRef = useRef<number | null>(null);
   const wsAttemptTokenRef = useRef(0);
   const transportModeRef = useRef<'ws' | 'http'>('ws');
   const httpPollTimerRef = useRef<number | null>(null);
@@ -868,6 +882,19 @@ export default function App() {
       window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
     }
+    if (wakingTimerRef.current !== null) {
+      window.clearTimeout(wakingTimerRef.current);
+      wakingTimerRef.current = null;
+    }
+    if (httpRetryTimerRef.current !== null) {
+      window.clearTimeout(httpRetryTimerRef.current);
+      httpRetryTimerRef.current = null;
+    }
+    if (httpEntryAbortRef.current) {
+      httpEntryAbortRef.current.abort();
+      httpEntryAbortRef.current = null;
+    }
+    setServerWaking(false);
   }, []);
 
   const resolveApiBase = useCallback(() => {
@@ -1183,10 +1210,18 @@ export default function App() {
   );
 
   const executeHttpRoomEntry = useCallback(
-    async (entryMsg: Extract<ClientToServerMessage, { type: 'room:create' | 'room:join' }>) => {
+    async (
+      entryMsg: Extract<ClientToServerMessage, { type: 'room:create' | 'room:join' }>,
+      deadlineMs = Date.now() + COLD_START_BUDGET_MS,
+      attemptToken = wsAttemptTokenRef.current
+    ): Promise<boolean> => {
       const hasSameOrigin = await probeSameOriginBackend();
+      if (wsAttemptTokenRef.current !== attemptToken || intentionalLeaveRef.current) {
+        return false;
+      }
       const base = hasSameOrigin ? '' : CONFIGURED_API_BASE_URL;
       if (import.meta.env.BASE_URL !== '/' && !base) {
+        clearWsTimers();
         setWsConnecting(false);
         setWsReconnecting(false);
         setOnlineError(
@@ -1207,6 +1242,7 @@ export default function App() {
               diceMode: entryMsg.diceMode,
               clientId: entryMsg.clientId,
               seatCharacters: entryMsg.seatCharacters,
+              requestId: entryMsg.requestId,
             }
           : {
               playerName: entryMsg.playerName,
@@ -1214,88 +1250,171 @@ export default function App() {
               resumeToken: entryMsg.resumeToken ?? safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? undefined,
             };
 
-      const controller = new AbortController();
-      const abortTimer = window.setTimeout(() => controller.abort(), 20000);
-      try {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (firebaseUser) headers.Authorization = `Bearer ${await firebaseUser.getIdToken()}`;
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(payload),
-          signal: controller.signal,
-        });
-        const data = (await res.json().catch(() => null)) as
-          | {
-              type: 'room:joined';
-              roomCode: string;
-              clientId?: string;
-              mySeat: SeatIndex | null;
-              resumeToken?: string;
-              room: RoomSnapshot;
-            }
-          | {
-              type: 'room:error';
-              message?: string;
-            }
-          | null;
-
-        if (!res.ok || !data || data.type !== 'room:joined') {
-          if (res.status === 403 && entryMsg.type === 'room:join' && entryMsg.resumeToken) {
-            removeRoomCredentials(cleanCode);
-            setResumableRoomCode(getMostRecentResumableRoomCode());
-            const freshCid = createFreshClientId();
-            const retryRes = await fetch(endpoint, {
-              method: 'POST',
-              headers,
-              body: JSON.stringify({
-                playerName: entryMsg.playerName,
-                clientId: freshCid,
-              }),
-              signal: controller.signal,
-            });
-            const retryData = (await retryRes.json().catch(() => null)) as
-              | {
-                  type: 'room:joined';
-                  roomCode: string;
-                  clientId?: string;
-                  mySeat: SeatIndex | null;
-                  resumeToken?: string;
-                  room: RoomSnapshot;
-                }
-              | null;
-            if (retryRes.ok && retryData?.type === 'room:joined') {
-              transportModeRef.current = 'http';
-              applyJoinedRoom(retryData);
-              startHttpPolling(retryData.roomCode);
-              return true;
-            }
+      const waitBackoff = (delayMs: number) =>
+        new Promise<boolean>((resolve) => {
+          if (httpRetryTimerRef.current !== null) {
+            window.clearTimeout(httpRetryTimerRef.current);
           }
-          const message =
-            data && 'message' in data && data.message
-              ? data.message
-              : I18N[langRef.current].wsConnectError;
+          httpRetryTimerRef.current = window.setTimeout(() => {
+            httpRetryTimerRef.current = null;
+            resolve(
+              wsAttemptTokenRef.current === attemptToken && !intentionalLeaveRef.current
+            );
+          }, delayMs);
+        });
+
+      for (let attempt = 0; ; attempt += 1) {
+        if (wsAttemptTokenRef.current !== attemptToken || intentionalLeaveRef.current) {
+          return false;
+        }
+        const remainingMs = deadlineMs - Date.now();
+        const attemptTimeoutMs = getHttpAttemptTimeoutMs(remainingMs);
+        if (attemptTimeoutMs <= 0) {
+          clearWsTimers();
           setWsConnecting(false);
           setWsReconnecting(false);
-          handleDeadRoomError(message, cleanCode || undefined);
+          if (!activeRoomCodeRef.current) {
+            setOnlineError(I18N[langRef.current].wsConnectError);
+          }
           return false;
         }
 
-        transportModeRef.current = 'http';
-        applyJoinedRoom(data);
-        startHttpPolling(data.roomCode);
-        return true;
-      } catch {
-        setWsConnecting(false);
-        if (!activeRoomCodeRef.current) {
-          setOnlineError(I18N[langRef.current].wsConnectError);
+        if (attempt > 0) {
+          setServerWaking(true);
         }
-        return false;
-      } finally {
-        window.clearTimeout(abortTimer);
+
+        const controller = new AbortController();
+        httpEntryAbortRef.current = controller;
+        const abortTimer = window.setTimeout(() => controller.abort(), attemptTimeoutMs);
+        let shouldRetry = false;
+
+        try {
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (firebaseUser) headers.Authorization = `Bearer ${await firebaseUser.getIdToken()}`;
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(payload),
+            signal: controller.signal,
+          });
+          const data = (await res.json().catch(() => null)) as
+            | {
+                type: 'room:joined';
+                roomCode: string;
+                clientId?: string;
+                mySeat: SeatIndex | null;
+                resumeToken?: string;
+                room: RoomSnapshot;
+              }
+            | {
+                type: 'room:error';
+                message?: string;
+              }
+            | null;
+
+          if (!res.ok || !data || data.type !== 'room:joined') {
+            if (res.status === 403 && entryMsg.type === 'room:join' && entryMsg.resumeToken) {
+              removeRoomCredentials(cleanCode);
+              setResumableRoomCode(getMostRecentResumableRoomCode());
+              const freshCid = createFreshClientId();
+              const retryRes = await fetch(endpoint, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({
+                  playerName: entryMsg.playerName,
+                  clientId: freshCid,
+                }),
+                signal: controller.signal,
+              });
+              const retryData = (await retryRes.json().catch(() => null)) as
+                | {
+                    type: 'room:joined';
+                    roomCode: string;
+                    clientId?: string;
+                    mySeat: SeatIndex | null;
+                    resumeToken?: string;
+                    room: RoomSnapshot;
+                  }
+                | null;
+              if (retryRes.ok && retryData?.type === 'room:joined') {
+                transportModeRef.current = 'http';
+                applyJoinedRoom(retryData);
+                startHttpPolling(retryData.roomCode);
+                return true;
+              }
+            }
+
+            const hasStructuredRoomError = Boolean(
+              data &&
+                data.type === 'room:error' &&
+                typeof data.message === 'string' &&
+                data.message.trim().length > 0
+            );
+            if (
+              isRetryableRoomEntryFailure({
+                status: res.status,
+                hasStructuredRoomError,
+                isNetworkOrTimeoutError: false,
+              })
+            ) {
+              shouldRetry = true;
+            } else {
+              const message =
+                data && 'message' in data && data.message
+                  ? data.message
+                  : I18N[langRef.current].wsConnectError;
+              clearWsTimers();
+              setWsConnecting(false);
+              setWsReconnecting(false);
+              handleDeadRoomError(message, cleanCode || undefined);
+              return false;
+            }
+          } else {
+            transportModeRef.current = 'http';
+            applyJoinedRoom(data);
+            startHttpPolling(data.roomCode);
+            return true;
+          }
+        } catch {
+          shouldRetry = true;
+        } finally {
+          window.clearTimeout(abortTimer);
+          if (httpEntryAbortRef.current === controller) {
+            httpEntryAbortRef.current = null;
+          }
+        }
+
+        if (!shouldRetry || wsAttemptTokenRef.current !== attemptToken || intentionalLeaveRef.current) {
+          return false;
+        }
+
+        const backoffMs = getRetryBackoffMs(attempt);
+        const remainingAfterAttempt = deadlineMs - Date.now();
+        if (remainingAfterAttempt <= 1000) {
+          clearWsTimers();
+          setWsConnecting(false);
+          setWsReconnecting(false);
+          if (!activeRoomCodeRef.current) {
+            setOnlineError(I18N[langRef.current].wsConnectError);
+          }
+          return false;
+        }
+
+        setServerWaking(true);
+        const keepGoing = await waitBackoff(
+          Math.min(backoffMs, Math.max(250, remainingAfterAttempt - 500))
+        );
+        if (!keepGoing) return false;
       }
     },
-    [applyJoinedRoom, firebaseUser, handleDeadRoomError, probeSameOriginBackend, startHttpPolling]
+    [
+      applyJoinedRoom,
+      clearWsTimers,
+      firebaseUser,
+      handleDeadRoomError,
+      probeSameOriginBackend,
+      startHttpPolling,
+    ]
   );
 
   // WebSocket + HTTP fallback helper
@@ -1339,11 +1458,24 @@ export default function App() {
       const attemptToken = ++wsAttemptTokenRef.current;
       const isRoomEntry =
         messageToSend.type === 'room:create' || messageToSend.type === 'room:join';
+      const entryDeadlineMs = Date.now() + COLD_START_BUDGET_MS;
+
+      const armWakingNotice = () => {
+        if (wakingTimerRef.current !== null) {
+          window.clearTimeout(wakingTimerRef.current);
+        }
+        wakingTimerRef.current = window.setTimeout(() => {
+          wakingTimerRef.current = null;
+          if (wsAttemptTokenRef.current !== attemptToken || intentionalLeaveRef.current) return;
+          setServerWaking(true);
+        }, WAKING_NOTICE_DELAY_MS);
+      };
 
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN && transportModeRef.current === 'ws') {
         wsRef.current.send(JSON.stringify(messageToSend));
         if (isRoomEntry) {
           setWsConnecting(true);
+          armWakingNotice();
           pendingActionRef.current = messageToSend;
           wsConnectTimerRef.current = window.setTimeout(() => {
             if (wsAttemptTokenRef.current !== attemptToken || intentionalLeaveRef.current) return;
@@ -1356,11 +1488,12 @@ export default function App() {
               stale.close();
             }
             if (pending && (pending.type === 'room:create' || pending.type === 'room:join')) {
-              void executeHttpRoomEntry(pending);
+              void executeHttpRoomEntry(pending, entryDeadlineMs, attemptToken);
             } else {
+              clearWsTimers();
               setWsConnecting(false);
             }
-          }, 7000);
+          }, WS_ENTRY_REPLY_TIMEOUT_MS);
         }
         return;
       }
@@ -1371,12 +1504,16 @@ export default function App() {
       ) {
         stopHttpPolling();
         setWsConnecting(true);
-        void executeHttpRoomEntry(messageToSend);
+        armWakingNotice();
+        void executeHttpRoomEntry(messageToSend, entryDeadlineMs, attemptToken);
         return;
       }
 
       stopHttpPolling();
       setWsConnecting(true);
+      if (isRoomEntry) {
+        armWakingNotice();
+      }
       pendingActionRef.current = messageToSend;
 
       if (wsRef.current) {
@@ -1393,13 +1530,21 @@ export default function App() {
 
       const fallbackOrError = (message: string) => {
         if (wsAttemptTokenRef.current !== attemptToken || intentionalLeaveRef.current) return;
-        clearWsTimers();
+        if (wsConnectTimerRef.current !== null) {
+          window.clearTimeout(wsConnectTimerRef.current);
+          wsConnectTimerRef.current = null;
+        }
+        if (reconnectTimerRef.current !== null) {
+          window.clearTimeout(reconnectTimerRef.current);
+          reconnectTimerRef.current = null;
+        }
         const pending = pendingActionRef.current;
         pendingActionRef.current = null;
         if (pending && (pending.type === 'room:create' || pending.type === 'room:join')) {
-          void executeHttpRoomEntry(pending);
+          void executeHttpRoomEntry(pending, entryDeadlineMs, attemptToken);
           return;
         }
+        clearWsTimers();
         setWsConnecting(false);
         if (!activeRoomCodeRef.current) {
           setOnlineError(message);
@@ -1451,7 +1596,7 @@ export default function App() {
           }, timeoutMs);
         };
 
-        armReplyOrConnectTimeout(7000);
+        armReplyOrConnectTimeout(WS_CONNECT_TIMEOUT_MS);
 
         ws.onopen = () => {
           if (wsAttemptTokenRef.current !== attemptToken) {
@@ -1461,7 +1606,7 @@ export default function App() {
           opened = true;
           transportModeRef.current = 'ws';
           stopHttpPolling();
-          armReplyOrConnectTimeout(15_000);
+          armReplyOrConnectTimeout(WS_ENTRY_REPLY_TIMEOUT_MS);
           void (async () => {
             // Auth is an optional first-frame ticket. Guest play stays available
             // when sign-in or the ticket endpoint is unavailable.
@@ -1489,7 +1634,7 @@ export default function App() {
                 pending.type === 'room:create' || pending.type === 'room:join';
               ws.send(JSON.stringify(pending));
               if (awaitsEntryReply) {
-                armReplyOrConnectTimeout(15_000);
+                armReplyOrConnectTimeout(WS_ENTRY_REPLY_TIMEOUT_MS);
               } else {
                 pendingActionRef.current = null;
                 clearWsTimers();
@@ -1534,7 +1679,7 @@ export default function App() {
                 clientId: freshCid,
               };
               pendingActionRef.current = retryMsg;
-              armReplyOrConnectTimeout(7000);
+              armReplyOrConnectTimeout(WS_ENTRY_REPLY_TIMEOUT_MS);
               ws.send(JSON.stringify(retryMsg));
               return;
             }
@@ -1595,10 +1740,16 @@ export default function App() {
             connectWithUrl(fallbackUrl, '');
             return;
           }
-          if (!opened) {
+          const pendingEntry = pendingActionRef.current;
+          if (
+            !opened ||
+            (pendingEntry &&
+              (pendingEntry.type === 'room:create' || pendingEntry.type === 'room:join'))
+          ) {
             fallbackOrError(I18N[langRef.current].wsConnectError);
             return;
           }
+          clearWsTimers();
           setWsConnecting(false);
           const roomToRecover = activeRoomCodeRef.current;
           if (roomToRecover && !intentionalLeaveRef.current && transportModeRef.current === 'ws') {
@@ -2249,6 +2400,12 @@ export default function App() {
           preGameScreen={preGameScreen}
           onNavigate={(nextScreen) => {
             setOnlineError(null);
+            if (nextScreen !== 'ONLINE_ENTRY' && nextScreen !== 'LOBBY') {
+              wsAttemptTokenRef.current += 1;
+              pendingActionRef.current = null;
+              clearWsTimers();
+              setWsConnecting(false);
+            }
             if (nextScreen === 'HOME' && !room) {
               updateRoomUrlParam(null);
             }
@@ -2287,6 +2444,7 @@ export default function App() {
           mySeat={mySeat}
           onlineError={onlineError}
           wsConnecting={wsConnecting}
+          serverWaking={serverWaking}
           onlineEnabled={ONLINE_ENABLED}
           apiBaseUrl={sameOriginHealthy === true ? '' : CONFIGURED_API_BASE_URL}
           resumableRoomCode={resumableRoomCode}
@@ -2311,6 +2469,7 @@ export default function App() {
               diceMode: localDiceMode,
               clientId,
               seatCharacters,
+              requestId: createCreateRoomRequestId(),
             });
           }}
           onJoinRoom={() => {

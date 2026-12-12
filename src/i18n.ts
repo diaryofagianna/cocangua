@@ -167,6 +167,9 @@ export interface Translations {
   defaultPlayerHuman: (seatName: string) => string;
   defaultOnlinePlayer: string;
   wsConnectError: string;
+  connectingRoomStatus: string;
+  wakingServerTitle: string;
+  wakingServerDesc: string;
   logTemplates: {
     start: (actor: string) => string;
     roll: (actor: string, dice: string) => string;
@@ -409,6 +412,9 @@ const VN: Translations = {
   defaultPlayerHuman: (seatName) => `Người chơi ${seatName}`,
   defaultOnlinePlayer: 'Người chơi',
   wsConnectError: 'Không thể kết nối máy chủ phòng chơi.',
+  connectingRoomStatus: 'Đang kết nối máy chủ phòng chơi...',
+  wakingServerTitle: 'Đang đánh thức máy chủ',
+  wakingServerDesc: 'Máy chủ miễn phí có thể cần khoảng 45–60 giây để khởi động lại sau khi ngủ. Vui lòng giữ màn hình này, yêu cầu sẽ tự động thử lại mà không tạo phòng trùng.',
   logTemplates: {
     start: (actor) => `${actor} mở màn ván cờ!`,
     roll: (actor, dice) => `${actor} tung được ${dice}`,
@@ -651,6 +657,9 @@ const RU: Translations = {
   defaultPlayerHuman: (seatName) => `Игрок ${seatName}`,
   defaultOnlinePlayer: 'Игрок',
   wsConnectError: 'Не удалось подключиться к игровому серверу.',
+  connectingRoomStatus: 'Подключение к игровому серверу...',
+  wakingServerTitle: 'Пробуждение сервера',
+  wakingServerDesc: 'Бесплатный сервер может просыпаться до 45–60 секунд после простоя. Подождите немного — запрос повторится автоматически без дублирования комнаты.',
   logTemplates: {
     start: (actor) => `${actor} начинает матч!`,
     roll: (actor, dice) => `${actor}: выпало ${dice}`,
@@ -893,6 +902,9 @@ const EN: Translations = {
   defaultPlayerHuman: (seatName) => `Player ${seatName}`,
   defaultOnlinePlayer: 'Player',
   wsConnectError: 'Unable to connect to the game server.',
+  connectingRoomStatus: 'Connecting to game server...',
+  wakingServerTitle: 'Waking up server',
+  wakingServerDesc: 'The free backend may take 45–60 seconds to wake after inactivity. Please wait — retries run automatically without creating duplicate rooms.',
   logTemplates: {
     start: (actor) => `${actor} opens the match!`,
     roll: (actor, dice) => `${actor} rolled ${dice}`,

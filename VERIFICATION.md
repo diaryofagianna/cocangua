@@ -2,7 +2,7 @@
 
 ## Automated test suites
 
-- **`npm test`** (`node --import tsx --test src/game/rules.test.ts src/server/abuseProtection.test.ts src/server/roomLifecycle.test.ts src/server/rankedService.test.ts src/services/leaderboardSecurity.test.ts src/game/multiplayer.test.ts`): **51 tests passed, 0 failed** (19 rules/audio/i18n/profile + 4 abuse-protection/CSPRNG-dice + 7 room-lifecycle + 8 ranked-service/Elo + 5 leaderboard/rules-security + 8 multiplayer integration tests).
+- **`npm test`** (`node --import tsx --test src/game/rules.test.ts src/game/onlineConnect.test.ts src/server/abuseProtection.test.ts src/server/roomLifecycle.test.ts src/server/rankedService.test.ts src/services/leaderboardSecurity.test.ts src/game/multiplayer.test.ts`): **56 tests passed, 0 failed** (19 rules/audio/i18n/profile + 4 online cold-start/retry helpers + 4 abuse-protection/CSPRNG-dice + 7 room-lifecycle + 8 ranked-service/Elo + 5 leaderboard/rules-security + 9 multiplayer integration tests).
 - **`npm run test:emulator:suite`** (`tests/firestore.rules.test.mjs` + `src/server/rankedService.emulator.test.ts`): **8 emulator tests** (7 Firestore Rules tests seeding server-only fixtures with `@google-cloud/firestore` and verifying client read/write rules + 1 ranked Admin transaction/replay test). In containers without a Java runtime, these skip cleanly unless `FIRESTORE_EMULATOR_HOST` is provided; `.github/workflows/ci.yml` installs Java 21 and executes them against `firebase.emulator.json` (`--only firestore`).
 
 ### Coverage
@@ -24,7 +24,9 @@
   - Firebase ID token verification, email-verification gate, App Check enforcement, single-use rate-limited WS tickets, and zero-sum multiplayer Elo calculation.
 - **Leaderboard & rules security (`src/services/leaderboardSecurity.test.ts` — 5 tests)**:
   - `leaderboard` read-only for clients, immutable `users/{uid}` career/verified counters, non-ranked client match history (`matches` with `integrity: 'client_reported'` and `rankedEligible: false` wired via `recordCloudMatchResult`), explicit `rankedSeasons` / `rankedMatches` / `matchResults` read gates, and deny-all client writes on server-only paths (`events`, `commands`, `ratingLedger`, `ratingEvents`, `onlineRooms`).
-- **Multiplayer integration (`src/game/multiplayer.test.ts` — 8 end-to-end/integration tests)**:
+- **Cold-start timing, backoff & retry classification (`src/game/onlineConnect.test.ts` — 4 tests)**:
+  - `90s` cold-start budget, `20s` WebSocket connect timeout, `25s` entry reply/HTTP attempt timeout, exponential backoff clamping, transient failure classification (`502`/`503`/`504`/`408`/network abort vs structured `room:error`), and unique `requestId` generation.
+- **Multiplayer integration (`src/game/multiplayer.test.ts` — 9 end-to-end/integration tests)**:
   - Health endpoint (`GET /api/health`) and CORS header (`Access-Control-Allow-Origin`) check.
   - Two WebSocket clients connecting to `/ws`: Client A creates room, REST room lookup (`GET /api/rooms/:code`) returns active room metadata, Client B joins room.
   - Real-time room chat broadcast from Client A to Client B.
@@ -33,6 +35,7 @@
   - `WEBSOCKET_ALLOWED_ORIGINS` enforcement alongside same-origin browser upgrades.
   - HTTP REST fallback (`/api/rooms`, `/api/rooms/:code/join`, `/start`, `/roll`, `/move`, `/chat`, `/leave`), mixed WS + HTTP sync, and rejection of unjoined/unauthenticated HTTP `/action` & `/snapshot` presence spoofing and unauthorized/no-op actions.
   - Multi-room durable persistence restore across server restarts (`1` and `2` independent rooms with private resume tokens) and staged reconnect failure recovery.
+  - Idempotent `room:create` with `requestId` deduplicating duplicate HTTP retries (`201` -> `200`) and WS-to-HTTP fallback without creating extra rooms.
 - **Firestore Emulator suites (`tests/firestore.rules.test.mjs`, `src/server/rankedService.emulator.test.ts`)**:
   - `tests/firestore.rules.test.mjs` uses `@google-cloud/firestore` Admin seeding (no client SDK admin bypass) to verify read/write boundaries across `leaderboard`, `users`, `matches`, `rankedSeasons`, `leaderboards`, `rankedMatches`, `matchResults`, `events`, `commands`, `ratingLedger`, `ratingEvents`, and `onlineRooms`.
   - `src/server/rankedService.emulator.test.ts` verifies atomic event append, replay digest verification, duplicate command handling, and idempotent match rating.

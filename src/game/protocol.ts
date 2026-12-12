@@ -36,6 +36,7 @@ export type ClientToServerMessage =
       diceMode: DiceMode;
       clientId: string;
       seatCharacters?: Record<SeatIndex, CharacterId>;
+      requestId?: string;
     }
   | { type: 'room:join'; roomCode: string; playerName: string; clientId: string; resumeToken?: string }
   | { type: 'auth:ticket'; ticket: string }

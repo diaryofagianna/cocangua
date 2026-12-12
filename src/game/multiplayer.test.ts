@@ -1217,4 +1217,107 @@ test('HTTP action and snapshot reject unjoined clients and unauthorized actions 
   }
 });
 
+test('idempotent room:create deduplicates HTTP retries and WS-to-HTTP fallback without creating duplicate rooms', async () => {
+  const srv = await startServer({ port: 0, attachVite: false, allowedOrigins: '*' });
+  const baseHttp = `http://127.0.0.1:${srv.port}`;
+  const wsUrl = `ws://127.0.0.1:${srv.port}/ws`;
+  let wsClient: TestClient | null = null;
+
+  try {
+    // 1. Retrying POST /api/rooms with the same clientId + requestId returns the same room
+    const firstRes = await fetch(`${baseHttp}/api/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerName: 'WakeHost',
+        diceMode: 'two',
+        clientId: 'wake_client_01',
+        requestId: 'req_cold_start_001',
+      }),
+    });
+    assert.equal(firstRes.status, 201);
+    const firstJson = (await firstRes.json()) as {
+      roomCode: string;
+      resumeToken: string;
+      clientId: string;
+    };
+
+    const retryRes = await fetch(`${baseHttp}/api/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerName: 'WakeHost',
+        diceMode: 'two',
+        clientId: 'wake_client_01',
+        requestId: 'req_cold_start_001',
+      }),
+    });
+    assert.equal(retryRes.status, 200);
+    const retryJson = (await retryRes.json()) as {
+      roomCode: string;
+      resumeToken: string;
+      clientId: string;
+    };
+    assert.equal(retryJson.roomCode, firstJson.roomCode);
+    assert.equal(retryJson.resumeToken, firstJson.resumeToken);
+    assert.equal(retryJson.clientId, 'wake_client_01');
+
+    // 2. WS room:create followed by HTTP fallback with the same clientId + requestId reuses the WS room
+    wsClient = await connectClient(wsUrl);
+    wsClient.send({
+      type: 'room:create',
+      playerName: 'WsWakeHost',
+      diceMode: 'one',
+      clientId: 'wake_ws_client_02',
+      requestId: 'req_cold_start_002',
+    });
+    const wsJoined = (await wsClient.waitFor((m) => m.type === 'room:joined')) as Extract<
+      ServerToClientMessage,
+      { type: 'room:joined' }
+    >;
+
+    const fallbackHttpRes = await fetch(`${baseHttp}/api/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerName: 'WsWakeHost',
+        diceMode: 'one',
+        clientId: 'wake_ws_client_02',
+        requestId: 'req_cold_start_002',
+      }),
+    });
+    assert.equal(fallbackHttpRes.status, 200);
+    const fallbackJson = (await fallbackHttpRes.json()) as {
+      roomCode: string;
+      resumeToken: string;
+    };
+    assert.equal(fallbackJson.roomCode, wsJoined.roomCode);
+    assert.equal(fallbackJson.resumeToken, wsJoined.resumeToken);
+
+    // 3. A distinct requestId creates a genuinely separate room
+    const distinctRes = await fetch(`${baseHttp}/api/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerName: 'WakeHost',
+        diceMode: 'two',
+        clientId: 'wake_client_01',
+        requestId: 'req_cold_start_003',
+      }),
+    });
+    assert.equal(distinctRes.status, 201);
+    const distinctJson = (await distinctRes.json()) as { roomCode: string };
+    assert.notEqual(distinctJson.roomCode, firstJson.roomCode);
+    assert.notEqual(distinctJson.roomCode, wsJoined.roomCode);
+
+    const healthRes = await fetch(`${baseHttp}/api/health`);
+    const healthJson = (await healthRes.json()) as { activeRooms: number };
+    assert.equal(healthJson.activeRooms, 3);
+  } finally {
+    if (wsClient) await wsClient.close();
+    await srv.close();
+  }
+});
+
+
 

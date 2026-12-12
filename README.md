@@ -275,7 +275,7 @@ Rooms are restored before the server begins listening. Their stored game state, 
 
 ## Deployment
 
-> **Render Free limitations:** Free web services sleep after 15 minutes without inbound HTTP requests or WebSocket messages and take about one minute to wake. When Firestore room persistence is enabled, room state survives sleep/restarts; connected sockets themselves must reconnect. Free instances are intended for hobby/testing workloads, not production; a continuously active service uses almost the full 750 free instance hours per month.
+> **Render Free limitations & always-on upgrade path:** Free web services sleep after 15 minutes without inbound HTTP requests or WebSocket messages and take ~45–60 seconds to wake. The client automatically shows a **"Đang đánh thức máy chủ"** (*Waking up server*) status, retries transient wake-up failures with exponential backoff inside a 90-second startup budget, and tags `room:create` with an idempotent `requestId` so retries or WebSocket-to-HTTP fallbacks never create duplicate rooms. When Firestore room persistence is enabled, room state survives sleep/restarts while connected sockets reconnect. Once the game sees regular daily players, upgrade the Node.js backend to an always-on tier (e.g. Render Starter or Railway Hobby) to eliminate cold-start waits.
 
 
 The project is structured for a **split deployment**: static frontend on **GitHub Pages** and Node.js WebSocket backend on **Render Free** (or single-service hosting via `npm run start`).
@@ -300,8 +300,8 @@ Active development — currently at **`v0.5.0`** (see [`CHANGELOG.md`](CHANGELOG
 | Status | Milestone |
 | --- | --- |
 | Done | Core 3D tabletop, 12 zodiac skins, Sleepy Goat tap-to-enter, procedural audio, and traditional two-dice rules (`19` unit tests passing) |
-| Done | Express + WebSocket multiplayer backend with 8-character room codes, cryptographic online dice (`crypto.randomInt()`), verified HTTP action/snapshot presence checks, abuse protection, chat, origin controls, HTTP fallback, disconnect recovery, and durable room-recovery coverage (`4` abuse-protection + `8` multiplayer integration tests passing) |
-| Done | Firebase Auth (Google Sign-In), owner-scoped profile/history reads, server-verified online leaderboard results, room lifecycle, and ranked Elo (`51/51` in `npm test`, `npm run lint:rules`, and Emulator Rules/Ranked CI via `firebase.emulator.json`; deploy updated `firestore.rules` to target DB) |
+| Done | Express + WebSocket multiplayer backend with 8-character room codes, cryptographic online dice (`crypto.randomInt()`), verified HTTP action/snapshot presence checks, idempotent `room:create` cold-start retry/deduplication (`src/game/onlineConnect.ts`), abuse protection, chat, origin controls, HTTP fallback, disconnect recovery, and durable room-recovery coverage (`4` abuse-protection + `4` cold-start connection + `9` multiplayer integration tests passing) |
+| Done | Firebase Auth (Google Sign-In), owner-scoped profile/history reads, server-verified online leaderboard results, room lifecycle, and ranked Elo (`56/56` in `npm test`, `npm run lint:rules`, and Emulator Rules/Ranked CI via `firebase.emulator.json`; deploy updated `firestore.rules` to target DB) |
 | Done | GitHub Pages frontend + Render Free Singapore WebSocket backend (`render.yaml` & `railway.json`), with `VITE_WS_URL` configured in the Pages workflow and origin allowlists |
 | Done | Firestore durable room recovery enabled in the Render Blueprint; room snapshots and hashed resume tokens restored after server restart |
 
