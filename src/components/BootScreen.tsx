@@ -3,7 +3,7 @@ import { ArrowRight, Sparkles } from 'lucide-react';
 import { I18N, type Lang } from '../i18n.ts';
 import { soundFx } from '../utils/sound.ts';
 import { LanguageSwitcher } from './LanguageSwitcher.tsx';
-import gameIconImg from '../assets/images/game_icon_cocangua_1796980152671.jpg';
+import { GameIconPicture } from './GameIconPicture.tsx';
 
 interface BootScreenProps {
   lang: Lang;
@@ -14,6 +14,8 @@ interface BootScreenProps {
   onComplete: () => void;
 }
 
+export const BOOT_ART_AVIF_SRC = `${import.meta.env.BASE_URL}assets/boot-art-1080.avif`;
+export const BOOT_ART_WEBP_SRC = `${import.meta.env.BASE_URL}assets/boot-art-1080.webp`;
 export const BOOT_ART_SRC = `${import.meta.env.BASE_URL}assets/aistudio/676219257353061.6ad8e40927ef1_58b09215.jpg`;
 
 export const BootArtBackdrop: React.FC<{
@@ -39,13 +41,19 @@ export const BootArtBackdrop: React.FC<{
         style={{ transform: 'perspective(1200px) rotateX(0deg) rotateY(0deg)' }}
       >
         {!imgFailed && (
-          <img
-            src={BOOT_ART_SRC}
-            alt={alt}
-            referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover object-center animate-boot-drift select-none"
-          />
+          <picture className="block w-full h-full">
+            <source srcSet={BOOT_ART_AVIF_SRC} type="image/avif" />
+            <source srcSet={BOOT_ART_WEBP_SRC} type="image/webp" />
+            <img
+              src={BOOT_ART_SRC}
+              alt={alt}
+              decoding="async"
+              fetchPriority="high"
+              referrerPolicy="no-referrer"
+              onError={() => setImgFailed(true)}
+              className="w-full h-full object-cover object-center animate-boot-drift select-none"
+            />
+          </picture>
         )}
       </div>
       <div className="absolute inset-0 bg-gradient-to-t from-[#080617]/80 via-[#080617]/10 to-[#080617]/30" />
@@ -171,11 +179,9 @@ export const BootScreen: React.FC<BootScreenProps> = ({
       >
         <div className="flex items-center gap-3">
           {!iconFailed && (
-            <img
-              src={gameIconImg}
+            <GameIconPicture
               alt={t.brandTitle}
-              referrerPolicy="no-referrer"
-              onError={() => setIconFailed(true)}
+              onAllFailed={() => setIconFailed(true)}
               className="w-11 h-11 sm:w-14 sm:h-14 [@media(max-height:500px)]:w-10 [@media(max-height:500px)]:h-10 rounded-2xl border-2 border-[#321E14] object-cover shadow-md shrink-0 bg-[#FAF0DC]"
             />
           )}

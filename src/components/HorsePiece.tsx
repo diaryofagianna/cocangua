@@ -1,7 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useState } from 'react';
 import { SEAT_THEMES, type SeatIndex } from '../game/boardGeometry.ts';
 import type { CharacterId } from '../game/characters.ts';
-import { getCharacterAvatar3D } from '../scene/horseAvatarSnapshots.ts';
+import {
+  getCachedAvatar3D,
+  loadCharacterAvatar3D,
+} from '../scene/avatarSnapshotClient.ts';
 
 import { I18N, type Lang } from '../i18n.ts';
 
@@ -37,10 +40,44 @@ export const HorsePiece: React.FC<HorsePieceProps> = ({
   const gradId = `horse-grad-${seat}-${horseId}`;
   const shineId = `horse-shine-${seat}-${horseId}`;
   const isFluid = size === 'fluid';
-  const avatar3dUrl = useMemo(
-    () => getCharacterAvatar3D(seat, character),
-    [seat, character]
+  const [avatar3dUrl, setAvatar3dUrl] = useState<string | null>(() =>
+    getCachedAvatar3D(seat, character)
   );
+
+  useEffect(() => {
+    const cached = getCachedAvatar3D(seat, character);
+    if (cached) {
+      setAvatar3dUrl(cached);
+      return;
+    }
+    setAvatar3dUrl(null);
+    let cancelled = false;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const triggerLoad = () => {
+      void loadCharacterAvatar3D(seat, character).then((url) => {
+        if (!cancelled && url) {
+          setAvatar3dUrl(url);
+        }
+      });
+    };
+
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(triggerLoad, { timeout: 1400 });
+      return () => {
+        cancelled = true;
+        win.cancelIdleCallback?.(idleId);
+      };
+    }
+
+    const timerId = window.setTimeout(triggerLoad, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+    };
+  }, [seat, character]);
 
   const content = (
     <div

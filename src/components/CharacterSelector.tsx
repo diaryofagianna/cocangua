@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, ChevronDown, X } from 'lucide-react';
 import { SEAT_THEMES, type SeatIndex } from '../game/boardGeometry.ts';
 import { CHARACTER_IDS, type CharacterId } from '../game/characters.ts';
 import { I18N, type Lang } from '../i18n.ts';
-import { getSeatCharacterGallery3D } from '../scene/horseAvatarSnapshots.ts';
+import { loadSeatCharacterGallery3D } from '../scene/avatarSnapshotClient.ts';
 import { HorsePiece } from './HorsePiece.tsx';
 
 // Display order matching the 4 seat tabs: MINT, CORAL, ORANGE, PURPLE
@@ -23,12 +23,26 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
   canEditSeat,
 }) => {
   const [activeTab, setActiveTab] = useState<SeatIndex | null>(null);
+  const [galleries, setGalleries] = useState<
+    Partial<Record<SeatIndex, Record<CharacterId, string>>>
+  >({});
   const t = I18N[lang];
 
-  const gallery = useMemo(() => {
-    if (activeTab === null) return null;
-    return getSeatCharacterGallery3D(activeTab);
-  }, [activeTab]);
+  const gallery = activeTab !== null ? galleries[activeTab] ?? null : null;
+
+  useEffect(() => {
+    if (activeTab === null || galleries[activeTab]) return;
+    let cancelled = false;
+    const targetSeat = activeTab;
+    void loadSeatCharacterGallery3D(targetSeat).then((loaded) => {
+      if (!cancelled && loaded) {
+        setGalleries((prev) => ({ ...prev, [targetSeat]: loaded }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, galleries]);
 
   const handleTabClick = (seat: SeatIndex) => {
     if (canEditSeat && !canEditSeat(seat)) return;

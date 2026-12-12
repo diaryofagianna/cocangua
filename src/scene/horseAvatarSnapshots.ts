@@ -4,7 +4,12 @@ import type { SeatIndex } from '../game/boardGeometry.ts';
 import { CHARACTER_IDS, type CharacterId } from '../game/characters.ts';
 import { createSceneMaterials } from './materials.ts';
 import { createHorseSharedGeometries } from './horseModel.ts';
-import { createCharacterPiece } from './zodiacModels.ts';
+import {
+  createCharacterPiece,
+  ensureAllZodiacModelsLoaded,
+  ensureCharacterModelLoaded,
+  isCharacterModelReady,
+} from './zodiacModels.ts';
 
 const avatarCache = new Map<string, string>();
 let renderDisabled = false;
@@ -19,7 +24,11 @@ function makeKey(seat: SeatIndex, character: CharacterId): string {
  */
 function renderBatch(entries: { seat: SeatIndex; character: CharacterId }[]): void {
   if (renderDisabled || typeof document === 'undefined') return;
-  const pending = entries.filter((e) => !avatarCache.has(makeKey(e.seat, e.character)));
+  const pending = entries.filter(
+    (e) =>
+      !avatarCache.has(makeKey(e.seat, e.character)) &&
+      isCharacterModelReady(e.character)
+  );
   if (pending.length === 0) return;
 
   try {
@@ -87,22 +96,31 @@ function renderBatch(entries: { seat: SeatIndex; character: CharacterId }[]): vo
   }
 }
 
-export function getCharacterAvatar3D(
+export function getCachedCharacterAvatar3D(
   seat: SeatIndex,
   character: CharacterId = 'classic'
 ): string | null {
+  return avatarCache.get(makeKey(seat, character)) ?? null;
+}
+
+export async function ensureCharacterAvatar3D(
+  seat: SeatIndex,
+  character: CharacterId = 'classic'
+): Promise<string | null> {
   const k = makeKey(seat, character);
-  if (!avatarCache.has(k) && !renderDisabled) {
-    // Batch-render all 4 seats for this character or classic to minimize WebGL contexts
-    renderBatch(([0, 1, 2, 3] as SeatIndex[]).map((s) => ({ seat: s, character })));
-  }
+  const existing = avatarCache.get(k);
+  if (existing) return existing;
+  if (renderDisabled) return null;
+  await ensureCharacterModelLoaded(character);
+  renderBatch(([0, 1, 2, 3] as SeatIndex[]).map((s) => ({ seat: s, character })));
   return avatarCache.get(k) ?? null;
 }
 
-export function getSeatCharacterGallery3D(
+export async function ensureSeatCharacterGallery3D(
   seat: SeatIndex
-): Record<CharacterId, string> | null {
+): Promise<Record<CharacterId, string> | null> {
   if (renderDisabled) return null;
+  await ensureAllZodiacModelsLoaded();
   renderBatch(CHARACTER_IDS.map((character) => ({ seat, character })));
   if (renderDisabled) return null;
   const out = {} as Record<CharacterId, string>;
@@ -112,15 +130,4 @@ export function getSeatCharacterGallery3D(
     out[ch] = url;
   }
   return out;
-}
-
-export function getHorseAvatar3DMap(): Record<SeatIndex, string> | null {
-  if (renderDisabled) return null;
-  renderBatch(([0, 1, 2, 3] as SeatIndex[]).map((seat) => ({ seat, character: 'classic' })));
-  if (renderDisabled) return null;
-  const result = {} as Record<SeatIndex, string>;
-  ([0, 1, 2, 3] as SeatIndex[]).forEach((seat) => {
-    result[seat] = avatarCache.get(makeKey(seat, 'classic')) ?? '';
-  });
-  return result;
 }

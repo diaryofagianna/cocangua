@@ -46,6 +46,32 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      chunkSizeWarningLimit: 600,
+      rolldownOptions: {
+        output: {
+          manualChunks(id: string): string | undefined {
+            if (id.includes('node_modules/three/')) {
+              return 'three-vendor';
+            }
+            if (
+              id.includes('node_modules/firebase/') ||
+              id.includes('node_modules/@firebase/')
+            ) {
+              return 'firebase-vendor';
+            }
+            if (
+              id.includes('node_modules/react/') ||
+              id.includes('node_modules/react-dom/') ||
+              id.includes('node_modules/scheduler/')
+            ) {
+              return 'react-vendor';
+            }
+            return undefined;
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

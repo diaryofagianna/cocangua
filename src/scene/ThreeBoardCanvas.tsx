@@ -24,7 +24,12 @@ import {
   createHorseSharedGeometries,
   type HorseMeshHandle,
 } from './horseModel.ts';
-import { createCharacterPiece } from './zodiacModels.ts';
+import {
+  createCharacterPiece,
+  ensureAllZodiacModelsLoaded,
+  ensureCharactersLoaded,
+  isCharacterModelReady,
+} from './zodiacModels.ts';
 import { createToyBoard } from './boardModel.ts';
 import { create3DDice } from './diceModel.ts';
 import { createCosmicVictoryDiorama } from './cosmicVictory.ts';
@@ -324,6 +329,12 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     const activeSeatChars: Record<SeatIndex, CharacterId> = {
       ...DEFAULT_SEAT_CHARACTERS,
     };
+    const builtSeatReady: Record<SeatIndex, boolean> = {
+      0: false,
+      1: false,
+      2: false,
+      3: false,
+    };
 
     const resolveDesiredCharacters = (): Record<SeatIndex, CharacterId> => {
       const { gameState: gs, seatCharacters: propChars } = latestRef.current;
@@ -338,6 +349,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     const initialChars = resolveDesiredCharacters();
     CLOCKWISE_SEATS.forEach((seat) => {
       activeSeatChars[seat] = initialChars[seat];
+      builtSeatReady[seat] = isCharacterModelReady(initialChars[seat]);
       for (let horseId = 0; horseId < 4; horseId++) {
         const key = `${seat}-${horseId}`;
         const handle = createCharacterPiece(
@@ -425,9 +437,12 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
 
     const zodiacPadGeo = new THREE.CylinderGeometry(0.42, 0.48, 0.11, 20);
     const zodiacShowcasePieces: {
+      zodiacId: CharacterId;
+      seatColor: SeatIndex;
       handle: HorseMeshHandle;
       baseAngle: number;
       pad: THREE.Mesh;
+      builtReady: boolean;
     }[] = ZODIAC_IDS.map((zodiacId, idx) => {
       const seatColor = (idx % 4) as SeatIndex;
       const baseAngle = (idx / ZODIAC_IDS.length) * Math.PI * 2;
@@ -439,6 +454,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
       pad.position.set(x, 0.92, z);
       zodiacRingGroup.add(pad);
 
+      const builtReady = isCharacterModelReady(zodiacId);
       const handle = createCharacterPiece(zodiacId, seatColor, idx, mats, horseGeos, false);
       handle.shadowMesh.visible = false;
       handle.group.position.set(x, 0.98, z);
@@ -446,7 +462,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
       handle.group.rotation.y = Math.atan2(x, z);
       zodiacRingGroup.add(handle.group);
 
-      return { handle, baseAngle, pad };
+      return { zodiacId, seatColor, handle, baseAngle, pad, builtReady };
     });
 
     showcaseMascotsGroup.add(zodiacRingGroup);
@@ -456,19 +472,60 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     cosmicHandle.setCharacters(initialChars);
     scene.add(cosmicHandle.group);
 
+    const refreshZodiacRing = () => {
+      if (disposed) return;
+      zodiacShowcasePieces.forEach((entry, idx) => {
+        if (entry.builtReady || !isCharacterModelReady(entry.zodiacId)) return;
+        const fresh = createCharacterPiece(
+          entry.zodiacId,
+          entry.seatColor,
+          idx,
+          mats,
+          horseGeos,
+          false
+        );
+        fresh.shadowMesh.visible = false;
+        fresh.group.position.copy(entry.handle.group.position);
+        fresh.group.scale.copy(entry.handle.group.scale);
+        fresh.group.rotation.copy(entry.handle.group.rotation);
+        zodiacRingGroup.remove(entry.handle.group);
+        entry.handle.dispose();
+        zodiacRingGroup.add(fresh.group);
+        entry.handle = fresh;
+        entry.builtReady = true;
+      });
+    };
+
     const syncCharacters = () => {
       const desired = resolveDesiredCharacters();
+      const missingChars = CLOCKWISE_SEATS.map((s) => desired[s]).filter(
+        (ch) => !isCharacterModelReady(ch)
+      );
+      if (missingChars.length > 0) {
+        void ensureCharactersLoaded(missingChars).then(() => {
+          if (!disposed) {
+            syncCharacters();
+            refreshZodiacRing();
+          }
+        });
+      }
+
       let swappedAny = false;
       CLOCKWISE_SEATS.forEach((seat) => {
-        if (activeSeatChars[seat] === desired[seat]) return;
-        activeSeatChars[seat] = desired[seat];
+        const targetChar = desired[seat];
+        const targetReady = isCharacterModelReady(targetChar);
+        if (activeSeatChars[seat] === targetChar && builtSeatReady[seat] === targetReady) {
+          return;
+        }
+        activeSeatChars[seat] = targetChar;
+        builtSeatReady[seat] = targetReady;
         swappedAny = true;
         for (let horseId = 0; horseId < 4; horseId++) {
           const key = `${seat}-${horseId}`;
           const oldHandle = horsesMap.get(key);
           const track = animTracks.get(key);
           const freshHandle = createCharacterPiece(
-            desired[seat],
+            targetChar,
             seat,
             horseId,
             mats,
@@ -502,6 +559,19 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
       }
     };
     syncCharactersRef.current = syncCharacters;
+
+    // Preload active 4 seat characters first, then remaining 12-zodiac ring modules asynchronously
+    void ensureCharactersLoaded(Object.values(initialChars)).then(() => {
+      if (!disposed) {
+        syncCharacters();
+        refreshZodiacRing();
+      }
+      void ensureAllZodiacModelsLoaded().then(() => {
+        if (!disposed) {
+          refreshZodiacRing();
+        }
+      });
+    });
 
     // Kick impact VFX pool (shockwave ring + bursting sparkle particles)
     const kickVfxGroup = new THREE.Group();
@@ -1318,3 +1388,5 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     />
   );
 };
+
+export default ThreeBoardCanvas;

@@ -3,7 +3,10 @@ import { SEAT_THEMES, type SeatIndex } from '../game/boardGeometry.ts';
 import { DEFAULT_SEAT_CHARACTERS, type CharacterId } from '../game/characters.ts';
 import type { SceneMaterialLibrary } from './materials.ts';
 import { type HorseMeshHandle, type HorseSharedGeometries } from './horseModel.ts';
-import { createCharacterPiece } from './zodiacModels.ts';
+import {
+  createCharacterPiece,
+  isCharacterModelReady,
+} from './zodiacModels.ts';
 import { createGoatMascot, type GoatMascotHandle } from './goatMascotModel.ts';
 
 export interface CosmicVictoryHandle {
@@ -158,6 +161,12 @@ export function createCosmicVictoryDiorama(
   // 3. All 4 Cute Team Figurines flying around Earth + Hero Nervous Goat mascot celebrating!
   const orbitSeats: SeatIndex[] = [3, 0, 1, 2];
   const currentChars: Record<SeatIndex, CharacterId> = { ...DEFAULT_SEAT_CHARACTERS };
+  const builtReady: Record<SeatIndex, boolean> = {
+    0: isCharacterModelReady(currentChars[0]),
+    1: isCharacterModelReady(currentChars[1]),
+    2: isCharacterModelReady(currentChars[2]),
+    3: isCharacterModelReady(currentChars[3]),
+  };
   let orbitHorses: HorseMeshHandle[] = orbitSeats.map((seat, idx) => {
     const h = createCharacterPiece(currentChars[seat], seat, idx, mats, horseGeos, false);
     h.shadowMesh.visible = false;
@@ -168,8 +177,10 @@ export function createCosmicVictoryDiorama(
   const setCharacters = (nextChars: Record<SeatIndex, CharacterId>) => {
     orbitSeats.forEach((seat, idx) => {
       const targetChar = nextChars[seat] ?? 'classic';
-      if (currentChars[seat] === targetChar) return;
+      const targetReady = isCharacterModelReady(targetChar);
+      if (currentChars[seat] === targetChar && builtReady[seat] === targetReady) return;
       currentChars[seat] = targetChar;
+      builtReady[seat] = targetReady;
       const old = orbitHorses[idx];
       group.remove(old.group);
       old.dispose();

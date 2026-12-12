@@ -1,17 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  BookOpen,
-  Check,
-  Compass,
-  Copy,
-  Dices,
-  History,
-  MessageSquare,
-  Pause,
-  Send,
-  Volume2,
-  VolumeX,
-} from 'lucide-react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CLOCKWISE_SEATS, SEAT_THEMES, type SeatIndex } from './game/boardGeometry.ts';
 import {
   readStoredCharacters,
@@ -29,12 +16,6 @@ import {
   type MatchMode,
   type PlayerProfile,
 } from './game/playerProfile.ts';
-import { signInWithGoogle, signOutUser, subscribeAuthState } from './firebase.ts';
-import {
-  recordCloudMatchResult,
-  saveCloudProfilePreferences,
-  syncUserProfileOnLogin,
-} from './services/recordsService.ts';
 import {
   applyMove,
   applyRoll,
@@ -54,7 +35,7 @@ import type {
   RoomSnapshot,
   ServerToClientMessage,
 } from './game/protocol.ts';
-import { ThreeBoardCanvas, type SceneMode } from './scene/ThreeBoardCanvas.tsx';
+import type { SceneMode } from './scene/ThreeBoardCanvas.tsx';
 import {
   COLD_START_BUDGET_MS,
   WAKING_NOTICE_DELAY_MS,
@@ -67,26 +48,47 @@ import {
 } from './game/onlineConnect.ts';
 import {
   extractRoomCode,
-  ScreenOverlays,
   type PreGameScreen,
-} from './components/ScreenOverlays.tsx';
-import { HorsePiece } from './components/HorsePiece.tsx';
-import { DieFace } from './components/DiceTray.tsx';
-import { RulesModal } from './components/RulesModal.tsx';
-import { RecordsModal, type RecordsTab } from './components/RecordsModal.tsx';
-import { PauseModal, VictoryModal } from './components/GameModals.tsx';
-import { LanguageSwitcher } from './components/LanguageSwitcher.tsx';
+} from './components/screens/roomCode.ts';
+import type { RecordsTab } from './components/RecordsModal.tsx';
 import { BootArtBackdrop, BootScreen } from './components/BootScreen.tsx';
 import { soundFx } from './utils/sound.ts';
 import {
   I18N,
   LANG_OPTIONS,
   createLocalizedPlayers,
-  formatGameLog,
   readStoredLang,
   writeStoredLang,
   type Lang,
 } from './i18n.ts';
+
+const LazyThreeBoardCanvas = lazy(() => import('./scene/ThreeBoardCanvas.tsx'));
+const LazyScreenOverlays = lazy(() =>
+  import('./components/ScreenOverlays.tsx').then((m) => ({
+    default: m.ScreenOverlays,
+  }))
+);
+const LazyPlayingHud = lazy(() => import('./components/PlayingHud.tsx'));
+const LazyRulesModal = lazy(() =>
+  import('./components/RulesModal.tsx').then((m) => ({
+    default: m.RulesModal,
+  }))
+);
+const LazyRecordsModal = lazy(() =>
+  import('./components/RecordsModal.tsx').then((m) => ({
+    default: m.RecordsModal,
+  }))
+);
+const LazyPauseModal = lazy(() =>
+  import('./components/GameModals.tsx').then((m) => ({
+    default: m.PauseModal,
+  }))
+);
+const LazyVictoryModal = lazy(() =>
+  import('./components/GameModals.tsx').then((m) => ({
+    default: m.VictoryModal,
+  }))
+);
 
 type AppScreen = 'PREGAME' | 'PLAYING' | 'PAUSED';
 
@@ -407,6 +409,22 @@ export default function App() {
     if (roomParam && ONLINE_ENABLED) return false;
     return true;
   });
+  const [shouldMountScene, setShouldMountScene] = useState(() => !showBootScreen);
+
+  useEffect(() => {
+    if (shouldMountScene) return;
+    const rafId = window.requestAnimationFrame(() => {
+      setShouldMountScene(true);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [shouldMountScene]);
+
+  useEffect(() => {
+    if (sceneReady || bootLeaving) {
+      void import('./components/ScreenOverlays.tsx');
+      void import('./components/screens/HomeScreen.tsx');
+    }
+  }, [sceneReady, bootLeaving]);
 
   const [sameOriginHealthy, setSameOriginHealthy] = useState<boolean | null>(() => {
     if (typeof window === 'undefined' || import.meta.env.BASE_URL !== '/') return false;
@@ -591,32 +609,53 @@ export default function App() {
     document.title = I18N[lang].docTitle;
   }, [lang]);
 
-  // Subscribe to Firebase Auth state & sync player profile on sign-in
+  // Subscribe to Firebase Auth state lazily after initial paint & sync player profile on sign-in
   const seatCharMainRef = useRef<CharacterId>(seatCharacters[3]);
   seatCharMainRef.current = seatCharacters[3];
   useEffect(() => {
-    const unsubscribe = subscribeAuthState((user) => {
-      setFirebaseUser(user);
-      setAuthReady(true);
-      if (!user) return;
-      void syncUserProfileOnLogin(user, readPlayerProfile(), seatCharMainRef.current)
-        .then((cloudProf) => {
-          setPlayerProfile({
-            displayName: cloudProf.displayName,
-            botDifficulty: cloudProf.botDifficulty,
-            gamesPlayed: cloudProf.gamesPlayed,
-            wins: cloudProf.wins,
-            kicks: cloudProf.kicks,
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
+
+    const startAuth = () => {
+      void import('./firebase.ts')
+        .then(({ subscribeAuthState }) => {
+          if (cancelled) return;
+          unsubscribe = subscribeAuthState((user) => {
+            setFirebaseUser(user);
+            setAuthReady(true);
+            if (!user) return;
+            void import('./services/recordsService.ts')
+              .then(({ syncUserProfileOnLogin }) =>
+                syncUserProfileOnLogin(user, readPlayerProfile(), seatCharMainRef.current)
+              )
+              .then((cloudProf) => {
+                setPlayerProfile({
+                  displayName: cloudProf.displayName,
+                  botDifficulty: cloudProf.botDifficulty,
+                  gamesPlayed: cloudProf.gamesPlayed,
+                  wins: cloudProf.wins,
+                  kicks: cloudProf.kicks,
+                });
+                if (cloudProf.displayName) {
+                  setPlayerName(cloudProf.displayName);
+                }
+              })
+              .catch(() => {
+                // Ignore transient offline sync error; local profile remains available
+              });
           });
-          if (cloudProf.displayName) {
-            setPlayerName(cloudProf.displayName);
-          }
         })
         .catch(() => {
-          // Ignore transient offline sync error; local profile remains available
+          if (!cancelled) setAuthReady(true);
         });
-    });
-    return unsubscribe;
+    };
+
+    const timerId = window.setTimeout(startAuth, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+      unsubscribe?.();
+    };
   }, []);
 
   // Record career match outcome & match history once per completed match
@@ -667,9 +706,11 @@ export default function App() {
       setLocalHistory(updatedLocal);
 
       if (firebaseUser && !isOnline) {
-        void recordCloudMatchResult(firebaseUser, entry).catch(() => {
-          // Keep local match history if offline or permission unavailable
-        });
+        void import('./services/recordsService.ts')
+          .then(({ recordCloudMatchResult }) => recordCloudMatchResult(firebaseUser, entry))
+          .catch(() => {
+            // Keep local match history if offline or permission unavailable
+          });
       }
     }
   }, [
@@ -2386,670 +2427,309 @@ export default function App() {
         />
       )}
 
-      {/* Full-Viewport 3D Toy Tabletop & Cosmic Victory Canvas */}
+      {/* Full-Viewport 3D Toy Tabletop & Cosmic Victory Canvas (lazy-loaded after first paint) */}
       <div
         className={`absolute inset-0 ${
           showBootScreen && !bootLeaving ? 'z-10 pointer-events-none' : 'z-0'
         }`}
       >
-        <ThreeBoardCanvas
-          lang={lang}
-          sceneMode={sceneMode}
-          gameState={activeGameState}
-          seatCharacters={activeSeatCharacters}
-          legalMoves={legalMoves}
-          canHumanAct={canHumanAct}
-          selectedHorse={selectedHorse}
-          selectedDieFilter={selectedDieFilter}
-          rollSignal={rollSignal}
-          cameraResetSignal={cameraResetSignal}
-          onRollDice={handleRoll}
-          onSelectHorse={handleSelectHorse}
-          onExecuteMove={handleExecuteMove}
-          onTapSleepyGoat={() => {
-            if (
-              screenRef.current !== 'PREGAME' ||
-              preGameScreenRef.current !== 'HOME' ||
-              roomRef.current
-            ) {
-              return;
+        {shouldMountScene && (
+          <Suspense
+            fallback={
+              <div
+                className={`w-full h-full ${
+                  showBootScreen ? 'bg-transparent' : 'bg-[#AA6048]'
+                }`}
+              />
             }
-            if (goatEnterTimerRef.current !== null) return;
-            goatEnterTimerRef.current = window.setTimeout(() => {
-              goatEnterTimerRef.current = null;
-              if (
-                screenRef.current === 'PREGAME' &&
-                preGameScreenRef.current === 'HOME' &&
-                !roomRef.current
-              ) {
-                handleStartVsAiOrQuick();
-              }
-            }, 260);
-          }}
-          onSceneReady={() => setSceneReady(true)}
-        />
+          >
+            <LazyThreeBoardCanvas
+              lang={lang}
+              sceneMode={sceneMode}
+              gameState={activeGameState}
+              seatCharacters={activeSeatCharacters}
+              legalMoves={legalMoves}
+              canHumanAct={canHumanAct}
+              selectedHorse={selectedHorse}
+              selectedDieFilter={selectedDieFilter}
+              rollSignal={rollSignal}
+              cameraResetSignal={cameraResetSignal}
+              onRollDice={handleRoll}
+              onSelectHorse={handleSelectHorse}
+              onExecuteMove={handleExecuteMove}
+              onTapSleepyGoat={() => {
+                if (
+                  screenRef.current !== 'PREGAME' ||
+                  preGameScreenRef.current !== 'HOME' ||
+                  roomRef.current
+                ) {
+                  return;
+                }
+                if (goatEnterTimerRef.current !== null) return;
+                goatEnterTimerRef.current = window.setTimeout(() => {
+                  goatEnterTimerRef.current = null;
+                  if (
+                    screenRef.current === 'PREGAME' &&
+                    preGameScreenRef.current === 'HOME' &&
+                    !roomRef.current
+                  ) {
+                    handleStartVsAiOrQuick();
+                  }
+                }, 260);
+              }}
+              onSceneReady={() => setSceneReady(true)}
+            />
+          </Suspense>
+        )}
       </div>
 
       {/* SCREENS 01, 02, 03 — Home, Game Mode, Local Setup, Online Entry, Lobby */}
       {screen === 'PREGAME' && (!showBootScreen || bootLeaving) && (
-        <ScreenOverlays
-          lang={lang}
-          onChangeLang={handleChangeLang}
-          preGameScreen={preGameScreen}
-          onNavigate={(nextScreen) => {
-            setOnlineError(null);
-            if (nextScreen !== 'ONLINE_ENTRY' && nextScreen !== 'LOBBY') {
-              wsAttemptTokenRef.current += 1;
-              pendingActionRef.current = null;
-              clearWsTimers();
-              setWsConnecting(false);
+        <Suspense fallback={null}>
+          <LazyScreenOverlays
+            lang={lang}
+            onChangeLang={handleChangeLang}
+            preGameScreen={preGameScreen}
+            onNavigate={(nextScreen) => {
+              setOnlineError(null);
+              if (nextScreen !== 'ONLINE_ENTRY' && nextScreen !== 'LOBBY') {
+                wsAttemptTokenRef.current += 1;
+                pendingActionRef.current = null;
+                clearWsTimers();
+                setWsConnecting(false);
+              }
+              if (nextScreen === 'HOME' && !room) {
+                updateRoomUrlParam(null);
+              }
+              setPreGameScreen(nextScreen);
+            }}
+            seatCharacters={seatCharacters}
+            onChangeSeatCharacter={handleChangeSeatCharacter}
+            localPlayers={localPlayers}
+            onUpdateLocalPlayer={(seat, patch) =>
+              setLocalPlayers((prev) => ({
+                ...prev,
+                [seat]: { ...prev[seat], ...patch, seat },
+              }))
             }
-            if (nextScreen === 'HOME' && !room) {
-              updateRoomUrlParam(null);
+            localDiceMode={localDiceMode}
+            onChangeLocalDiceMode={setLocalDiceMode}
+            botDifficulty={playerProfile.botDifficulty}
+            onChangeBotDifficulty={handleChangeBotDifficulty}
+            playerProfile={playerProfile}
+            onStartQuickPlay={handleStartVsAiOrQuick}
+            onStartVsAi={handleStartVsAiOrQuick}
+            onStartLocalCustom={handleStartLocalCustom}
+            onOpenRules={() => setRulesOpen(true)}
+            onOpenRecords={(tab = 'PROFILE') => {
+              setRecordsTab(tab);
+              setRecordsOpen(true);
+            }}
+            muted={muted}
+            onToggleMute={toggleMute}
+            playerName={playerName}
+            onChangePlayerName={handleChangePlayerName}
+            joinCodeInput={joinCodeInput}
+            onChangeJoinCodeInput={setJoinCodeInput}
+            room={room}
+            myClientId={clientId}
+            mySeat={mySeat}
+            onlineError={onlineError}
+            wsConnecting={wsConnecting}
+            serverWaking={serverWaking}
+            onlineEnabled={ONLINE_ENABLED}
+            apiBaseUrl={sameOriginHealthy === true ? '' : CONFIGURED_API_BASE_URL}
+            resumableRoomCode={resumableRoomCode}
+            onResumeSavedRoom={(code) => {
+              if (document.activeElement instanceof HTMLElement) {
+                document.activeElement.blur();
+              }
+              ensureWsAndSend({
+                type: 'room:join',
+                roomCode: code,
+                playerName: playerName || t.defaultOnlinePlayer,
+                clientId,
+              });
+            }}
+            onClearResumableRoom={(code) => {
+              removeRoomCredentials(code);
+              clearRoomTabPing(code);
+              setResumableRoomCode(getMostRecentResumableRoomCode());
+            }}
+            onCreateRoom={() => {
+              if (document.activeElement instanceof HTMLElement) {
+                document.activeElement.blur();
+              }
+              ensureWsAndSend({
+                type: 'room:create',
+                playerName: playerName || t.defaultOnlinePlayer,
+                diceMode: localDiceMode,
+                clientId,
+                seatCharacters,
+                requestId: createCreateRoomRequestId(),
+              });
+            }}
+            onJoinRoom={() => {
+              if (document.activeElement instanceof HTMLElement) {
+                document.activeElement.blur();
+              }
+              const parsedCode = extractRoomCode(joinCodeInput);
+              if (!parsedCode) return;
+              if (parsedCode !== joinCodeInput) {
+                setJoinCodeInput(parsedCode);
+              }
+              ensureWsAndSend({
+                type: 'room:join',
+                roomCode: parsedCode,
+                playerName: playerName || t.defaultOnlinePlayer,
+                clientId,
+              });
+            }}
+            onLeaveRoom={handleQuitToTitle}
+            onClaimSeat={(targetSeat) =>
+              sendWs({ type: 'room:claim_seat', targetSeat })
             }
-            setPreGameScreen(nextScreen);
-          }}
-          seatCharacters={seatCharacters}
-          onChangeSeatCharacter={handleChangeSeatCharacter}
-          localPlayers={localPlayers}
-          onUpdateLocalPlayer={(seat, patch) =>
-            setLocalPlayers((prev) => ({
-              ...prev,
-              [seat]: { ...prev[seat], ...patch, seat },
-            }))
-          }
-          localDiceMode={localDiceMode}
-          onChangeLocalDiceMode={setLocalDiceMode}
-          botDifficulty={playerProfile.botDifficulty}
-          onChangeBotDifficulty={handleChangeBotDifficulty}
-          playerProfile={playerProfile}
-          onStartQuickPlay={handleStartVsAiOrQuick}
-          onStartVsAi={handleStartVsAiOrQuick}
-          onStartLocalCustom={handleStartLocalCustom}
-          onOpenRules={() => setRulesOpen(true)}
-          onOpenRecords={(tab = 'PROFILE') => {
-            setRecordsTab(tab);
-            setRecordsOpen(true);
-          }}
-          muted={muted}
-          onToggleMute={toggleMute}
-          playerName={playerName}
-          onChangePlayerName={handleChangePlayerName}
-          joinCodeInput={joinCodeInput}
-          onChangeJoinCodeInput={setJoinCodeInput}
-          room={room}
-          myClientId={clientId}
-          mySeat={mySeat}
-          onlineError={onlineError}
-          wsConnecting={wsConnecting}
-          serverWaking={serverWaking}
-          onlineEnabled={ONLINE_ENABLED}
-          apiBaseUrl={sameOriginHealthy === true ? '' : CONFIGURED_API_BASE_URL}
-          resumableRoomCode={resumableRoomCode}
-          onResumeSavedRoom={(code) => {
-            if (document.activeElement instanceof HTMLElement) {
-              document.activeElement.blur();
+            onConfigureRoomSeat={(seat, control) =>
+              sendWs({ type: 'room:configure_seat', seat, control })
             }
-            ensureWsAndSend({
-              type: 'room:join',
-              roomCode: code,
-              playerName: playerName || t.defaultOnlinePlayer,
-              clientId,
-            });
-          }}
-          onClearResumableRoom={(code) => {
-            removeRoomCredentials(code);
-            clearRoomTabPing(code);
-            setResumableRoomCode(getMostRecentResumableRoomCode());
-          }}
-          onCreateRoom={() => {
-            if (document.activeElement instanceof HTMLElement) {
-              document.activeElement.blur();
+            onSetRoomSeatCharacter={(seat, character) => {
+              soundFx.playSelect();
+              sendWs({ type: 'room:set_seat_character', seat, character });
+            }}
+            onSetRoomDiceMode={(diceMode) =>
+              sendWs({ type: 'room:set_dice_mode', diceMode })
             }
-            ensureWsAndSend({
-              type: 'room:create',
-              playerName: playerName || t.defaultOnlinePlayer,
-              diceMode: localDiceMode,
-              clientId,
-              seatCharacters,
-              requestId: createCreateRoomRequestId(),
-            });
-          }}
-          onJoinRoom={() => {
-            if (document.activeElement instanceof HTMLElement) {
-              document.activeElement.blur();
-            }
-            const parsedCode = extractRoomCode(joinCodeInput);
-            if (!parsedCode) return;
-            if (parsedCode !== joinCodeInput) {
-              setJoinCodeInput(parsedCode);
-            }
-            ensureWsAndSend({
-              type: 'room:join',
-              roomCode: parsedCode,
-              playerName: playerName || t.defaultOnlinePlayer,
-              clientId,
-            });
-          }}
-          onLeaveRoom={handleQuitToTitle}
-          onClaimSeat={(targetSeat) =>
-            sendWs({ type: 'room:claim_seat', targetSeat })
-          }
-          onConfigureRoomSeat={(seat, control) =>
-            sendWs({ type: 'room:configure_seat', seat, control })
-          }
-          onSetRoomSeatCharacter={(seat, character) => {
-            soundFx.playSelect();
-            sendWs({ type: 'room:set_seat_character', seat, character });
-          }}
-          onSetRoomDiceMode={(diceMode) =>
-            sendWs({ type: 'room:set_dice_mode', diceMode })
-          }
-          onStartOnline={() => sendWs({ type: 'room:start' })}
-        />
+            onStartOnline={() => sendWs({ type: 'room:start' })}
+          />
+        </Suspense>
       )}
 
       {/* SCREEN 04 — Pure 3D Tabletop HUD */}
       {screen !== 'PREGAME' && activeGameState.phase !== 'GAME_OVER' && (
-        <div className="absolute inset-0 z-10 pointer-events-none flex flex-col justify-between safe-hud">
-          {/* Top HUD Bar */}
-          <header className="flex flex-col gap-1.5 sm:gap-2 [@media(max-height:500px)]:gap-1">
-            <div className="flex items-center justify-between gap-2">
-              {/* Active Turn Banner */}
-              <div
-                className="pointer-events-auto flex-1 sm:flex-initial flex items-center gap-2 sm:gap-2.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-2xl bg-[#FAF0DC] border-2 shadow-lg min-w-0"
-                style={{ borderColor: currentTheme.primary }}
-              >
-                <div
-                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center shrink-0 border border-[#321E14]/15"
-                  style={{ backgroundColor: currentTheme.light }}
-                >
-                  <HorsePiece
-                    seat={activeGameState.currentSeat}
-                    horseId={0}
-                    character={currentPlayer.character ?? activeSeatCharacters[activeGameState.currentSeat]}
-                    size={26}
-                    lang={lang}
-                  />
-                </div>
-                <div className="min-w-0 flex-1 sm:flex-initial">
-                  <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wide text-[#5B4435] min-w-0">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: currentTheme.primary }}
-                      aria-hidden="true"
-                    />
-                    <span className="whitespace-nowrap">{t.turnLabel(activeGameState.stats.turns)}</span>
-                    {activeGameState.grantedBonusRoll && (
-                      <span className="px-1.5 py-0.5 rounded bg-[#FAB4B4]/55 text-[#321E14] text-[10px] font-extrabold whitespace-nowrap">
-                        {t.bonusRollBadge}
-                      </span>
-                    )}
-                  </div>
-                  <div className="font-display text-xs sm:text-base font-extrabold text-[#321E14] truncate max-w-full sm:max-w-[200px]">
-                    {currentPlayer.name}
-                    {isOnline && mySeat === activeGameState.currentSeat ? ` ${t.youTag}` : ''}
-                  </div>
-                </div>
-
-                {isOnline && room && (
-                  <div className="hidden sm:flex items-center gap-1.5 pl-2.5 ml-1 border-l border-[#321E14]/20 shrink-0">
-                    <span className="font-mono text-xs font-extrabold text-[#321E14] whitespace-nowrap">
-                      {room.roomCode}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleCopyRoomLink}
-                      className="h-8 px-2.5 rounded-lg bg-[#C3DCCA] border border-[#321E14]/30 text-[#321E14] text-xs font-bold inline-flex items-center gap-1 hover:bg-[#B2D3BC] cursor-pointer whitespace-nowrap"
-                    >
-                      {copiedRoomLink ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" />
-                          {t.copiedShort}
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" />
-                          {t.inviteShort}
-                        </>
-                      )}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Desktop 4-Seat Compact Roster Strip */}
-              <div className="hidden lg:flex items-center gap-2 pointer-events-auto">
-                {CLOCKWISE_SEATS.map((seat) => {
-                  const player = activeGameState.players[seat];
-                  if (player.control === 'off') return null;
-                  const theme = SEAT_THEMES[seat];
-                  const isActive = activeGameState.currentSeat === seat;
-                  const finCount = activeGameState.horses[seat].filter(
-                    (h) => h.zone === 'FINISH' && h.progress >= 3
-                  ).length;
-
-                  return (
-                    <div
-                      key={seat}
-                      className={`px-3 py-1.5 rounded-2xl border-2 flex items-center gap-2 bg-[#FAF0DC] shadow-md transition-transform ${
-                        isActive ? 'scale-[1.03]' : 'opacity-85'
-                      }`}
-                      style={{
-                        borderColor: isActive ? theme.primary : '#321E14',
-                      }}
-                    >
-                      <HorsePiece
-                        seat={seat}
-                        horseId={0}
-                        character={player.character ?? activeSeatCharacters[seat]}
-                        size={24}
-                        lang={lang}
-                      />
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-[#321E14] max-w-[96px] truncate">
-                          {player.name}
-                        </div>
-                        <div className="text-[11px] font-semibold text-[#5B4435] flex items-center gap-1 whitespace-nowrap">
-                          {isActive ? (
-                            <span style={{ color: theme.dark }} className="font-extrabold">
-                              {t.playingStatus}
-                            </span>
-                          ) : (
-                            <span>{t.seatNames[seat]}</span>
-                          )}
-                          <span>·</span>
-                          <span className="font-mono tabular-nums font-bold text-[#321E14]">
-                            {finCount}/4
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Right Utility Buttons (>=44px mobile touch targets) */}
-              <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
-                <div className="hidden md:block">
-                  <LanguageSwitcher lang={lang} onChange={handleChangeLang} compact />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setLogOpen((o) => !o)}
-                  aria-label={t.matchLogButton}
-                  title={t.matchLogTitle}
-                  className={`w-10 h-10 sm:w-11 sm:h-11 rounded-2xl border flex items-center justify-center shadow-md transition-colors cursor-pointer ${
-                    logOpen
-                      ? 'bg-[#321E14] border-[#321E14] text-[#FAF0DC]'
-                      : 'bg-[#FAF0DC] border-[#321E14]/35 text-[#321E14] hover:bg-[#FAD282]'
-                  }`}
-                >
-                  <History className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCameraResetSignal((n) => n + 1)}
-                  aria-label={t.resetCameraTitle}
-                  title={t.resetCameraTitle}
-                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
-                >
-                  <Compass className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRulesOpen(true)}
-                  aria-label={t.rulesButton}
-                  title={t.rulesButton}
-                  className="hidden sm:flex w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
-                >
-                  <BookOpen className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={toggleMute}
-                  aria-label={muted ? t.muteOn : t.muteOff}
-                  title={muted ? `${t.muteOn} (M)` : `${t.muteOff} (M)`}
-                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
-                >
-                  {muted ? (
-                    <VolumeX className="w-4 h-4" />
-                  ) : (
-                    <Volume2 className="w-4 h-4" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setScreen('PAUSED')}
-                  aria-label={t.pauseTitle}
-                  title={t.pauseTitle}
-                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/35 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer"
-                >
-                  <Pause className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Mobile / Tablet Compact 4-Seat Strip */}
-            <div className="grid grid-cols-4 lg:hidden gap-1 pointer-events-auto">
-              {CLOCKWISE_SEATS.map((seat) => {
-                const player = activeGameState.players[seat];
-                const theme = SEAT_THEMES[seat];
-                if (player.control === 'off') {
-                  return (
-                    <div
-                      key={seat}
-                      className="px-1.5 py-1 [@media(max-height:500px)]:py-0.5 rounded-xl border border-[#321E14]/25 bg-[#FAF0DC]/70 text-[10px] font-semibold text-[#5B4435] text-center truncate opacity-60"
-                    >
-                      {t.closedSeat}
-                    </div>
-                  );
-                }
-                const isActive = activeGameState.currentSeat === seat;
-                const finCount = activeGameState.horses[seat].filter(
-                  (h) => h.zone === 'FINISH' && h.progress >= 3
-                ).length;
-
-                return (
-                  <div
-                    key={seat}
-                    className={`px-1.5 py-1 [@media(max-height:500px)]:py-0.5 rounded-xl border-2 bg-[#FAF0DC] flex items-center justify-center gap-1 shadow-sm min-w-0 ${
-                      isActive ? 'ring-1 ring-[#321E14]/20' : 'opacity-80'
-                    }`}
-                    style={{
-                      borderColor: isActive ? theme.primary : '#321E14',
-                    }}
-                  >
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: theme.primary }}
-                      aria-hidden="true"
-                    />
-                    <span className="text-[10px] font-bold text-[#321E14] whitespace-nowrap truncate">
-                      {t.seatShortNames[seat]}
-                    </span>
-                    <span className="font-mono text-[10px] font-extrabold text-[#5B4435] tabular-nums shrink-0">
-                      {finCount}/4
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-
-            {isOnline && room && (
-              <div className="flex sm:hidden justify-between items-center gap-2 pointer-events-auto">
-                <button
-                  type="button"
-                  onClick={handleCopyRoomLink}
-                  className="px-3 py-1 rounded-xl bg-[#FAF0DC] border border-[#321E14]/35 text-[11px] font-mono font-extrabold text-[#321E14] cursor-pointer whitespace-nowrap shadow-sm"
-                >
-                  {copiedRoomLink ? t.copiedInvite : t.roomInviteMobile(room.roomCode)}
-                </button>
-              </div>
-            )}
-
-            {wsReconnecting && (
-              <div className="pointer-events-auto self-center px-3.5 py-1.5 rounded-full bg-[#FAB4B4] border border-[#321E14] text-xs font-bold text-[#321E14] shadow-md">
-                {t.reconnectingBanner}
-              </div>
-            )}
-          </header>
-
-          {/* Bottom Interactive Action Bar + Optional Popover Drawers */}
-          <div className="flex flex-col items-center gap-2 pb-0.5">
-            {logOpen && (
-              <div className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] bg-[#FAF0DC]/96 border-2 border-[#321E14] rounded-2xl p-3 shadow-xl space-y-1.5">
-                <div className="flex items-center justify-between pb-1.5 border-b border-[#321E14]/15">
-                  <span className="font-display text-xs font-extrabold uppercase tracking-wide text-[#321E14]">
-                    {t.matchLogTitle}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setRulesOpen(true)}
-                    className="sm:hidden text-xs font-bold text-[#F15F57] cursor-pointer"
-                  >
-                    {t.rulesButton}
-                  </button>
-                </div>
-                <div className="max-h-[min(9rem,24dvh)] overflow-y-auto custom-scrollbar space-y-1.5 text-xs text-[#321E14] pr-1.5">
-                  {activeGameState.logs.slice(0, 12).map((entry) => (
-                    <div key={entry.id} className="flex items-start gap-2">
-                      <span
-                        className="w-2 h-2 rounded-full mt-1.5 shrink-0"
-                        style={{ backgroundColor: SEAT_THEMES[entry.seat].primary }}
-                        aria-hidden="true"
-                      />
-                      <span className="leading-snug">{formatGameLog(lang, entry)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {isOnline && room && chatOpen && (
-              <div className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] max-h-[min(15rem,44dvh)] overflow-y-auto custom-scrollbar bg-[#FAF0DC] border-2 border-[#321E14] rounded-2xl p-3 shadow-xl space-y-2">
-                <div className="flex flex-wrap gap-1.5">
-                  {t.quickReactions.map((phrase) => (
-                    <button
-                      key={phrase}
-                      type="button"
-                      onClick={() => handleSendChat(phrase)}
-                      className="px-2.5 py-1.5 rounded-xl bg-[#FAD282] text-xs font-bold text-[#321E14] hover:bg-[#F5C569] cursor-pointer whitespace-nowrap"
-                    >
-                      {phrase}
-                    </button>
-                  ))}
-                </div>
-                {room.chat.length > 0 && (
-                  <div className="max-h-[min(6rem,20dvh)] overflow-y-auto custom-scrollbar space-y-1 text-xs text-[#321E14] pr-1.5">
-                    {room.chat.slice(-6).map((msg) => (
-                      <div key={msg.id}>
-                        <strong>{msg.sender}:</strong> {msg.text}
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    handleSendChat(chatInput);
-                  }}
-                  className="flex gap-1.5"
-                >
-                  <input
-                    type="text"
-                    value={chatInput}
-                    maxLength={120}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    placeholder={t.chatPlaceholder}
-                    aria-label={t.chatPlaceholder}
-                    className="flex-1 min-w-0 h-11 px-3 rounded-xl border border-[#321E14]/35 bg-[#FFF9ED] text-base sm:text-xs font-medium text-[#321E14] focus:outline-none focus:border-[#321E14]"
-                  />
-                  <button
-                    type="submit"
-                    aria-label={t.chatSendAria}
-                    className="w-11 h-11 rounded-xl bg-[#321E14] text-[#FAF0DC] flex items-center justify-center hover:bg-[#462B1D] cursor-pointer shrink-0"
-                  >
-                    <Send className="w-4 h-4" />
-                  </button>
-                </form>
-              </div>
-            )}
-
-            <div className="flex items-center justify-center gap-1.5 sm:gap-2 max-w-full">
-              {/* Compact Tactile Dice + Roll Button + Whisper Prompt */}
-              <div className="pointer-events-auto inline-flex items-center gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-2xl bg-[#FAF0DC]/95 border-2 border-[#321E14]/45 text-xs sm:text-sm font-bold text-[#321E14] shadow-lg min-w-0 max-w-full">
-                {/* Interactive Dice Faces */}
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {(showTwoDice
-                    ? activeGameState.lastDice.slice(0, 2)
-                    : activeGameState.lastDice.slice(0, 1)
-                  ).map((val, idx) => {
-                    const isRemaining =
-                      activeGameState.phase === 'MOVE' &&
-                      activeGameState.remainingDice.some(
-                        (rem, rIdx) => rem === val && (rIdx === idx || activeGameState.remainingDice.length === 1)
-                      );
-                    const canFilter =
-                      canHumanAct &&
-                      activeGameState.phase === 'MOVE' &&
-                      activeGameState.remainingDice.length === 2 &&
-                      activeGameState.remainingDice[0] !== activeGameState.remainingDice[1];
-                    const remIdx = canFilter
-                      ? activeGameState.remainingDice.indexOf(val)
-                      : -1;
-                    const isUsed = activeGameState.phase === 'MOVE' && !isRemaining;
-
-                    return (
-                      <DieFace
-                        key={idx}
-                        compact
-                        value={val}
-                        rolling={rollingAnim}
-                        used={isUsed}
-                        active={remIdx >= 0 && selectedDieFilter === remIdx}
-                        onClick={
-                          canFilter && remIdx >= 0
-                            ? () =>
-                                setSelectedDieFilter((prev) =>
-                                  prev === remIdx ? null : remIdx
-                                )
-                            : canHumanAct && activeGameState.phase === 'ROLL'
-                              ? handleRoll
-                              : undefined
-                        }
-                        label={
-                          canFilter
-                            ? t.dieFilterTitle(val)
-                            : canHumanAct && activeGameState.phase === 'ROLL'
-                              ? t.rollDiceBtn
-                              : undefined
-                        }
-                      />
-                    );
-                  })}
-                </div>
-
-                {canHumanAct && activeGameState.phase === 'ROLL' ? (
-                  <button
-                    type="button"
-                    onClick={handleRoll}
-                    disabled={rollingAnim}
-                    className="h-10 px-3.5 rounded-xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 hover:bg-[#DF4E46] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Dices className="w-4 h-4 shrink-0" />
-                    {t.rollDiceBtn}
-                  </button>
-                ) : (
-                  <span className="truncate flex-1 min-w-0 sm:flex-initial">
-                    {canHumanAct && activeGameState.phase === 'MOVE'
-                      ? selectedHorse
-                        ? t.promptChooseCell
-                        : t.promptPickHorse(activeGameState.remainingDice.join(' & '))
-                      : activeGameState.phase === 'NO_MOVES'
-                        ? t.promptNoMoves
-                        : currentPlayer.control === 'bot'
-                          ? t.promptBotThinking(currentPlayer.name)
-                          : t.promptWaitingPlayer(currentPlayer.name)}
-                  </span>
-                )}
-              </div>
-
-              {isOnline && room && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setChatOpen((o) => !o);
-                    setUnreadChat(0);
-                  }}
-                  className={`pointer-events-auto relative h-11 px-3.5 rounded-2xl border text-xs font-bold flex items-center gap-1.5 shadow-md cursor-pointer whitespace-nowrap ${
-                    chatOpen
-                      ? 'bg-[#321E14] border-[#321E14] text-[#FAF0DC]'
-                      : 'bg-[#FAF0DC] border-[#321E14]/45 text-[#321E14] hover:bg-[#FAD282]'
-                  }`}
-                >
-                  <MessageSquare className="w-4 h-4" />
-                  <span className="hidden sm:inline">{t.chatButton}</span>
-                  {unreadChat > 0 && !chatOpen && (
-                    <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#F15F57] text-[#FAF0DC] text-[10px] font-extrabold font-mono flex items-center justify-center">
-                      {unreadChat > 9 ? '9+' : unreadChat}
-                    </span>
-                  )}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
+        <Suspense fallback={null}>
+          <LazyPlayingHud
+            lang={lang}
+            onChangeLang={handleChangeLang}
+            activeGameState={activeGameState}
+            activeSeatCharacters={activeSeatCharacters}
+            isOnline={isOnline}
+            room={room}
+            mySeat={mySeat}
+            canHumanAct={canHumanAct}
+            showTwoDice={showTwoDice}
+            rollingAnim={rollingAnim}
+            selectedHorse={selectedHorse}
+            selectedDieFilter={selectedDieFilter}
+            onSelectDieFilter={setSelectedDieFilter}
+            wsReconnecting={wsReconnecting}
+            logOpen={logOpen}
+            onToggleLog={() => setLogOpen((o) => !o)}
+            chatOpen={chatOpen}
+            onToggleChat={() => {
+              setChatOpen((o) => !o);
+              setUnreadChat(0);
+            }}
+            unreadChat={unreadChat}
+            chatInput={chatInput}
+            onChangeChatInput={setChatInput}
+            onSendChat={handleSendChat}
+            copiedRoomLink={copiedRoomLink}
+            onCopyRoomLink={handleCopyRoomLink}
+            muted={muted}
+            onToggleMute={toggleMute}
+            onResetCamera={() => setCameraResetSignal((n) => n + 1)}
+            onOpenRules={() => setRulesOpen(true)}
+            onOpenPause={() => setScreen('PAUSED')}
+            onRoll={handleRoll}
+          />
+        </Suspense>
       )}
 
-      <RulesModal open={rulesOpen} lang={lang} onClose={() => setRulesOpen(false)} />
+      {rulesOpen && (
+        <Suspense fallback={null}>
+          <LazyRulesModal open={rulesOpen} lang={lang} onClose={() => setRulesOpen(false)} />
+        </Suspense>
+      )}
 
-      <RecordsModal
-        open={recordsOpen}
-        initialTab={recordsTab}
-        lang={lang}
-        user={firebaseUser}
-        authReady={authReady}
-        playerProfile={playerProfile}
-        favoriteCharacter={seatCharacters[3]}
-        localHistory={localHistory}
-        onClose={() => setRecordsOpen(false)}
-        onSignIn={async () => {
-          await signInWithGoogle();
-        }}
-        onSignOut={async () => {
-          await signOutUser();
-        }}
-        onSaveProfile={async (name, diff) => {
-          const cleanName = name.replace(/\s+/g, ' ').trim().slice(0, 24);
-          const nextProf: PlayerProfile = {
-            ...playerProfile,
-            displayName: cleanName,
-            botDifficulty: diff,
-          };
-          setPlayerProfile(nextProf);
-          writePlayerProfile(nextProf);
-          if (cleanName) {
-            setPlayerName(cleanName);
-          }
-          setLocalPlayers((prev) => {
-            const next = { ...prev };
-            CLOCKWISE_SEATS.forEach((s) => {
-              next[s] = { ...next[s], botDifficulty: diff };
-            });
-            return next;
-          });
-          if (firebaseUser) {
-            await saveCloudProfilePreferences(firebaseUser, nextProf, seatCharacters[3]);
-          }
-        }}
-      />
+      {recordsOpen && (
+        <Suspense fallback={null}>
+          <LazyRecordsModal
+            open={recordsOpen}
+            initialTab={recordsTab}
+            lang={lang}
+            user={firebaseUser}
+            authReady={authReady}
+            playerProfile={playerProfile}
+            favoriteCharacter={seatCharacters[3]}
+            localHistory={localHistory}
+            onClose={() => setRecordsOpen(false)}
+            onSignIn={async () => {
+              const { signInWithGoogle } = await import('./firebase.ts');
+              await signInWithGoogle();
+            }}
+            onSignOut={async () => {
+              const { signOutUser } = await import('./firebase.ts');
+              await signOutUser();
+            }}
+            onSaveProfile={async (name, diff) => {
+              const cleanName = name.replace(/\s+/g, ' ').trim().slice(0, 24);
+              const nextProf: PlayerProfile = {
+                ...playerProfile,
+                displayName: cleanName,
+                botDifficulty: diff,
+              };
+              setPlayerProfile(nextProf);
+              writePlayerProfile(nextProf);
+              if (cleanName) {
+                setPlayerName(cleanName);
+              }
+              setLocalPlayers((prev) => {
+                const next = { ...prev };
+                CLOCKWISE_SEATS.forEach((s) => {
+                  next[s] = { ...next[s], botDifficulty: diff };
+                });
+                return next;
+              });
+              if (firebaseUser) {
+                const { saveCloudProfilePreferences } = await import('./services/recordsService.ts');
+                await saveCloudProfilePreferences(firebaseUser, nextProf, seatCharacters[3]);
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
-      <PauseModal
-        open={screen === 'PAUSED'}
-        lang={lang}
-        onChangeLang={handleChangeLang}
-        isOnline={isOnline}
-        isHost={isHost}
-        onResume={() => setScreen('PLAYING')}
-        onRestart={handleRestart}
-        onBackToLobby={handleBackToLobby}
-        onQuitToTitle={handleQuitToTitle}
-      />
+      {screen === 'PAUSED' && (
+        <Suspense fallback={null}>
+          <LazyPauseModal
+            open={screen === 'PAUSED'}
+            lang={lang}
+            onChangeLang={handleChangeLang}
+            isOnline={isOnline}
+            isHost={isHost}
+            onResume={() => setScreen('PLAYING')}
+            onRestart={handleRestart}
+            onBackToLobby={handleBackToLobby}
+            onQuitToTitle={handleQuitToTitle}
+          />
+        </Suspense>
+      )}
 
-      {screen !== 'PREGAME' && (
-        <VictoryModal
-          lang={lang}
-          onChangeLang={handleChangeLang}
-          gameState={activeGameState}
-          isOnline={isOnline}
-          isHost={isHost}
-          muted={muted}
-          onToggleMute={toggleMute}
-          onPlayAgain={handleRestart}
-          onBackToLobby={handleBackToLobby}
-          onQuitToTitle={handleQuitToTitle}
-        />
+      {screen !== 'PREGAME' && activeGameState.phase === 'GAME_OVER' && (
+        <Suspense fallback={null}>
+          <LazyVictoryModal
+            lang={lang}
+            onChangeLang={handleChangeLang}
+            gameState={activeGameState}
+            isOnline={isOnline}
+            isHost={isHost}
+            muted={muted}
+            onToggleMute={toggleMute}
+            onPlayAgain={handleRestart}
+            onBackToLobby={handleBackToLobby}
+            onQuitToTitle={handleQuitToTitle}
+          />
+        </Suspense>
       )}
 
       {showBootScreen && (
