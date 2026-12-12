@@ -97,7 +97,7 @@ test('P0/P1 multiplayer: two clients create/join room, chat, roll/move, disconne
     >;
     assert.equal(joinedA.mySeat, 3);
     const roomCode = joinedA.roomCode;
-    assert.equal(roomCode.length, 6);
+    assert.equal(roomCode.length, 8);
 
     // 3. REST room lookup returns room metadata with CORS
     const lookupRes = await fetch(`${baseHttp}/api/rooms/${roomCode}`);
@@ -457,6 +457,80 @@ test('HTTP REST fallback supports room create, join, start, roll/move, chat, lea
   }
 });
 
+
+test('claiming an open seat returns a rotated resume token that restores the claimed seat', async () => {
+  const srv = await startServer({ port: 0, attachVite: false, allowedOrigins: '*' });
+  const wsUrl = `ws://127.0.0.1:${srv.port}/ws`;
+  const clients: TestClient[] = [];
+
+  const connect = async () => {
+    const client = await connectClient(wsUrl);
+    clients.push(client);
+    return client;
+  };
+
+  try {
+    const host = await connect();
+    host.send({ type: 'room:create', playerName: 'Host', diceMode: 'two', clientId: 'claim_host_01' });
+    const created = (await host.waitFor((message) => message.type === 'room:joined')) as Extract<
+      ServerToClientMessage,
+      { type: 'room:joined' }
+    >;
+
+    const first = await connect();
+    first.send({ type: 'room:join', roomCode: created.roomCode, playerName: 'First', clientId: 'claim_first_01' });
+    const firstJoin = (await first.waitFor((message) => message.type === 'room:joined')) as Extract<
+      ServerToClientMessage,
+      { type: 'room:joined' }
+    >;
+    assert.equal(firstJoin.mySeat, 0);
+
+    for (const [name, id] of [['Second', 'claim_second_01'], ['Third', 'claim_third_01']] as const) {
+      const player = await connect();
+      player.send({ type: 'room:join', roomCode: created.roomCode, playerName: name, clientId: id });
+      await player.waitFor((message) => message.type === 'room:joined');
+    }
+
+    const spectator = await connect();
+    spectator.send({ type: 'room:join', roomCode: created.roomCode, playerName: 'Spectator', clientId: 'claim_spectator_01' });
+    const spectatorJoin = (await spectator.waitFor((message) => message.type === 'room:joined')) as Extract<
+      ServerToClientMessage,
+      { type: 'room:joined' }
+    >;
+    assert.equal(spectatorJoin.mySeat, null);
+
+    first.send({ type: 'room:leave' });
+    await host.waitFor((message) =>
+      message.type === 'room:state' && message.room.seats[0].occupantClientId === null
+    );
+
+    spectator.send({ type: 'room:claim_seat', targetSeat: 0 });
+    const tokenMessage = (await spectator.waitFor((message) => message.type === 'room:resume_token')) as Extract<
+      ServerToClientMessage,
+      { type: 'room:resume_token' }
+    >;
+    assert.match(tokenMessage.resumeToken, /^[a-f0-9]{64}$/);
+
+    await spectator.close();
+    const restored = await connect();
+    restored.send({
+      type: 'room:join',
+      roomCode: created.roomCode,
+      playerName: 'Spectator',
+      clientId: 'claim_spectator_01',
+      resumeToken: tokenMessage.resumeToken,
+    });
+    const claimedSeatRestored = (await restored.waitFor((message) => message.type === 'room:joined')) as Extract<
+      ServerToClientMessage,
+      { type: 'room:joined' }
+    >;
+    assert.equal(claimedSeatRestored.mySeat, 0);
+    assert.match(claimedSeatRestored.resumeToken ?? '', /^[a-f0-9]{64}$/);
+  } finally {
+    await Promise.all(clients.map((client) => client.close()));
+    await srv.close();
+  }
+});
 
 class MemoryRoomStore implements RoomStore {
   private records = new Map<string, PersistedRoomRecord>();

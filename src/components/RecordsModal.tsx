@@ -6,7 +6,6 @@ import {
   LogIn,
   LogOut,
   RefreshCw,
-  Trash2,
   Trophy,
   User as UserIcon,
   X,
@@ -17,7 +16,6 @@ import type { LocalMatchRecord, PlayerProfile } from '../game/playerProfile.ts';
 import type { BotDifficulty } from '../game/rules.ts';
 import { I18N, type Lang } from '../i18n.ts';
 import {
-  deleteCloudMatchRecord,
   fetchGlobalLeaderboard,
   fetchMyCloudMatchHistory,
   type CloudMatchRecord,
@@ -473,25 +471,6 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
                         </div>
                       </div>
 
-                      {m.isCloud && user && (
-                        <button
-                          type="button"
-                          aria-label={t.recordsDeleteMatch}
-                          title={t.recordsDeleteMatch}
-                          onClick={async () => {
-                            setHistoryError(false);
-                            try {
-                              await deleteCloudMatchRecord(m.id);
-                              setCloudHistory((prev) => prev.filter((item) => item.id !== m.id));
-                            } catch {
-                              setHistoryError(t.recordsLeaderboardError !== '');
-                            }
-                          }}
-                          className="w-9 h-9 rounded-xl border border-[#321E14]/20 text-[#5B4435] hover:bg-[#FAB4B4]/45 hover:text-[#321E14] flex items-center justify-center shrink-0 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
                     </div>
                   ))}
                 </div>
