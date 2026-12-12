@@ -18,7 +18,9 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
-      - name: TypeScript check and production build
+      - name: TypeScript check
+        run: npm run check
+      - name: Production build
         run: npm run build
-      - name: Rules and game tests
+      - name: Rules and multiplayer recovery tests
         run: npm test
