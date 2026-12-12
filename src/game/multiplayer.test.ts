@@ -4,6 +4,7 @@ import WebSocket from 'ws';
 import { startServer } from '../../server.ts';
 import { getLegalMoves } from './rules.ts';
 import type { ClientToServerMessage, RoomSnapshot, ServerToClientMessage } from './protocol.ts';
+import type { PersistedRoomRecord, RoomStore } from '../server/roomStore.ts';
 
 interface TestClient {
   ws: WebSocket;
@@ -452,6 +453,183 @@ test('HTTP REST fallback supports room create, join, start, roll/move, chat, lea
     assert.equal(leaveJson.left, true);
   } finally {
     if (wsGuest) await wsGuest.close();
+    await srv.close();
+  }
+});
+
+
+class MemoryRoomStore implements RoomStore {
+  private records = new Map<string, PersistedRoomRecord>();
+
+  async loadActive(now: number): Promise<PersistedRoomRecord[]> {
+    return [...this.records.values()]
+      .filter((record) => record.expiresAt > now)
+      .map((record) => JSON.parse(JSON.stringify(record)) as PersistedRoomRecord);
+  }
+
+  async save(record: PersistedRoomRecord): Promise<void> {
+    this.records.set(record.snapshot.roomCode, JSON.parse(JSON.stringify(record)) as PersistedRoomRecord);
+  }
+
+  async delete(roomCode: string): Promise<void> {
+    this.records.delete(roomCode);
+  }
+
+  async deleteExpired(now: number): Promise<number> {
+    let removed = 0;
+    for (const [code, record] of this.records.entries()) {
+      if (record.expiresAt <= now) {
+        this.records.delete(code);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
+  get(roomCode: string): PersistedRoomRecord | undefined {
+    const value = this.records.get(roomCode);
+    return value ? JSON.parse(JSON.stringify(value)) as PersistedRoomRecord : undefined;
+  }
+}
+
+test('durable room recovery: private resume tokens survive server restart and restore an in-progress game', async () => {
+  const store = new MemoryRoomStore();
+  let srv = await startServer({
+    port: 0,
+    attachVite: false,
+    allowedOrigins: '*',
+    roomStore: store,
+  });
+  let host: TestClient | null = null;
+  let guest: TestClient | null = null;
+  let attacker: TestClient | null = null;
+  let restoredHost: TestClient | null = null;
+  let restoredGuest: TestClient | null = null;
+
+  try {
+    const wsUrl = `ws://127.0.0.1:${srv.port}/ws`;
+    host = await connectClient(wsUrl);
+    host.send({
+      type: 'room:create',
+      playerName: 'Host',
+      diceMode: 'two',
+      clientId: 'durable_host_01',
+    });
+    const created = (await host.waitFor((message) => message.type === 'room:joined')) as Extract<
+      ServerToClientMessage,
+      { type: 'room:joined' }
+    >;
+    assert.ok(created.resumeToken);
+    const roomCode = created.roomCode;
+
+    guest = await connectClient(wsUrl);
+    guest.send({
+      type: 'room:join',
+      roomCode,
+      playerName: 'Guest',
+      clientId: 'durable_guest_02',
+    });
+    const joinedGuest = (await guest.waitFor((message) => message.type === 'room:joined')) as Extract<
+      ServerToClientMessage,
+      { type: 'room:joined' }
+    >;
+    assert.equal(joinedGuest.mySeat, 0);
+    assert.ok(joinedGuest.resumeToken);
+
+    // A public client ID and a room code are not sufficient to take an occupied seat.
+    attacker = await connectClient(wsUrl);
+    attacker.send({
+      type: 'room:join',
+      roomCode,
+      playerName: 'Impersonator',
+      clientId: 'durable_guest_02',
+      resumeToken: 'not-the-private-resume-token',
+    });
+    const rejected = await attacker.waitFor((message) =>
+      message.type === 'room:error' && message.message.includes('mã khôi phục')
+    );
+    assert.equal(rejected.type, 'room:error');
+    await attacker.close();
+    attacker = null;
+
+    host.send({ type: 'room:start' });
+    const started = (await guest.waitFor(
+      (message) => message.type === 'room:state' && message.room.status === 'PLAYING'
+    )) as Extract<ServerToClientMessage, { type: 'room:state' }>;
+    assert.ok(started.room.gameState);
+    const persistedBeforeRestart = store.get(roomCode);
+    assert.ok(persistedBeforeRestart);
+    assert.equal(persistedBeforeRestart.snapshot.status, 'PLAYING');
+    assert.deepEqual(persistedBeforeRestart.snapshot.gameState, started.room.gameState);
+    assert.equal(Object.keys(persistedBeforeRestart.resumeTokens).length, 2);
+
+    // Simulate Render restarting: in-memory room registry is discarded; Firestore-like store remains.
+    await srv.close();
+    host = null;
+    guest = null;
+
+    srv = await startServer({
+      port: 0,
+      attachVite: false,
+      allowedOrigins: '*',
+      roomStore: store,
+    });
+    const restoredUrl = `ws://127.0.0.1:${srv.port}/ws`;
+
+    restoredHost = await connectClient(restoredUrl);
+    restoredHost.send({
+      type: 'room:join',
+      roomCode,
+      playerName: 'Host',
+      clientId: 'durable_host_01',
+      resumeToken: created.resumeToken,
+    });
+    const hostJoinedAgain = (await restoredHost.waitFor(
+      (message) => message.type === 'room:joined'
+    )) as Extract<ServerToClientMessage, { type: 'room:joined' }>;
+    assert.equal(hostJoinedAgain.mySeat, 3);
+    assert.equal(hostJoinedAgain.room.status, 'PLAYING');
+    assert.deepEqual(hostJoinedAgain.room.gameState, started.room.gameState);
+    assert.ok(hostJoinedAgain.resumeToken);
+
+    restoredGuest = await connectClient(restoredUrl);
+    restoredGuest.send({
+      type: 'room:join',
+      roomCode,
+      playerName: 'Guest',
+      clientId: 'durable_guest_02',
+      resumeToken: joinedGuest.resumeToken,
+    });
+    const guestJoinedAgain = (await restoredGuest.waitFor(
+      (message) => message.type === 'room:joined'
+    )) as Extract<ServerToClientMessage, { type: 'room:joined' }>;
+    assert.equal(guestJoinedAgain.mySeat, 0);
+    assert.equal(guestJoinedAgain.room.status, 'PLAYING');
+    assert.equal(guestJoinedAgain.room.seats[3].connected, true);
+    assert.equal(guestJoinedAgain.room.seats[0].connected, true);
+    assert.deepEqual(guestJoinedAgain.room.gameState, started.room.gameState);
+    assert.ok(guestJoinedAgain.resumeToken);
+
+    // Resume tokens rotate after a successful recovery; replaying the pre-restart token is rejected.
+    const replay = await connectClient(restoredUrl);
+    replay.send({
+      type: 'room:join',
+      roomCode,
+      playerName: 'Old session',
+      clientId: 'durable_guest_02',
+      resumeToken: joinedGuest.resumeToken,
+    });
+    const replayRejected = await replay.waitFor((message) =>
+      message.type === 'room:error' && message.message.includes('mã khôi phục')
+    );
+    assert.equal(replayRejected.type, 'room:error');
+    await replay.close();
+  } finally {
+    if (host) await host.close();
+    if (guest) await guest.close();
+    if (attacker) await attacker.close();
+    if (restoredHost) await restoredHost.close();
+    if (restoredGuest) await restoredGuest.close();
     await srv.close();
   }
 });
