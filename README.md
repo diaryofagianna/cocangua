@@ -234,7 +234,7 @@ Keep private credentials out of version control and client-side `VITE_*` variabl
 
 ### Enable durable room recovery on Render
 
-The server can store each authoritative room snapshot and its private seat-resume tokens in the existing named Firestore database. The browser client cannot read or write the `onlineRooms` collection; it remains protected by the default-deny Firestore Rules, while the trusted server uses Application Default Credentials.
+The server stores each authoritative room snapshot and SHA-256 hashes of private seat-resume tokens in the existing named Firestore database. The browser client cannot read or write the `onlineRooms` collection; it remains protected by the default-deny Firestore Rules, while the trusted server uses Application Default Credentials.
 
 1. In Google Cloud IAM for the Firebase project, create a dedicated service account and grant only Firestore data access (Cloud Datastore User / equivalent least-privilege data role).
 2. Create a JSON key for that service account and upload it to the Render Web Service as a **Secret File** named `cocangua-firestore-service-account.json`. Do not commit it or paste its private key into chat.
