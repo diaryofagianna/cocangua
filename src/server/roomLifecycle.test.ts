@@ -48,8 +48,8 @@ test('closed sockets and expired HTTP presence do not keep a room active', () =>
   const room = createPresence();
   room.clients.set('closed-tab', { readyState: 3 });
   room.httpClients.set('stale-http', 1_000);
-  assert.equal(hasActiveRoomClients(room, 20_000), false);
-  assert.equal(hasActiveNonOwnerClients(room, 'owner-1', 20_000), false);
+  assert.equal(hasActiveRoomClients(room, 130_000), false);
+  assert.equal(hasActiveNonOwnerClients(room, 'owner-1', 130_000), false);
 });
 
 test('active rooms are never considered abandoned, even after the idle threshold', () => {
