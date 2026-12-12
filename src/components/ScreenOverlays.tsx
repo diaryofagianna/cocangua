@@ -224,9 +224,9 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
   // SCREEN 01 — HOME (3D rotating board completely open in center!)
   if (preGameScreen === 'HOME') {
     return (
-      <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-3 sm:p-7 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-2.5 sm:p-6 pt-[max(0.625rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.625rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:p-2 [@media(max-height:500px)]:gap-1">
         {/* Top bar: Bold CỜ CÁ NGỰA emblem + language switcher + rules/mute buttons */}
-        <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-4">
+        <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1.5 sm:gap-4 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:items-start [@media(max-height:500px)]:justify-between">
           <div className="pointer-events-auto flex items-center justify-between sm:justify-start gap-2 sm:gap-3 min-w-0">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               {!iconError ? (
@@ -235,10 +235,10 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                   alt={t.brandTitle}
                   referrerPolicy="no-referrer"
                   onError={() => setIconError(true)}
-                  className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl border-2 border-[#321E14] object-cover shadow-md shrink-0 bg-[#FAF0DC]"
+                  className="w-9 h-9 min-[380px]:w-10 min-[380px]:h-10 sm:w-12 sm:h-12 rounded-2xl border-2 border-[#321E14] object-cover shadow-md shrink-0 bg-[#FAF0DC]"
                 />
               ) : (
-                <svg viewBox="0 0 56 56" className="w-10 h-10 sm:w-12 sm:h-12 shrink-0" aria-hidden="true">
+                <svg viewBox="0 0 56 56" className="w-9 h-9 min-[380px]:w-10 min-[380px]:h-10 sm:w-12 sm:h-12 shrink-0" aria-hidden="true">
                   <rect
                     x="3"
                     y="3"
@@ -264,12 +264,12 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
               )}
               <div className="min-w-0">
                 <h1
-                  className="font-display text-xl sm:text-4xl font-black tracking-tight text-[#FAF0DC] whitespace-nowrap"
+                  className="font-display text-lg min-[380px]:text-xl sm:text-4xl font-black tracking-tight text-[#FAF0DC] truncate"
                   style={{ textShadow: '0 3px 12px rgba(50, 30, 20, 0.55)' }}
                 >
                   {t.brandTitle}
                 </h1>
-                <p className="text-xs sm:text-sm font-semibold text-[#FAF0DC]/90 truncate">
+                <p className="text-[11px] sm:text-sm font-semibold text-[#FAF0DC]/90 truncate">
                   {t.brandSubtitle}
                   {playerProfile.gamesPlayed > 0 && (
                     <span className="hidden sm:inline font-mono tabular-nums text-[#FAD282]">
@@ -285,7 +285,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
               type="button"
               onClick={onToggleMute}
               aria-label={muted ? t.muteOn : t.muteOff}
-              className="sm:hidden w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer shrink-0"
+              className="sm:hidden w-10 h-10 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] flex items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer shrink-0"
             >
               {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
@@ -325,47 +325,47 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
         </header>
 
         {/* Bottom Dock: 4-Team Character Selector + Primary Start Playing + Play With Friends */}
-        <div className="flex flex-col items-center gap-2 pb-1">
+        <div className="flex flex-col items-center gap-1.5 sm:gap-2 pb-0.5 [@media(max-height:500px)]:gap-1">
           <CharacterSelector
             lang={lang}
             seatCharacters={seatCharacters}
             onSelectCharacter={onChangeSeatCharacter}
           />
 
-          <div className="pointer-events-auto flex flex-row items-center gap-2 w-full max-w-lg sm:max-w-2xl bg-[#FAF0DC]/95 border-2 border-[#321E14] rounded-3xl p-2 shadow-2xl">
+          <div className="pointer-events-auto flex flex-row items-center gap-1.5 sm:gap-2 w-full max-w-lg sm:max-w-2xl bg-[#FAF0DC]/95 border-2 border-[#321E14] rounded-2xl sm:rounded-3xl p-1.5 sm:p-2 shadow-2xl">
             <button
               type="button"
               data-start="true"
               onClick={() => onNavigate('MODE')}
-              className="flex-1 h-12 sm:h-14 px-3 sm:px-6 rounded-2xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] font-display font-extrabold text-sm sm:text-base flex items-center justify-center gap-1.5 sm:gap-2 hover:bg-[#DF4E46] transition-colors cursor-pointer whitespace-nowrap"
+              className="flex-1 min-w-0 h-11 sm:h-14 [@media(max-height:500px)]:h-10 px-2.5 sm:px-6 rounded-xl sm:rounded-2xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] font-display font-extrabold text-xs min-[380px]:text-sm sm:text-base flex items-center justify-center gap-1.5 sm:gap-2 hover:bg-[#DF4E46] transition-colors cursor-pointer"
             >
               <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current shrink-0" />
-              {t.startPlaying}
+              <span className="truncate">{t.startPlaying}</span>
             </button>
 
             {onlineEnabled ? (
               <button
                 type="button"
                 onClick={() => onNavigate('ONLINE_ENTRY')}
-                className="flex-1 h-12 sm:h-14 px-3 sm:px-5 rounded-2xl bg-[#321E14] text-[#FAF0DC] font-display font-bold text-xs sm:text-base flex items-center justify-center gap-1.5 sm:gap-2 hover:bg-[#492C1E] transition-colors cursor-pointer whitespace-nowrap"
+                className="flex-1 min-w-0 h-11 sm:h-14 [@media(max-height:500px)]:h-10 px-2.5 sm:px-5 rounded-xl sm:rounded-2xl bg-[#321E14] text-[#FAF0DC] font-display font-bold text-[11px] min-[380px]:text-xs sm:text-base flex items-center justify-center gap-1.5 sm:gap-2 hover:bg-[#492C1E] transition-colors cursor-pointer"
               >
                 <Users className="w-4 h-4 shrink-0" />
-                {t.playWithFriends}
+                <span className="truncate">{t.playWithFriends}</span>
               </button>
             ) : (
-              <div className="flex-1 h-12 sm:h-14 px-3 sm:px-5 rounded-2xl bg-[#321E14]/80 text-[#FAF0DC]/85 font-display font-bold text-xs sm:text-base flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap">
+              <div className="flex-1 min-w-0 h-11 sm:h-14 [@media(max-height:500px)]:h-10 px-2.5 sm:px-5 rounded-xl sm:rounded-2xl bg-[#321E14]/80 text-[#FAF0DC]/85 font-display font-bold text-[11px] min-[380px]:text-xs sm:text-base flex items-center justify-center gap-1.5 sm:gap-2">
                 <Users className="w-4 h-4 shrink-0" />
-                {t.onlineComingSoon}
+                <span className="truncate">{t.onlineComingSoon}</span>
               </div>
             )}
           </div>
 
-          <p className="hidden sm:block px-4 py-1.5 rounded-full bg-[#321E14]/90 text-xs font-semibold text-[#FAF0DC] text-center shadow-md">
+          <p className="hidden sm:block [@media(max-height:500px)]:hidden px-4 py-1.5 rounded-full bg-[#321E14]/90 text-xs font-semibold text-[#FAF0DC] text-center shadow-md">
             {t.homeHint}
           </p>
 
           <p
-            className="text-[11px] font-medium text-[#FAF0DC]/85 text-center tracking-wide"
+            className="[@media(max-height:500px)]:hidden text-[10px] sm:text-[11px] font-medium text-[#FAF0DC]/85 text-center tracking-wide"
             style={{ textShadow: '0 1px 4px rgba(50, 30, 20, 0.55)' }}
           >
             © 2026 diaryofagianna. All rights reserved.
@@ -377,7 +377,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
 
   // SCREEN 02 — GAME MODE & SUB-SCREENS
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center p-2.5 sm:p-4 bg-[#321E14]/45 pointer-events-auto">
+    <div className="fixed inset-0 z-20 flex items-center justify-center p-2.5 sm:p-4 pt-[max(0.625rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-[#321E14]/45 pointer-events-auto">
       <div className="w-full max-w-3xl max-h-[calc(100dvh-1.25rem)] flex flex-col overflow-hidden bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl text-[#321E14]">
         {/* Header with Back */}
         <div className="flex items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-7 pt-3.5 sm:pt-5 pb-3 sm:pb-4 border-b border-[#321E14]/20 shrink-0">
@@ -751,7 +751,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                 type="button"
                 disabled={wsConnecting}
                 onClick={onCreateRoom}
-                className="h-14 px-5 rounded-2xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] font-display font-extrabold text-sm flex items-center justify-center gap-2 hover:bg-[#DF4E46] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                className="h-12 sm:h-14 px-5 rounded-2xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] font-display font-extrabold text-sm flex items-center justify-center gap-2 hover:bg-[#DF4E46] disabled:opacity-50 cursor-pointer whitespace-nowrap"
               >
                 {wsConnecting ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -766,7 +766,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                   e.preventDefault();
                   if (!wsConnecting && joinCodeInput.trim()) onJoinRoom();
                 }}
-                className="flex items-stretch gap-2"
+                className="flex flex-col min-[360px]:flex-row items-stretch gap-2"
               >
                 <input
                   type="text"
@@ -775,12 +775,12 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                   onChange={(e) => onChangeJoinCodeInput(e.target.value.toUpperCase())}
                   placeholder={t.roomCodePlaceholder}
                   aria-label={t.roomCodeAria}
-                  className="flex-1 min-w-0 h-14 px-4 rounded-2xl border border-[#321E14]/35 bg-[#FFF9ED] font-mono text-sm font-bold uppercase tracking-wider text-[#321E14] focus:outline-none focus:border-[#321E14]"
+                  className="flex-1 min-w-0 h-12 sm:h-14 px-4 rounded-2xl border border-[#321E14]/35 bg-[#FFF9ED] font-mono text-sm font-bold uppercase tracking-wider text-[#321E14] focus:outline-none focus:border-[#321E14]"
                 />
                 <button
                   type="submit"
                   disabled={wsConnecting || !joinCodeInput.trim()}
-                  className="h-14 px-5 rounded-2xl bg-[#321E14] text-[#FAF0DC] font-bold text-sm hover:bg-[#492C1E] disabled:opacity-45 cursor-pointer shrink-0 whitespace-nowrap"
+                  className="h-12 sm:h-14 px-5 rounded-2xl bg-[#321E14] text-[#FAF0DC] font-bold text-sm hover:bg-[#492C1E] disabled:opacity-45 cursor-pointer shrink-0 whitespace-nowrap"
                 >
                   {t.joinRoom}
                 </button>
@@ -813,7 +813,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                 <div className="text-xs font-semibold text-[#5B4435]">
                   {t.inviteCodeLabel}
                 </div>
-                <div className="font-mono text-2xl font-extrabold tracking-widest text-[#321E14]">
+                <div className="font-mono text-xl sm:text-2xl font-extrabold tracking-widest text-[#321E14]">
                   {room.roomCode}
                 </div>
               </div>
@@ -918,7 +918,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                           <button
                             type="button"
                             onClick={() => onClaimSeat(seat)}
-                            className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-[#FAF0DC] border border-[#321E14]/45 text-xs font-bold text-[#321E14] hover:bg-[#FAD282] cursor-pointer whitespace-nowrap"
+                            className="min-h-[44px] px-3 py-1.5 rounded-xl bg-[#FAF0DC] border border-[#321E14]/45 text-xs font-bold text-[#321E14] hover:bg-[#FAD282] cursor-pointer whitespace-nowrap"
                           >
                             {t.chooseSeat}
                           </button>
@@ -936,7 +936,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                                     : 'human'
                               )
                             }
-                            className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-[#E8EFCF] border border-[#321E14]/25 text-xs font-bold text-[#321E14] hover:bg-[#FAD282] cursor-pointer whitespace-nowrap"
+                            className="min-h-[44px] px-3 py-1.5 rounded-xl bg-[#E8EFCF] border border-[#321E14]/25 text-xs font-bold text-[#321E14] hover:bg-[#FAD282] cursor-pointer whitespace-nowrap"
                           >
                             {info.control === 'human'
                               ? t.seatWaitShort

@@ -5,6 +5,7 @@ interface DieFaceProps {
   rolling?: boolean;
   used?: boolean;
   active?: boolean;
+  compact?: boolean;
   onClick?: () => void;
   label?: string;
 }
@@ -48,25 +49,31 @@ export const DieFace: React.FC<DieFaceProps> = ({
   rolling = false,
   used = false,
   active = false,
+  compact = false,
   onClick,
   label,
 }) => {
   const safeVal = Math.max(1, Math.min(6, value));
   const pips = PIP_POSITIONS[safeVal] ?? PIP_POSITIONS[1];
 
+  const boxSizeClass = compact
+    ? 'w-10 h-10 sm:w-11 sm:h-11 rounded-xl shadow-[0_3px_0_#C9B499]'
+    : 'w-14 h-14 rounded-2xl shadow-[0_5px_0_#C9B499]';
+  const svgSizeClass = compact ? 'w-8 h-8 sm:w-9 sm:h-9' : 'w-11 h-11';
+
   const inner = (
     <div
-      className={`relative flex items-center justify-center w-14 h-14 rounded-2xl border-2 transition-all duration-150 select-none ${
+      className={`relative flex items-center justify-center border-2 transition-all duration-150 select-none ${boxSizeClass} ${
         rolling ? 'animate-dice-tumble' : ''
       } ${
         used
-          ? 'bg-[#EFE6D7] border-[#D7C7B2] opacity-40 scale-90'
+          ? 'bg-[#EFE6D7] border-[#D7C7B2] opacity-40 scale-90 shadow-none'
           : active
-            ? 'bg-[#FFFDF8] border-[#49BBA4] ring-2 ring-[#49BBA4]/50 shadow-[0_5px_0_#C9B499]'
-            : 'bg-[#FFFDF8] border-[#D8C5AD] shadow-[0_5px_0_#C9B499]'
+            ? 'bg-[#FFFDF8] border-[#49BBA4] ring-2 ring-[#49BBA4]/50'
+            : 'bg-[#FFFDF8] border-[#D8C5AD]'
       }`}
     >
-      <svg viewBox="0 0 100 100" className="w-11 h-11">
+      <svg viewBox="0 0 100 100" className={svgSizeClass}>
         {pips.map(([cx, cy], idx) => (
           <circle
             key={idx}

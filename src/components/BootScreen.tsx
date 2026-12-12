@@ -143,7 +143,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
       onClick={() => {
         if (effectiveReady) dismiss();
       }}
-      className={`fixed inset-0 z-50 flex flex-col justify-between overflow-hidden text-[#FAF0DC] transition-opacity duration-500 p-3 sm:p-6 pb-[max(1rem,env(safe-area-inset-bottom))] ${
+      className={`fixed inset-0 z-50 flex flex-col justify-between overflow-hidden text-[#FAF0DC] transition-opacity duration-500 p-3 sm:p-6 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] ${
         leaving ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
@@ -170,12 +170,12 @@ export const BootScreen: React.FC<BootScreenProps> = ({
 
       {/* Top Header: Cleanly separated from center 3D orbit */}
       <header
-        className="relative z-10 flex items-center justify-between gap-2"
+        className="relative z-10 flex items-center justify-between gap-2 min-w-0"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#140F34]/75 border border-[#FAF0DC]/20 backdrop-blur-md shadow-lg">
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#140F34]/75 border border-[#FAF0DC]/20 backdrop-blur-md shadow-lg min-w-0 max-w-[calc(100%-8.5rem)] sm:max-w-none">
           <Sparkles className="w-3.5 h-3.5 text-[#FAD282] shrink-0" />
-          <span className="text-[11px] sm:text-xs font-bold tracking-wide text-[#FAF0DC]">
+          <span className="text-[11px] sm:text-xs font-bold tracking-wide text-[#FAF0DC] truncate">
             {t.brandSubtitle}
           </span>
         </div>
@@ -185,7 +185,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
 
       {/* Bottom Dedicated Whimsical Cosmic 3D Loading Panel (leaves center 3D scene open at 375px+) */}
       <div
-        className="relative z-10 w-full max-w-md mx-auto rounded-3xl bg-[#FAF0DC]/95 border-2 border-[#321E14] shadow-2xl p-4 sm:p-5 text-[#321E14] space-y-3.5"
+        className="relative z-10 w-full max-w-md mx-auto rounded-3xl bg-[#FAF0DC]/95 border-2 border-[#321E14] shadow-2xl p-3.5 sm:p-5 [@media(max-height:500px)]:p-3 text-[#321E14] space-y-3 [@media(max-height:500px)]:space-y-2"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3">
@@ -195,11 +195,11 @@ export const BootScreen: React.FC<BootScreenProps> = ({
               alt={t.brandTitle}
               referrerPolicy="no-referrer"
               onError={() => setIconFailed(true)}
-              className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl border-2 border-[#321E14] object-cover shadow-md shrink-0 bg-[#FAF0DC]"
+              className="w-11 h-11 sm:w-14 sm:h-14 [@media(max-height:500px)]:w-10 [@media(max-height:500px)]:h-10 rounded-2xl border-2 border-[#321E14] object-cover shadow-md shrink-0 bg-[#FAF0DC]"
             />
           )}
           <div className="min-w-0">
-            <h1 className="font-display text-2xl sm:text-3xl font-black tracking-tight text-[#321E14] leading-tight truncate">
+            <h1 className="font-display text-xl min-[380px]:text-2xl sm:text-3xl [@media(max-height:500px)]:text-lg font-black tracking-tight text-[#321E14] leading-tight truncate">
               {t.brandTitle}
             </h1>
             <p className="text-xs font-bold text-[#5B4435] truncate">
@@ -222,15 +222,15 @@ export const BootScreen: React.FC<BootScreenProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-3 pt-0.5">
-          <span className="text-[11px] font-medium text-[#5B4435] tracking-wide">
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <span className="text-[11px] font-medium text-[#5B4435] tracking-wide truncate">
             © 2026 diaryofagianna
           </span>
 
           <button
             type="button"
             onClick={dismiss}
-            className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-[#F15F57] hover:bg-[#DF4E46] active:scale-[0.98] border border-[#321E14] text-[#FAF0DC] text-sm font-extrabold inline-flex items-center gap-2 shadow-md transition-transform duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#321E14]"
+            className="min-h-[44px] px-4 sm:px-5 py-2 rounded-2xl bg-[#F15F57] hover:bg-[#DF4E46] active:scale-[0.98] border border-[#321E14] text-[#FAF0DC] text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 sm:gap-2 shadow-md transition-transform duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#321E14]"
           >
             <span>{t.bootEnter}</span>
             <ArrowRight className="w-4 h-4" />

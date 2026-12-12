@@ -266,7 +266,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
 
     const initAspect = initW / Math.max(1, initH);
     const camera = new THREE.PerspectiveCamera(
-      initAspect < 0.9 ? 50 : 38,
+      initAspect < 0.9 ? 50 : initH < 500 ? 43 : 38,
       initAspect,
       0.2,
       120
@@ -278,7 +278,7 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     controls.dampingFactor = 0.08;
     controls.enablePan = false;
     controls.minDistance = 9.5;
-    controls.maxDistance = 42;
+    controls.maxDistance = 56;
     controls.minPolarAngle = 0.2;
     controls.maxPolarAngle = Math.PI / 2.25;
     controls.target.set(0, 0, 1.2);
@@ -824,8 +824,9 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
     renderer.domElement.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
 
-    // ResizeObserver for crisp responsive viewport (only re-frames camera when orientation flips)
+    // ResizeObserver for crisp responsive viewport (re-frames when orientation or aspect shifts meaningfully)
     let lastIsPortrait = initAspect < 0.9;
+    let lastAspect = initAspect;
     const resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry) return;
@@ -834,11 +835,12 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
       const aspect = w / h;
       const isPortrait = aspect < 0.9;
       camera.aspect = aspect;
-      camera.fov = isPortrait ? 50 : 38;
+      camera.fov = isPortrait ? 50 : h < 500 ? 43 : 38;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-      if (isPortrait !== lastIsPortrait) {
+      if (isPortrait !== lastIsPortrait || Math.abs(aspect - lastAspect) > 0.14) {
         lastIsPortrait = isPortrait;
+        lastAspect = aspect;
         camTransitionActive = true;
       }
     });
@@ -1015,17 +1017,23 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
         sceneFog.density = isVictory ? 0.008 : 0.014;
       }
 
+      const aspect = camera.aspect || 1;
+      const isPortrait = aspect < 0.9;
+      const portraitScale = isPortrait
+        ? Math.min(1.42, 0.88 / Math.max(0.42, aspect))
+        : 1;
+
       if (isBoot) {
         cosmicHandle.updateBoot(elapsed, dt);
         const swayX = Math.sin(elapsed * 0.45) * 0.65;
         const swayY = 1.15 + Math.cos(elapsed * 0.38) * 0.35;
-        camera.position.set(swayX, swayY, 11.4);
+        camera.position.set(swayX, swayY, 11.4 * portraitScale);
         controls.target.set(0, 0.15, 0);
       } else if (isVictory) {
         cosmicHandle.update(elapsed, dt, gs.winner);
         if (camTransitionActive) {
-          _targetCamPos.set(0, 2.2, 11.2);
-          _targetLookAt.set(0, 0.2, 0);
+          _targetCamPos.set(0, isPortrait ? 2.5 : 2.2, 11.2 * portraitScale);
+          _targetLookAt.set(0, isPortrait ? -0.65 : 0.2, 0);
           camera.position.lerp(_targetCamPos, 1 - Math.exp(-4.5 * dt));
           controls.target.lerp(_targetLookAt, 1 - Math.exp(-4.5 * dt));
           if (camera.position.distanceTo(_targetCamPos) < 0.08) {
@@ -1046,14 +1054,20 @@ export const ThreeBoardCanvas: React.FC<ThreeBoardCanvasProps> = ({
         }
 
         if (camTransitionActive) {
-          const aspect = camera.aspect || 1;
-          const isPortrait = aspect < 0.9;
           if (mode === 'SHOWCASE') {
-            _targetCamPos.set(0, isPortrait ? 29.5 : 16.6, isPortrait ? 23.0 : 19.2);
+            _targetCamPos.set(
+              0,
+              isPortrait ? 27.0 * portraitScale : 16.6,
+              isPortrait ? 21.0 * portraitScale : 19.2
+            );
             _targetLookAt.set(0, -0.15, isPortrait ? 2.6 : 1.4);
           } else {
-            _targetCamPos.set(0, isPortrait ? 30.5 : 19.2, isPortrait ? 22.0 : 14.6);
-            _targetLookAt.set(0, 0.0, isPortrait ? 0.45 : 0.45);
+            _targetCamPos.set(
+              0,
+              isPortrait ? 26.0 * portraitScale : 19.2,
+              isPortrait ? 18.5 * portraitScale : 14.6
+            );
+            _targetLookAt.set(0, 0.0, 0.45);
           }
           const camAlpha = isSoftwareGl ? 1 : 1 - Math.exp(-6 * dt);
           camera.position.lerp(_targetCamPos, camAlpha);

@@ -70,7 +70,7 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
             </button>
           </div>
 
-          <div className="mt-2.5 grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-[38dvh] sm:max-h-64 overflow-y-auto custom-scrollbar pr-1.5">
+          <div className="mt-2.5 grid grid-cols-2 min-[340px]:grid-cols-3 sm:grid-cols-4 gap-1.5 sm:gap-2 max-h-[min(36dvh,16rem)] [@media(max-height:500px)]:max-h-[30dvh] overflow-y-auto custom-scrollbar pr-1.5">
             {CHARACTER_IDS.map((charId) => {
               const isSelected = seatCharacters[activeTab] === charId;
               const imgUrl = gallery?.[charId];
@@ -82,7 +82,7 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
                     onSelectCharacter(activeTab, charId);
                     setActiveTab(null);
                   }}
-                  className={`relative flex flex-col items-center gap-1 p-2 min-h-[84px] rounded-2xl border-2 transition-colors cursor-pointer text-center ${
+                  className={`relative flex flex-col items-center gap-1 p-2 min-h-[80px] sm:min-h-[84px] rounded-2xl border-2 transition-colors cursor-pointer text-center ${
                     isSelected
                       ? 'bg-[#FAD282] border-[#321E14]'
                       : 'bg-[#FFF9ED] border-[#321E14]/20 hover:border-[#321E14]/60 hover:bg-[#FFF3D6]'
@@ -131,7 +131,7 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
       <div
         role="group"
         aria-label={t.characterSelectorTitle}
-        className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2 bg-[#FAF0DC]/95 border-2 border-[#321E14] rounded-2xl p-1.5 shadow-xl"
+        className="grid grid-cols-2 sm:grid-cols-4 [@media(max-height:500px)]:grid-cols-4 gap-1.5 sm:gap-2 bg-[#FAF0DC]/95 border-2 border-[#321E14] rounded-2xl p-1.5 shadow-xl"
       >
         {DISPLAY_SEATS.map((seat) => {
           const theme = SEAT_THEMES[seat];

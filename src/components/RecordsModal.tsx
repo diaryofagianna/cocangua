@@ -155,11 +155,11 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="records-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#321E14]/55 pointer-events-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 pt-[max(0.625rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-[#321E14]/55 pointer-events-auto"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[88dvh] flex flex-col bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl text-[#321E14] overflow-hidden"
+        className="w-full max-w-2xl max-h-[min(88dvh,calc(100dvh-1.5rem))] flex flex-col bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl text-[#321E14] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -195,14 +195,14 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`flex-1 h-10 px-2 sm:px-3 rounded-xl text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1 sm:gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
+              className={`flex-1 min-w-0 h-10 px-2 sm:px-3 rounded-xl text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1 sm:gap-1.5 border transition-colors cursor-pointer ${
                 tab === id
                   ? 'bg-[#321E14] border-[#321E14] text-[#FAF0DC]'
                   : 'bg-[#FFF9ED] border-[#321E14]/25 text-[#321E14] hover:bg-[#FAD282]/55'
               }`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" />
-              <span>{label}</span>
+              <span className="truncate">{label}</span>
             </button>
           ))}
         </div>
@@ -396,8 +396,8 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
 
           {tab === 'HISTORY' && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[#5B4435]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#5B4435] min-w-0">
                   {user ? t.recordsCloudSynced : t.recordsHistoryGuestNote}
                 </span>
                 {user && (

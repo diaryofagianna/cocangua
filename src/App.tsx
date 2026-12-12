@@ -1808,13 +1808,13 @@ export default function App() {
 
       {/* SCREEN 04 — Pure 3D Tabletop HUD */}
       {screen !== 'PREGAME' && activeGameState.phase !== 'GAME_OVER' && (
-        <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4 pt-[max(0.625rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:p-2">
           {/* Top HUD Bar */}
-          <header className="flex flex-col gap-1.5 sm:gap-2">
+          <header className="flex flex-col gap-1.5 sm:gap-2 [@media(max-height:500px)]:gap-1">
             <div className="flex items-center justify-between gap-2">
               {/* Active Turn Banner */}
               <div
-                className="pointer-events-auto flex items-center gap-2 sm:gap-2.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-2xl bg-[#FAF0DC] border-2 shadow-lg min-w-0"
+                className="pointer-events-auto flex-1 sm:flex-initial flex items-center gap-2 sm:gap-2.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-2xl bg-[#FAF0DC] border-2 shadow-lg min-w-0"
                 style={{ borderColor: currentTheme.primary }}
               >
                 <div
@@ -1829,7 +1829,7 @@ export default function App() {
                     lang={lang}
                   />
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1 sm:flex-initial">
                   <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#5B4435]">
                     <span
                       className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -1843,7 +1843,7 @@ export default function App() {
                       </span>
                     )}
                   </div>
-                  <div className="font-display text-xs sm:text-base font-extrabold text-[#321E14] truncate max-w-[135px] sm:max-w-[200px]">
+                  <div className="font-display text-xs sm:text-base font-extrabold text-[#321E14] truncate max-w-full sm:max-w-[200px]">
                     {currentPlayer.name}
                     {isOnline && mySeat === activeGameState.currentSeat ? ` ${t.youTag}` : ''}
                   </div>
@@ -2055,7 +2055,7 @@ export default function App() {
           {/* Bottom Interactive Action Bar + Optional Popover Drawers */}
           <div className="flex flex-col items-center gap-2 pb-0.5">
             {logOpen && (
-              <div className="pointer-events-auto w-full max-w-md bg-[#FAF0DC]/96 border-2 border-[#321E14] rounded-2xl p-3 shadow-xl space-y-1.5">
+              <div className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] bg-[#FAF0DC]/96 border-2 border-[#321E14] rounded-2xl p-3 shadow-xl space-y-1.5">
                 <div className="flex items-center justify-between pb-1.5 border-b border-[#321E14]/15">
                   <span className="font-display text-xs font-extrabold uppercase tracking-wide text-[#321E14]">
                     {t.matchLogTitle}
@@ -2068,7 +2068,7 @@ export default function App() {
                     {t.rulesButton}
                   </button>
                 </div>
-                <div className="max-h-36 overflow-y-auto custom-scrollbar space-y-1.5 text-xs text-[#321E14] pr-1.5">
+                <div className="max-h-[min(9rem,24dvh)] overflow-y-auto custom-scrollbar space-y-1.5 text-xs text-[#321E14] pr-1.5">
                   {activeGameState.logs.slice(0, 12).map((entry) => (
                     <div key={entry.id} className="flex items-start gap-2">
                       <span
@@ -2084,7 +2084,7 @@ export default function App() {
             )}
 
             {isOnline && room && chatOpen && (
-              <div className="pointer-events-auto w-full max-w-md bg-[#FAF0DC] border-2 border-[#321E14] rounded-2xl p-3 shadow-xl space-y-2">
+              <div className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] bg-[#FAF0DC] border-2 border-[#321E14] rounded-2xl p-3 shadow-xl space-y-2">
                 <div className="flex flex-wrap gap-1.5">
                   {t.quickReactions.map((phrase) => (
                     <button
@@ -2098,7 +2098,7 @@ export default function App() {
                   ))}
                 </div>
                 {room.chat.length > 0 && (
-                  <div className="max-h-24 overflow-y-auto custom-scrollbar space-y-1 text-xs text-[#321E14] pr-1.5">
+                  <div className="max-h-[min(6rem,20dvh)] overflow-y-auto custom-scrollbar space-y-1 text-xs text-[#321E14] pr-1.5">
                     {room.chat.slice(-6).map((msg) => (
                       <div key={msg.id}>
                         <strong>{msg.sender}:</strong> {msg.text}
@@ -2133,11 +2133,11 @@ export default function App() {
               </div>
             )}
 
-            <div className="flex items-center justify-center gap-1.5 sm:gap-2 flex-wrap max-w-full">
+            <div className="flex items-center justify-center gap-1.5 sm:gap-2 max-w-full">
               {/* Compact Tactile Dice + Roll Button + Whisper Prompt */}
-              <div className="pointer-events-auto inline-flex items-center gap-2 px-3 sm:px-3.5 py-1.5 rounded-2xl bg-[#FAF0DC]/95 border-2 border-[#321E14]/45 text-xs sm:text-sm font-bold text-[#321E14] shadow-lg max-w-full">
+              <div className="pointer-events-auto inline-flex items-center gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-2xl bg-[#FAF0DC]/95 border-2 border-[#321E14]/45 text-xs sm:text-sm font-bold text-[#321E14] shadow-lg min-w-0 max-w-full">
                 {/* Interactive Dice Faces */}
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   {(showTwoDice
                     ? activeGameState.lastDice.slice(0, 2)
                     : activeGameState.lastDice.slice(0, 1)
@@ -2158,31 +2158,31 @@ export default function App() {
                     const isUsed = activeGameState.phase === 'MOVE' && !isRemaining;
 
                     return (
-                      <div key={idx} className="scale-[0.68] -mx-2 -my-2">
-                        <DieFace
-                          value={val}
-                          rolling={rollingAnim}
-                          used={isUsed}
-                          active={remIdx >= 0 && selectedDieFilter === remIdx}
-                          onClick={
-                            canFilter && remIdx >= 0
-                              ? () =>
-                                  setSelectedDieFilter((prev) =>
-                                    prev === remIdx ? null : remIdx
-                                  )
-                              : canHumanAct && activeGameState.phase === 'ROLL'
-                                ? handleRoll
-                                : undefined
-                          }
-                          label={
-                            canFilter
-                              ? t.dieFilterTitle(val)
-                              : canHumanAct && activeGameState.phase === 'ROLL'
-                                ? t.rollDiceBtn
-                                : undefined
-                          }
-                        />
-                      </div>
+                      <DieFace
+                        key={idx}
+                        compact
+                        value={val}
+                        rolling={rollingAnim}
+                        used={isUsed}
+                        active={remIdx >= 0 && selectedDieFilter === remIdx}
+                        onClick={
+                          canFilter && remIdx >= 0
+                            ? () =>
+                                setSelectedDieFilter((prev) =>
+                                  prev === remIdx ? null : remIdx
+                                )
+                            : canHumanAct && activeGameState.phase === 'ROLL'
+                              ? handleRoll
+                              : undefined
+                        }
+                        label={
+                          canFilter
+                            ? t.dieFilterTitle(val)
+                            : canHumanAct && activeGameState.phase === 'ROLL'
+                              ? t.rollDiceBtn
+                              : undefined
+                        }
+                      />
                     );
                   })}
                 </div>
@@ -2192,13 +2192,13 @@ export default function App() {
                     type="button"
                     onClick={handleRoll}
                     disabled={rollingAnim}
-                    className="h-9 px-3.5 rounded-xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 hover:bg-[#DF4E46] transition-colors cursor-pointer whitespace-nowrap"
+                    className="h-10 px-3.5 rounded-xl bg-[#F15F57] border border-[#321E14] text-[#FAF0DC] text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 hover:bg-[#DF4E46] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Dices className="w-4 h-4 shrink-0" />
                     {t.rollDiceBtn}
                   </button>
                 ) : (
-                  <span className="truncate max-w-[205px] sm:max-w-none">
+                  <span className="truncate flex-1 min-w-0 sm:flex-initial">
                     {canHumanAct && activeGameState.phase === 'MOVE'
                       ? selectedHorse
                         ? t.promptChooseCell
