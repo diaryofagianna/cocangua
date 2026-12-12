@@ -1651,7 +1651,7 @@ export default function App() {
       writeRoomTabPing(activeCode);
     }, 4000);
 
-    const syncOnResume = () => {
+    const syncOnResume = async () => {
       if (document.visibilityState === 'hidden' || intentionalLeaveRef.current) return;
       const code = activeRoomCodeRef.current;
       if (!code) return;
