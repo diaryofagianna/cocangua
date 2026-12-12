@@ -774,8 +774,11 @@ export default function App() {
           try {
             const base = resolveApiBase();
             const res = await fetch(
-              `${base}/api/rooms/${encodeURIComponent(roomCode)}/snapshot?clientId=${encodeURIComponent(clientId)}&resumeToken=${encodeURIComponent(safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? '')}`,
-              { signal: controller.signal }
+              `${base}/api/rooms/${encodeURIComponent(roomCode)}/snapshot?clientId=${encodeURIComponent(clientId)}`,
+              {
+                headers: { 'X-Room-Resume-Token': safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? '' },
+                signal: controller.signal,
+              }
             );
             if (res.status === 404) {
               handleDeadRoomError('Phòng không còn tồn tại.');
