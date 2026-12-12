@@ -52,7 +52,7 @@ export interface CloudMatchRecord extends LocalMatchRecord {
 }
 
 function clampDisplayName(raw: string | null | undefined, fallback = 'Người chơi'): string {
-  const cleaned = (raw ?? '').replace(/\\s+/g, ' ').trim().slice(0, 24);
+  const cleaned = (raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 24);
   return cleaned || fallback;
 }
 

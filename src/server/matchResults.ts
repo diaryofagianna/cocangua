@@ -65,8 +65,7 @@ export async function saveAuthoritativeMatchResult(
     firestore.collection('leaderboard').doc(participant.uid)
   );
   const historyRefs = participants.map((participant) => {
-    const safeUid = participant.uid.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 88);
-    return firestore.collection('matches').doc(`${matchId}_${safeUid}`);
+    return firestore.collection('matches').doc(`${matchId}_${participant.uid}`);
   });
 
   await firestore.runTransaction(async (transaction) => {

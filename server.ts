@@ -105,7 +105,7 @@ function toPersistedRoom(room: ServerRoom): PersistedRoomRecord {
     seatUids: room.seatUids,
     clientUids: Object.fromEntries(room.clientUids.entries()),
     creatorIp: room.creatorIp,
-    matchId: room.matchId ?? undefined,
+    ...(room.matchId ? { matchId: room.matchId } : {}),
     resultRecorded: room.resultRecorded,
     updatedAt: room.updatedAt,
     expiresAt: Math.max(room.updatedAt, now) + ROOM_TTL_MS,
@@ -222,6 +222,8 @@ function generateRoomCode(): string {
 }
 
 function getRequestIp(req: Pick<http.IncomingMessage, 'headers' | 'socket'>): string {
+  const expressIp = (req as http.IncomingMessage & { ip?: string }).ip;
+  if (expressIp) return expressIp;
   const forwarded = req.headers['x-forwarded-for'];
   const first = Array.isArray(forwarded) ? forwarded[0] : forwarded;
   const forwardedIp = typeof first === 'string' ? first.split(',')[0].trim() : '';
@@ -238,7 +240,7 @@ function getRoomCapacityError(ip: string): string | null {
 async function verifyOptionalRequestIdentity(req: http.IncomingMessage): Promise<string | null> {
   const authorization = req.headers.authorization;
   if (!authorization) return null;
-  const match = /^Bearer\\s+(\\S+)$/i.exec(authorization);
+  const match = /^Bearer\s+(\S+)$/i.exec(authorization);
   if (!match) throw new Error('Authorization header không hợp lệ.');
   const decoded = await getFirebaseAdminServices().auth.verifyIdToken(match[1], true);
   if (decoded.email_verified !== true) throw new Error('Tài khoản cần xác minh email trước khi ghi thống kê online.');
@@ -503,7 +505,7 @@ function createServerRoom(params: {
   identityUid?: string | null;
   creatorIp?: string;
   ws?: WebSocket;
-}):
+}): {
   room: ServerRoom;
   roomCode: string;
   clientId: string;
@@ -598,9 +600,6 @@ function joinServerRoom(params: {
   const sameAccountSeat = identityUid
     ? CLOCKWISE_SEATS.find((seat) => room.seatUids[seat] === identityUid && room.seats[seat].occupantClientId !== clientId)
     : undefined;
-  if (existingSeat === null && sameAccountSeat !== undefined) {
-    return { ok: false, status: 409, message: 'Tài khoản này đã có ghế trong phòng. Hãy khôi phục phiên hiện tại.' };
-  }
   if (existingSeat !== null && !hasValidResumeToken(room.resumeTokens.get(clientId), params.resumeToken)) {
     return {
       ok: false,
@@ -639,7 +638,7 @@ function joinServerRoom(params: {
     const fallbackBot = CLOCKWISE_SEATS.find(
       (s) => room.seats[s].control === 'bot' && !room.seats[s].occupantClientId
     );
-    const chosen = openHuman ?? fallbackBot ?? null;
+    const chosen = sameAccountSeat !== undefined ? null : openHuman ?? fallbackBot ?? null;
     if (chosen !== null) {
       room.seats[chosen] = {
         seat: chosen,
@@ -991,6 +990,8 @@ export async function startServer(options: StartServerOptions = {}) {
   const createRoomRateLimits = new Map<string, RateLimitWindow>();
   const joinRoomRateLimits = new Map<string, RateLimitWindow>();
   const lookupRoomRateLimits = new Map<string, RateLimitWindow>();
+  const snapshotRateLimits = new Map<string, RateLimitWindow>();
+  const actionRateLimits = new Map<string, RateLimitWindow>();
   const wsTicketIpRateLimits = new Map<string, RateLimitWindow>();
   const wsTicketUidRateLimits = new Map<string, RateLimitWindow>();
   const wsConnectionCountsByIp = new Map<string, number>();
@@ -1019,7 +1020,7 @@ export async function startServer(options: StartServerOptions = {}) {
       const ip = getRequestIp(req);
       const ipConnections = wsConnectionCountsByIp.get(ip) ?? 0;
       if (wss.clients.size >= MAX_WS_CONNECTIONS || ipConnections >= MAX_WS_CONNECTIONS_PER_IP) {
-        socket.write('HTTP/1.1 429 Too Many Requests\\r\\nConnection: close\\r\\n\\r\\n');
+        socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
         socket.destroy();
         return;
       }
@@ -1041,11 +1042,11 @@ export async function startServer(options: StartServerOptions = {}) {
       });
       return;
     }
-    socket.write('HTTP/1.1 404 Not Found\\r\\nConnection: close\\r\\n\\r\\n');
+    socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
     socket.destroy();
   });
 
-  app.set('trust proxy', true);
+  app.set('trust proxy', 1);
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -1090,12 +1091,15 @@ export async function startServer(options: StartServerOptions = {}) {
         res.status(429).json({ message: 'Tài khoản đã yêu cầu quá nhiều phiên kết nối. Vui lòng thử lại sau.' });
         return;
       }
-      const ticket = randomBytes(32).toString('hex');
-      wsAuthTickets.set(ticket, { uid, ip, expiresAt: Date.now() + 60_000 });
-      if (wsAuthTickets.size > 10_000) {
+      if (wsAuthTickets.size >= 10_000) {
         const now = Date.now();
         for (const [value, entry] of wsAuthTickets.entries()) if (entry.expiresAt <= now) wsAuthTickets.delete(value);
+        if (wsAuthTickets.size >= 10_000) {
+          res.status(503).json({ message: 'Máy chủ xác thực đang bận. Vui lòng thử lại sau.' }); return;
+        }
       }
+      const ticket = randomBytes(32).toString('hex');
+      wsAuthTickets.set(ticket, { uid, ip, expiresAt: Date.now() + 60_000 });
       res.setHeader('Cache-Control', 'no-store');
       res.json({ ticket, expiresIn: 60 });
     } catch (error) {
@@ -1150,10 +1154,6 @@ export async function startServer(options: StartServerOptions = {}) {
     catch { res.status(401).json({ type: 'room:error', message: 'Phiên đăng nhập không hợp lệ hoặc email chưa được xác minh.' }); return; }
     if (activeRoomStore && !persistenceHealthy) {
       res.status(503).json({ type: 'room:error', message: 'Bộ nhớ phòng đang gặp sự cố. Vui lòng thử lại sau.' });
-      return;
-    }
-    if (rooms.size >= MAX_ACTIVE_ROOMS) {
-      res.status(503).json({ type: 'room:error', message: 'Máy chủ đã đạt giới hạn số phòng đang hoạt động. Vui lòng thử lại sau.' });
       return;
     }
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
@@ -1233,6 +1233,10 @@ export async function startServer(options: StartServerOptions = {}) {
   });
 
   app.get('/api/rooms/:code/snapshot', async (req, res) => {
+    const ip = getRequestIp(req);
+    if (!consumeRateLimit(snapshotRateLimits, ip, 120, 60_000)) {
+      res.status(429).json({ type: 'room:error', message: 'Quá nhiều lượt đồng bộ phòng. Vui lòng giảm tốc độ.' }); return;
+    }
     const code = String(req.params.code || '').toUpperCase().trim();
     const room = rooms.get(code);
     if (!room) {
@@ -1275,6 +1279,10 @@ export async function startServer(options: StartServerOptions = {}) {
   });
 
   app.post('/api/rooms/:code/action', async (req, res) => {
+    const ip = getRequestIp(req);
+    if (!consumeRateLimit(actionRateLimits, ip, 120, 60_000)) {
+      res.status(429).json({ type: 'room:error', message: 'Quá nhiều thao tác từ địa chỉ mạng này. Vui lòng giảm tốc độ.' }); return;
+    }
     if (activeRoomStore && !persistenceHealthy) {
       res.status(503).json({ type: 'room:error', message: 'Bộ nhớ phòng đang gặp sự cố. Vui lòng thử lại sau.' });
       return;
