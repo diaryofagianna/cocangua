@@ -115,7 +115,7 @@ Customize each color team and track your career over time:
 | Frontend | React 19, Three.js, Lucide Icons | Interactive 3D tabletop, HUD overlays, modals |
 | Language | TypeScript | Strict types shared across client, rules engine, and server |
 | Styling | Tailwind CSS v4 | Responsive layout, theme tokens, custom scrollbars |
-| Multiplayer Server | Node.js 22+, Express 4, `ws` | Authoritative rooms, REST lookup, WebSocket state sync |
+| Multiplayer Server | Node.js 24+, Express 4, `ws` | Authoritative rooms, REST lookup, WebSocket state sync |
 | Cloud Data & Auth | Firebase Auth, Cloud Firestore | Optional Google Sign-In, match history, leaderboard, durable online-room snapshots |
 | Testing & Tooling | `node --test`, `tsx`, ESLint, Vite 8 | Unit/integration tests, type-check, rules audit, bundling |
 | Deployment | GitHub Pages + Render Free | Split static frontend + Node.js WebSocket backend |
