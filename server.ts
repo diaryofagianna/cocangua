@@ -57,6 +57,7 @@ interface ServerRoom {
 type AliveWebSocket = WebSocket & { isAlive?: boolean };
 
 const rooms = new Map<string, ServerRoom>();
+const MAX_ACTIVE_ROOMS = 500;
 let activeRoomStore: RoomStore | null = null;
 let persistenceHealthy = true;
 const roomPersistQueues = new Map<string, Promise<void>>();
@@ -146,7 +147,7 @@ async function restorePersistedRooms(store: RoomStore): Promise<void> {
       httpClients: new Map(),
       lastChatAtByClient: new Map(),
       timer: null,
-      updatedAt: saved.updatedAt,
+      updatedAt: now,
       resumeTokens: new Map(Object.entries(saved.resumeTokens ?? {})),
       recoveryHoldUntil: snapshot.status === 'PLAYING' ? now + RESTART_RECOVERY_GRACE_MS : 0,
     };
@@ -959,6 +960,10 @@ export async function startServer(options: StartServerOptions = {}) {
       res.status(503).json({ type: 'room:error', message: 'Bộ nhớ phòng đang gặp sự cố. Vui lòng thử lại sau.' });
       return;
     }
+    if (rooms.size >= MAX_ACTIVE_ROOMS) {
+      res.status(503).json({ type: 'room:error', message: 'Máy chủ đã đạt giới hạn số phòng đang hoạt động. Vui lòng thử lại sau.' });
+      return;
+    }
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
       playerName?: unknown;
       diceMode?: unknown;
@@ -1187,6 +1192,10 @@ export async function startServer(options: StartServerOptions = {}) {
       }
 
       if (msg.type === 'room:create') {
+        if (rooms.size >= MAX_ACTIVE_ROOMS) {
+          sendToSocket(ws, { type: 'room:error', message: 'Máy chủ đã đạt giới hạn số phòng đang hoạt động. Vui lòng thử lại sau.' });
+          return;
+        }
         const created = createServerRoom({
           playerName: msg.playerName,
           diceMode: msg.diceMode,
