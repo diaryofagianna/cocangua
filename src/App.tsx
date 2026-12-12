@@ -1050,7 +1050,10 @@ export default function App() {
             const res = await fetch(
               `${base}/api/rooms/${encodeURIComponent(roomCode)}/snapshot?clientId=${encodeURIComponent(cid)}`,
               {
-                headers: { 'X-Room-Resume-Token': safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? '' },
+                headers: {
+                  'X-Room-Resume-Token': safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? '',
+                  ...(firebaseUser ? { Authorization: `Bearer ${await firebaseUser.getIdToken()}` } : {}),
+                },
                 signal: controller.signal,
               }
             );
@@ -1089,7 +1092,7 @@ export default function App() {
 
       scheduleNext(900);
     },
-    [applyRoomSnapshotUpdate, handleDeadRoomError, resolveApiBase, stopHttpPolling]
+    [applyRoomSnapshotUpdate, firebaseUser, handleDeadRoomError, resolveApiBase, stopHttpPolling]
   );
 
   const executeHttpAction = useCallback(
@@ -2065,6 +2068,37 @@ export default function App() {
     setPreGameScreen('HOME');
   }, [clearWsTimers, room, sendWs, stopHttpPolling, updateRoomUrlParam]);
 
+  const handleCloseRoom = useCallback(async () => {
+    const currentRoom = roomRef.current;
+    if (!currentRoom || !currentRoom.canCloseRoom || !firebaseUser) {
+      setOnlineError('Chỉ chủ phòng đã đăng nhập mới có thể đóng phòng.');
+      return;
+    }
+
+    try {
+      const idToken = await firebaseUser.getIdToken();
+      const response = await fetch(
+        `${resolveApiBase()}/api/rooms/${encodeURIComponent(currentRoom.roomCode)}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${idToken}` },
+        }
+      );
+      const payload = (await response.json().catch(() => null)) as
+        | { type?: string; message?: string; ok?: boolean }
+        | null;
+      if (!response.ok || payload?.ok !== true) {
+        throw new Error(payload?.message || 'Không thể đóng phòng. Vui lòng thử lại.');
+      }
+      setOnlineError(null);
+      handleQuitToTitle();
+    } catch (error) {
+      setOnlineError(
+        error instanceof Error ? error.message : 'Không thể đóng phòng. Vui lòng thử lại.'
+      );
+    }
+  }, [firebaseUser, handleQuitToTitle, resolveApiBase]);
+
   const toggleMute = useCallback(() => {
     setMuted((prev) => {
       const next = !prev;
@@ -2323,6 +2357,7 @@ export default function App() {
             });
           }}
           onLeaveRoom={handleQuitToTitle}
+          onCloseRoom={handleCloseRoom}
           onClaimSeat={(targetSeat) =>
             sendWs({ type: 'room:claim_seat', targetSeat })
           }
