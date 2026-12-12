@@ -4,7 +4,7 @@ import type { RoomSnapshot } from '../game/protocol.ts';
 export interface PersistedRoomRecord {
   schemaVersion: 1;
   snapshot: RoomSnapshot;
-  /** Private seat recovery credentials. Never included in RoomSnapshot or client broadcasts. */
+  /** SHA-256 hashes of private seat recovery credentials. Never included in RoomSnapshot or client broadcasts. */
   resumeTokens: Record<string, string>;
   updatedAt: number;
   expiresAt: number;
