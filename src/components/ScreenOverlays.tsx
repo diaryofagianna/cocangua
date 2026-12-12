@@ -1,14 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
   Bot,
   Check,
+  ClipboardPaste,
   Copy,
   Loader2,
   MonitorSmartphone,
   Play,
+  RotateCcw,
   Share2,
   Trophy,
   Users,
@@ -29,6 +31,31 @@ import type { RecordsTab } from './RecordsModal.tsx';
 import gameIconImg from '../assets/images/game_icon_cocangua_1796980152671.jpg';
 
 export type PreGameScreen = 'HOME' | 'MODE' | 'LOCAL_SETUP' | 'ONLINE_ENTRY' | 'LOBBY';
+
+export function extractRoomCode(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const queryMatch = trimmed.match(/[?&]room=([A-Za-z0-9]{4,10})/i);
+  if (queryMatch?.[1]) {
+    return queryMatch[1].toUpperCase().slice(0, 8);
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      const fromParam = parsed.searchParams.get('room');
+      if (fromParam) {
+        return fromParam.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
+      }
+    } catch {
+      // Fall through to phrase/alphanumeric extraction
+    }
+  }
+  const phraseMatch = trimmed.match(/(?:ph[oò]ng|room|m[aã]|code|комната)[\s:#-]*([A-Z0-9]{4,8})/i);
+  if (phraseMatch?.[1]) {
+    return phraseMatch[1].toUpperCase().slice(0, 8);
+  }
+  return trimmed.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
+}
 
 interface RoomLookupState {
   code: string;
@@ -71,6 +98,8 @@ interface ScreenOverlaysProps {
   wsConnecting: boolean;
   onlineEnabled: boolean;
   apiBaseUrl?: string;
+  resumableRoomCode?: string | null;
+  onResumeSavedRoom?: (code: string) => void;
   onCreateRoom: () => void;
   onJoinRoom: () => void;
   onLeaveRoom: () => void;
@@ -113,6 +142,8 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
   wsConnecting,
   onlineEnabled,
   apiBaseUrl = '',
+  resumableRoomCode = null,
+  onResumeSavedRoom,
   onCreateRoom,
   onJoinRoom,
   onLeaveRoom,
@@ -126,6 +157,8 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
   const [iconError, setIconError] = useState(false);
   const [roomLookup, setRoomLookup] = useState<RoomLookupState | null>(null);
+  const [pasteHint, setPasteHint] = useState<string | null>(null);
+  const joinInputRef = useRef<HTMLInputElement | null>(null);
   const t = I18N[lang];
 
   const activeLocalCount = CLOCKWISE_SEATS.filter(
@@ -208,6 +241,28 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
       .catch(() => {});
   };
 
+  const handlePasteRoomCode = async () => {
+    setPasteHint(null);
+    try {
+      if (!navigator.clipboard?.readText) {
+        setPasteHint(t.pasteFailedHint);
+        joinInputRef.current?.focus();
+        return;
+      }
+      const clipText = await navigator.clipboard.readText();
+      const extracted = extractRoomCode(clipText);
+      if (extracted) {
+        onChangeJoinCodeInput(extracted);
+      } else {
+        setPasteHint(t.pasteFailedHint);
+        joinInputRef.current?.focus();
+      }
+    } catch {
+      setPasteHint(t.pasteFailedHint);
+      joinInputRef.current?.focus();
+    }
+  };
+
   const isDefaultSeatName = (seat: SeatIndex, name: string): boolean => {
     const trimmed = name.trim();
     if (!trimmed) return true;
@@ -224,7 +279,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
   // SCREEN 01 — HOME (3D rotating board completely open in center!)
   if (preGameScreen === 'HOME') {
     return (
-      <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-2.5 sm:p-6 pt-[max(0.625rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:p-2 [@media(max-height:500px)]:gap-1">
+      <div className="absolute inset-0 z-20 pointer-events-none flex flex-col justify-between safe-frame [@media(max-height:500px)]:gap-1">
         {/* Top bar: Bold CỜ CÁ NGỰA emblem + language switcher + rules/mute buttons */}
         <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1.5 sm:gap-3 lg:gap-4 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:items-start [@media(max-height:500px)]:justify-between">
           <div className="pointer-events-auto flex items-center justify-between sm:justify-start gap-2 sm:gap-3 min-w-0">
@@ -377,8 +432,8 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
 
   // SCREEN 02 — GAME MODE & SUB-SCREENS
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center p-2.5 sm:p-4 pt-[max(0.625rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-[#321E14]/45 pointer-events-auto">
-      <div className="w-full max-w-3xl max-h-[calc(100dvh-1.25rem)] flex flex-col overflow-hidden bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl text-[#321E14]">
+    <div className="absolute inset-0 z-20 flex items-center justify-center safe-frame bg-[#321E14]/45 pointer-events-auto">
+      <div className="w-full max-w-3xl max-h-full flex flex-col overflow-hidden bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl text-[#321E14]">
         {/* Header with Back */}
         <div className="flex items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-7 pt-3.5 sm:pt-5 pb-3 sm:pb-4 border-b border-[#321E14]/20 shrink-0">
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
@@ -614,7 +669,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                         maxLength={20}
                         aria-label={seatName}
                         onChange={(e) => onUpdateLocalPlayer(seat, { name: e.target.value })}
-                        className="flex-1 min-w-0 bg-transparent text-sm font-bold text-[#321E14] focus:outline-none border-b border-transparent focus:border-[#321E14] py-1 disabled:opacity-45"
+                        className="flex-1 min-w-0 bg-transparent text-base sm:text-sm font-bold text-[#321E14] focus:outline-none border-b border-transparent focus:border-[#321E14] py-1 disabled:opacity-45"
                       />
                     </div>
                     <div className="w-full sm:w-auto grid grid-cols-3 sm:flex items-center gap-1 bg-[#E8EFCF] border border-[#321E14]/20 p-0.5 rounded-xl shrink-0">
@@ -713,7 +768,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                 value={playerName}
                 onChange={(e) => onChangePlayerName(e.target.value)}
                 placeholder={t.displayNamePlaceholder}
-                className="mt-1.5 w-full h-12 px-4 rounded-2xl border border-[#321E14]/35 bg-[#FFF9ED] text-sm font-bold text-[#321E14] focus:outline-none focus:border-[#321E14]"
+                className="mt-1.5 w-full h-12 px-4 rounded-2xl border border-[#321E14]/35 bg-[#FFF9ED] text-base sm:text-sm font-bold text-[#321E14] focus:outline-none focus:border-[#321E14]"
               />
             </div>
 
@@ -737,12 +792,30 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
               </div>
             </div>
 
+            {resumableRoomCode && onResumeSavedRoom && (
+              <button
+                type="button"
+                disabled={wsConnecting}
+                onClick={() => onResumeSavedRoom(resumableRoomCode)}
+                className="w-full h-12 px-4 rounded-2xl bg-[#C3DCCA] border-2 border-[#321E14] text-[#321E14] font-display font-extrabold text-sm flex items-center justify-center gap-2 hover:bg-[#B2D3BC] disabled:opacity-50 cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4 shrink-0" />
+                <span>{t.resumeSavedRoomBtn(resumableRoomCode)}</span>
+              </button>
+            )}
+
             {onlineError && (
               <div
                 role="alert"
                 className="p-3 rounded-2xl bg-[#FAB4B4]/45 border border-[#F15F57] text-xs font-bold text-[#321E14]"
               >
                 {onlineError}
+              </div>
+            )}
+
+            {pasteHint && (
+              <div className="p-3 rounded-2xl bg-[#FAD282]/55 border border-[#321E14]/35 text-xs font-bold text-[#321E14]">
+                {pasteHint}
               </div>
             )}
 
@@ -766,23 +839,52 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                   e.preventDefault();
                   if (!wsConnecting && joinCodeInput.trim()) onJoinRoom();
                 }}
-                className="flex flex-col min-[360px]:flex-row items-stretch gap-2"
+                className="flex flex-col min-[380px]:flex-row items-stretch gap-2"
               >
-                <input
-                  type="text"
-                  maxLength={8}
-                  value={joinCodeInput}
-                  onChange={(e) => onChangeJoinCodeInput(e.target.value.toUpperCase())}
-                  placeholder={t.roomCodePlaceholder}
-                  aria-label={t.roomCodeAria}
-                  className="flex-1 min-w-0 h-12 sm:h-14 px-4 rounded-2xl border border-[#321E14]/35 bg-[#FFF9ED] font-mono text-sm font-bold uppercase tracking-wider text-[#321E14] focus:outline-none focus:border-[#321E14]"
-                />
+                <div className="relative flex-1 min-w-0 flex items-center">
+                  <input
+                    ref={joinInputRef}
+                    type="text"
+                    autoCapitalize="characters"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    value={joinCodeInput}
+                    onChange={(e) => {
+                      setPasteHint(null);
+                      onChangeJoinCodeInput(extractRoomCode(e.target.value));
+                    }}
+                    onPaste={(e) => {
+                      const pasted = e.clipboardData?.getData('text');
+                      if (pasted) {
+                        e.preventDefault();
+                        setPasteHint(null);
+                        onChangeJoinCodeInput(extractRoomCode(pasted));
+                      }
+                    }}
+                    placeholder={t.roomCodePlaceholder}
+                    aria-label={t.roomCodeAria}
+                    className="w-full h-12 sm:h-14 pl-3.5 pr-11 rounded-2xl border border-[#321E14]/35 bg-[#FFF9ED] font-mono text-base sm:text-sm font-bold uppercase tracking-wider text-[#321E14] focus:outline-none focus:border-[#321E14]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handlePasteRoomCode()}
+                    aria-label={t.pasteRoomCode}
+                    title={t.pasteRoomCode}
+                    className="absolute right-1.5 w-9 h-9 rounded-xl bg-[#E8EFCF] border border-[#321E14]/25 text-[#321E14] flex items-center justify-center hover:bg-[#FAD282] cursor-pointer shrink-0"
+                  >
+                    <ClipboardPaste className="w-4 h-4" />
+                  </button>
+                </div>
                 <button
                   type="submit"
                   disabled={wsConnecting || !joinCodeInput.trim()}
                   className="h-12 sm:h-14 px-5 rounded-2xl bg-[#321E14] text-[#FAF0DC] font-bold text-sm hover:bg-[#492C1E] disabled:opacity-45 cursor-pointer shrink-0 whitespace-nowrap"
                 >
-                  {t.joinRoom}
+                  {wsConnecting ? (
+                    <Loader2 className="w-4 h-4 animate-spin mx-auto" />
+                  ) : (
+                    t.joinRoom
+                  )}
                 </button>
               </form>
             </div>

@@ -155,11 +155,11 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="records-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 pt-[max(0.625rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-[#321E14]/55 pointer-events-auto"
+      className="absolute inset-0 z-50 flex items-center justify-center safe-frame bg-[#321E14]/55 pointer-events-auto"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[min(88dvh,calc(100dvh-1.5rem))] flex flex-col bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl text-[#321E14] overflow-hidden"
+        className="w-full max-w-2xl max-h-full flex flex-col bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl text-[#321E14] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -354,7 +354,7 @@ export const RecordsModal: React.FC<RecordsModalProps> = ({
                     value={draftName}
                     onChange={(e) => setDraftName(e.target.value)}
                     placeholder={t.displayNamePlaceholder}
-                    className="mt-1.5 w-full h-11 px-3.5 rounded-xl border border-[#321E14]/35 bg-[#FAF0DC] text-sm font-bold text-[#321E14] focus:outline-none focus:border-[#321E14]"
+                    className="mt-1.5 w-full h-11 px-3.5 rounded-xl border border-[#321E14]/35 bg-[#FAF0DC] text-base sm:text-sm font-bold text-[#321E14] focus:outline-none focus:border-[#321E14]"
                   />
                 </div>
 

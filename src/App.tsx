@@ -55,7 +55,11 @@ import type {
   ServerToClientMessage,
 } from './game/protocol.ts';
 import { ThreeBoardCanvas, type SceneMode } from './scene/ThreeBoardCanvas.tsx';
-import { ScreenOverlays, type PreGameScreen } from './components/ScreenOverlays.tsx';
+import {
+  extractRoomCode,
+  ScreenOverlays,
+  type PreGameScreen,
+} from './components/ScreenOverlays.tsx';
 import { HorsePiece } from './components/HorsePiece.tsx';
 import { DieFace } from './components/DiceTray.tsx';
 import { RulesModal } from './components/RulesModal.tsx';
@@ -78,6 +82,26 @@ type AppScreen = 'PREGAME' | 'PLAYING' | 'PAUSED';
 
 const ACTIVE_ROOM_KEY = 'co_ca_ngua_active_room';
 const ROOM_RESUME_TOKEN_KEY = 'co_ca_ngua_room_resume_token';
+const ROOM_CREDS_STORAGE_KEY = 'co_ca_ngua_room_creds_v1';
+const STANDALONE_CLIENT_ID_KEY = 'co_ca_ngua_standalone_client_id';
+const TAB_PING_PREFIX = 'co_ca_ngua_tab_ping_';
+const ROOM_CREDS_TTL_MS = 6 * 60 * 60 * 1000;
+const TAB_INSTANCE_ID = `t_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+
+interface StoredRoomCreds {
+  clientId: string;
+  resumeToken?: string;
+  updatedAt: number;
+}
+
+function isStandaloneMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia?.('(display-mode: standalone)').matches === true ||
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
+
 function getConfiguredSocketUrl(): string {
   return (import.meta.env.VITE_WS_URL as string | undefined)?.trim() || '';
 }
@@ -131,12 +155,154 @@ function safeSessionRemove(key: string): void {
   }
 }
 
+function safeLocalGet(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeLocalSet(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore private/quota storage errors
+  }
+}
+
+function safeLocalRemove(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Ignore private/quota storage errors
+  }
+}
+
+function readAllRoomCredentials(): Record<string, StoredRoomCreds> {
+  const raw = safeLocalGet(ROOM_CREDS_STORAGE_KEY);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as Record<string, StoredRoomCreds>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const now = Date.now();
+    const valid: Record<string, StoredRoomCreds> = {};
+    for (const [code, item] of Object.entries(parsed)) {
+      if (
+        item &&
+        typeof item.clientId === 'string' &&
+        typeof item.updatedAt === 'number' &&
+        now - item.updatedAt < ROOM_CREDS_TTL_MS
+      ) {
+        valid[code] = item;
+      }
+    }
+    return valid;
+  } catch {
+    return {};
+  }
+}
+
+function writeRoomCredentials(roomCode: string, cid: string, resumeToken?: string): void {
+  const code = roomCode.trim().toUpperCase();
+  if (!code) return;
+  const all = readAllRoomCredentials();
+  all[code] = { clientId: cid, resumeToken, updatedAt: Date.now() };
+  const entries = Object.entries(all)
+    .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
+    .slice(0, 8);
+  safeLocalSet(ROOM_CREDS_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+}
+
+function readRoomCredentials(roomCode: string): StoredRoomCreds | null {
+  const code = roomCode.trim().toUpperCase();
+  if (!code) return null;
+  const all = readAllRoomCredentials();
+  return all[code] ?? null;
+}
+
+function removeRoomCredentials(roomCode: string): void {
+  const code = roomCode.trim().toUpperCase();
+  if (!code) return;
+  const all = readAllRoomCredentials();
+  if (all[code]) {
+    delete all[code];
+    safeLocalSet(ROOM_CREDS_STORAGE_KEY, JSON.stringify(all));
+  }
+}
+
+function getMostRecentResumableRoomCode(): string | null {
+  const all = readAllRoomCredentials();
+  const entries = Object.entries(all).sort((a, b) => b[1].updatedAt - a[1].updatedAt);
+  for (const [code, creds] of entries) {
+    if (creds.resumeToken && (isStandaloneMode() || !isRoomLiveInOtherTab(code))) {
+      return code;
+    }
+  }
+  return null;
+}
+
+function isRoomLiveInOtherTab(roomCode: string): boolean {
+  const raw = safeLocalGet(`${TAB_PING_PREFIX}${roomCode.trim().toUpperCase()}`);
+  if (!raw) return false;
+  try {
+    const parsed = JSON.parse(raw) as { tabId?: string; ts?: number };
+    return (
+      Boolean(parsed.tabId) &&
+      parsed.tabId !== TAB_INSTANCE_ID &&
+      typeof parsed.ts === 'number' &&
+      Date.now() - parsed.ts < 12000
+    );
+  } catch {
+    return false;
+  }
+}
+
+function writeRoomTabPing(roomCode: string): void {
+  const code = roomCode.trim().toUpperCase();
+  if (!code) return;
+  safeLocalSet(
+    `${TAB_PING_PREFIX}${code}`,
+    JSON.stringify({ tabId: TAB_INSTANCE_ID, ts: Date.now() })
+  );
+}
+
+function clearRoomTabPing(roomCode: string): void {
+  const code = roomCode.trim().toUpperCase();
+  if (!code) return;
+  const key = `${TAB_PING_PREFIX}${code}`;
+  const raw = safeLocalGet(key);
+  if (!raw) return;
+  try {
+    const parsed = JSON.parse(raw) as { tabId?: string };
+    if (parsed.tabId === TAB_INSTANCE_ID) {
+      safeLocalRemove(key);
+    }
+  } catch {
+    safeLocalRemove(key);
+  }
+}
+
+function createFreshClientId(): string {
+  return `p_${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function getOrCreateClientId(): string {
   const key = 'co_ca_ngua_client_id';
   const existing = safeSessionGet(key);
   if (existing) return existing;
-  const fresh = `p_${Math.random().toString(36).slice(2, 10)}`;
+  if (isStandaloneMode()) {
+    const standaloneExisting = safeLocalGet(STANDALONE_CLIENT_ID_KEY);
+    if (standaloneExisting) {
+      safeSessionSet(key, standaloneExisting);
+      return standaloneExisting;
+    }
+  }
+  const fresh = createFreshClientId();
   safeSessionSet(key, fresh);
+  if (isStandaloneMode()) {
+    safeLocalSet(STANDALONE_CLIENT_ID_KEY, fresh);
+  }
   return fresh;
 }
 
@@ -180,7 +346,7 @@ export default function App() {
   });
 
   // Online multiplayer state
-  const [clientId] = useState<string>(() =>
+  const [clientId, setClientId] = useState<string>(() =>
     typeof window !== 'undefined' ? getOrCreateClientId() : 'server'
   );
   const [playerName, setPlayerName] = useState(
@@ -195,6 +361,9 @@ export default function App() {
   const [chatInput, setChatInput] = useState('');
   const [unreadChat, setUnreadChat] = useState(0);
   const [copiedRoomLink, setCopiedRoomLink] = useState(false);
+  const [resumableRoomCode, setResumableRoomCode] = useState<string | null>(() =>
+    typeof window !== 'undefined' && ONLINE_ENABLED ? getMostRecentResumableRoomCode() : null
+  );
 
   // 3D & HUD UI states
   const [rollingAnim, setRollingAnim] = useState(false);
@@ -223,9 +392,8 @@ export default function App() {
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') return false;
-    const roomParam = params.get('room')?.trim().toUpperCase();
-    const storedActiveRoom = safeSessionGet(ACTIVE_ROOM_KEY);
-    if (roomParam && storedActiveRoom && roomParam === storedActiveRoom) return false;
+    const roomParam = extractRoomCode(params.get('room') ?? '');
+    if (roomParam && ONLINE_ENABLED) return false;
     return true;
   });
 
@@ -263,6 +431,8 @@ export default function App() {
   chatOpenRef.current = chatOpen;
   const langRef = useRef(lang);
   langRef.current = lang;
+  const clientIdRef = useRef(clientId);
+  clientIdRef.current = clientId;
   const recordedWinRef = useRef<string | null>(null);
   const bootParallaxRef = useRef<HTMLDivElement | null>(null);
 
@@ -283,6 +453,66 @@ export default function App() {
     }
     return 'SHOWCASE';
   }, [showBootScreen, bootLeaving, screen, activeGameState.phase]);
+
+  const resetViewportScroll = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.documentElement.scrollLeft = 0;
+    document.body.scrollTop = 0;
+    document.body.scrollLeft = 0;
+  }, []);
+
+  // Prevent iOS Safari / standalone PWA viewport drift after keyboard close or screen changes
+  useEffect(() => {
+    const timers: number[] = [];
+    const syncViewport = (withDelayedReset = false) => {
+      const vv = window.visualViewport;
+      const height = Math.max(320, Math.round(vv?.height || window.innerHeight));
+      document.documentElement.style.setProperty('--app-height', `${height}px`);
+      resetViewportScroll();
+      if (withDelayedReset) {
+        [60, 200, 400].forEach((delay) => {
+          const id = window.setTimeout(() => {
+            const nextH = Math.max(320, Math.round(window.visualViewport?.height || window.innerHeight));
+            document.documentElement.style.setProperty('--app-height', `${nextH}px`);
+            resetViewportScroll();
+          }, delay);
+          timers.push(id);
+        });
+      }
+    };
+
+    const onFocusOut = () => syncViewport(true);
+    const onScrollOrResize = () => syncViewport(false);
+    const onOrientationOrShow = () => syncViewport(true);
+
+    syncViewport(false);
+    document.addEventListener('focusout', onFocusOut);
+    window.addEventListener('scroll', resetViewportScroll, { passive: true });
+    window.addEventListener('resize', onScrollOrResize);
+    window.addEventListener('orientationchange', onOrientationOrShow);
+    window.addEventListener('pageshow', onOrientationOrShow);
+    window.visualViewport?.addEventListener('resize', onScrollOrResize);
+    window.visualViewport?.addEventListener('scroll', resetViewportScroll);
+
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+      document.removeEventListener('focusout', onFocusOut);
+      window.removeEventListener('scroll', resetViewportScroll);
+      window.removeEventListener('resize', onScrollOrResize);
+      window.removeEventListener('orientationchange', onOrientationOrShow);
+      window.removeEventListener('pageshow', onOrientationOrShow);
+      window.visualViewport?.removeEventListener('resize', onScrollOrResize);
+      window.visualViewport?.removeEventListener('scroll', resetViewportScroll);
+    };
+  }, [resetViewportScroll]);
+
+  useEffect(() => {
+    resetViewportScroll();
+    const id = window.setTimeout(resetViewportScroll, 80);
+    return () => window.clearTimeout(id);
+  }, [screen, preGameScreen, chatOpen, rulesOpen, recordsOpen, resetViewportScroll]);
 
   // Unlock Web Audio API on first user gesture for mobile Safari/Chrome
   useEffect(() => {
@@ -628,20 +858,41 @@ export default function App() {
   }, []);
 
   const applyJoinedRoom = useCallback(
-    (payload: { roomCode: string; room: RoomSnapshot; mySeat: SeatIndex | null; resumeToken?: string }) => {
+    (payload: {
+      roomCode: string;
+      clientId?: string;
+      room: RoomSnapshot;
+      mySeat: SeatIndex | null;
+      resumeToken?: string;
+    }) => {
       clearWsTimers();
       setOnlineError(null);
       setWsConnecting(false);
       setWsReconnecting(false);
       reconnectAttemptRef.current = 0;
+      const effectiveCid = payload.clientId || clientIdRef.current;
+      if (effectiveCid !== clientIdRef.current) {
+        clientIdRef.current = effectiveCid;
+        setClientId(effectiveCid);
+        safeSessionSet('co_ca_ngua_client_id', effectiveCid);
+        if (isStandaloneMode()) {
+          safeLocalSet(STANDALONE_CLIENT_ID_KEY, effectiveCid);
+        }
+      }
       activeRoomCodeRef.current = payload.roomCode;
       updateRoomUrlParam(payload.roomCode);
       if (payload.resumeToken) safeSessionSet(ROOM_RESUME_TOKEN_KEY, payload.resumeToken);
       else safeSessionRemove(ROOM_RESUME_TOKEN_KEY);
+      writeRoomCredentials(payload.roomCode, effectiveCid, payload.resumeToken);
+      writeRoomTabPing(payload.roomCode);
+      setResumableRoomCode(null);
       previousSnapshotRef.current = payload.room;
       setRoom(payload.room);
       setMySeat(payload.mySeat);
       setUnreadChat(0);
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
       if (payload.room.status === 'PLAYING') {
         setScreen('PLAYING');
       } else {
@@ -667,7 +918,7 @@ export default function App() {
       const seat =
         options?.explicitSeat !== undefined
           ? options.explicitSeat
-          : CLOCKWISE_SEATS.find((s) => nextRoom.seats[s].occupantClientId === clientId) ?? null;
+          : CLOCKWISE_SEATS.find((s) => nextRoom.seats[s].occupantClientId === clientIdRef.current) ?? null;
       setMySeat(seat);
 
       if (nextRoom.status === 'PLAYING') {
@@ -724,12 +975,23 @@ export default function App() {
         }
       }
     },
-    [clientId]
+    []
   );
 
   const handleDeadRoomError = useCallback(
-    (message: string) => {
+    (message: string, failedRoomCode?: string) => {
       setOnlineError(message);
+      const targetCode = failedRoomCode || activeRoomCodeRef.current;
+      if (
+        targetCode &&
+        (message.includes('Không tìm thấy phòng') ||
+          message.includes('Phòng không còn tồn tại') ||
+          message.includes('mã khôi phục không hợp lệ'))
+      ) {
+        removeRoomCredentials(targetCode);
+        clearRoomTabPing(targetCode);
+        setResumableRoomCode(getMostRecentResumableRoomCode());
+      }
       if (
         activeRoomCodeRef.current &&
         (message.includes(activeRoomCodeRef.current) ||
@@ -737,6 +999,7 @@ export default function App() {
           message.includes('Bạn chưa tham gia phòng nào'))
       ) {
         stopHttpPolling();
+        clearRoomTabPing(activeRoomCodeRef.current);
         activeRoomCodeRef.current = null;
         previousSnapshotRef.current = null;
         setRoom(null);
@@ -770,11 +1033,12 @@ export default function App() {
             return;
           }
           const controller = new AbortController();
-          const abortTimer = window.setTimeout(() => controller.abort(), 5000);
+          const abortTimer = window.setTimeout(() => controller.abort(), 7000);
           try {
             const base = resolveApiBase();
+            const cid = clientIdRef.current;
             const res = await fetch(
-              `${base}/api/rooms/${encodeURIComponent(roomCode)}/snapshot?clientId=${encodeURIComponent(clientId)}`,
+              `${base}/api/rooms/${encodeURIComponent(roomCode)}/snapshot?clientId=${encodeURIComponent(cid)}`,
               {
                 headers: { 'X-Room-Resume-Token': safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? '' },
                 signal: controller.signal,
@@ -815,13 +1079,13 @@ export default function App() {
 
       scheduleNext(900);
     },
-    [applyRoomSnapshotUpdate, clientId, handleDeadRoomError, resolveApiBase, stopHttpPolling]
+    [applyRoomSnapshotUpdate, handleDeadRoomError, resolveApiBase, stopHttpPolling]
   );
 
   const executeHttpAction = useCallback(
     async (roomCode: string, action: ClientToServerMessage) => {
       const controller = new AbortController();
-      const abortTimer = window.setTimeout(() => controller.abort(), 6000);
+      const abortTimer = window.setTimeout(() => controller.abort(), 8000);
       try {
         const base = resolveApiBase();
         const res = await fetch(
@@ -829,7 +1093,11 @@ export default function App() {
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ clientId, resumeToken: safeSessionGet(ROOM_RESUME_TOKEN_KEY), action }),
+            body: JSON.stringify({
+              clientId: clientIdRef.current,
+              resumeToken: safeSessionGet(ROOM_RESUME_TOKEN_KEY),
+              action,
+            }),
             signal: controller.signal,
           }
         );
@@ -843,7 +1111,7 @@ export default function App() {
         } | null;
 
         if (res.status === 404) {
-          handleDeadRoomError(data?.message || 'Phòng không còn tồn tại.');
+          handleDeadRoomError(data?.message || 'Phòng không còn tồn tại.', roomCode);
           return;
         }
         if (!res.ok) {
@@ -866,7 +1134,30 @@ export default function App() {
         window.clearTimeout(abortTimer);
       }
     },
-    [applyRoomSnapshotUpdate, clientId, handleDeadRoomError, resolveApiBase]
+    [applyRoomSnapshotUpdate, handleDeadRoomError, resolveApiBase]
+  );
+
+  const resolveJoinIdentity = useCallback(
+    (rawCode: string, explicitToken?: string) => {
+      const code = extractRoomCode(rawCode);
+      let nextCid = clientIdRef.current;
+      let nextToken =
+        explicitToken ??
+        (safeSessionGet(ACTIVE_ROOM_KEY) === code
+          ? safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? undefined
+          : undefined);
+      let usedSavedCreds = false;
+      if (!nextToken) {
+        const saved = readRoomCredentials(code);
+        if (saved?.resumeToken && (isStandaloneMode() || !isRoomLiveInOtherTab(code))) {
+          nextCid = saved.clientId;
+          nextToken = saved.resumeToken;
+          usedSavedCreds = true;
+        }
+      }
+      return { roomCode: code, clientId: nextCid, resumeToken: nextToken, usedSavedCreds };
+    },
+    []
   );
 
   const executeHttpRoomEntry = useCallback(
@@ -882,10 +1173,11 @@ export default function App() {
         return false;
       }
 
+      const cleanCode = entryMsg.type === 'room:join' ? extractRoomCode(entryMsg.roomCode) : '';
       const endpoint =
         entryMsg.type === 'room:create'
           ? `${base}/api/rooms`
-          : `${base}/api/rooms/${encodeURIComponent(entryMsg.roomCode.trim().toUpperCase())}/join`;
+          : `${base}/api/rooms/${encodeURIComponent(cleanCode)}/join`;
       const payload =
         entryMsg.type === 'room:create'
           ? {
@@ -897,11 +1189,11 @@ export default function App() {
           : {
               playerName: entryMsg.playerName,
               clientId: entryMsg.clientId,
-              resumeToken: safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? undefined,
+              resumeToken: entryMsg.resumeToken ?? safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? undefined,
             };
 
       const controller = new AbortController();
-      const abortTimer = window.setTimeout(() => controller.abort(), 8000);
+      const abortTimer = window.setTimeout(() => controller.abort(), 20000);
       try {
         const res = await fetch(endpoint, {
           method: 'POST',
@@ -913,6 +1205,7 @@ export default function App() {
           | {
               type: 'room:joined';
               roomCode: string;
+              clientId?: string;
               mySeat: SeatIndex | null;
               resumeToken?: string;
               room: RoomSnapshot;
@@ -924,13 +1217,43 @@ export default function App() {
           | null;
 
         if (!res.ok || !data || data.type !== 'room:joined') {
+          if (res.status === 403 && entryMsg.type === 'room:join' && entryMsg.resumeToken) {
+            removeRoomCredentials(cleanCode);
+            setResumableRoomCode(getMostRecentResumableRoomCode());
+            const freshCid = createFreshClientId();
+            const retryRes = await fetch(endpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                playerName: entryMsg.playerName,
+                clientId: freshCid,
+              }),
+              signal: controller.signal,
+            });
+            const retryData = (await retryRes.json().catch(() => null)) as
+              | {
+                  type: 'room:joined';
+                  roomCode: string;
+                  clientId?: string;
+                  mySeat: SeatIndex | null;
+                  resumeToken?: string;
+                  room: RoomSnapshot;
+                }
+              | null;
+            if (retryRes.ok && retryData?.type === 'room:joined') {
+              transportModeRef.current = 'http';
+              applyJoinedRoom(retryData);
+              startHttpPolling(retryData.roomCode);
+              return true;
+            }
+          }
           const message =
             data && 'message' in data && data.message
               ? data.message
               : I18N[langRef.current].wsConnectError;
           setWsConnecting(false);
           setWsReconnecting(false);
-          handleDeadRoomError(message);
+          handleDeadRoomError(message, cleanCode || undefined);
           return false;
         }
 
@@ -974,10 +1297,18 @@ export default function App() {
 
   const ensureWsAndSend = useCallback(
     (incomingMsg: ClientToServerMessage) => {
-      const messageToSend: ClientToServerMessage =
-        incomingMsg.type === 'room:join' && !incomingMsg.resumeToken
-          ? { ...incomingMsg, resumeToken: safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? undefined }
-          : incomingMsg;
+      let usedSavedJoinCreds = false;
+      const messageToSend: ClientToServerMessage = (() => {
+        if (incomingMsg.type !== 'room:join') return incomingMsg;
+        const resolved = resolveJoinIdentity(incomingMsg.roomCode, incomingMsg.resumeToken);
+        usedSavedJoinCreds = resolved.usedSavedCreds;
+        return {
+          ...incomingMsg,
+          roomCode: resolved.roomCode,
+          clientId: resolved.clientId,
+          resumeToken: resolved.resumeToken,
+        };
+      })();
       setOnlineError(null);
       intentionalLeaveRef.current = false;
       clearWsTimers();
@@ -1005,7 +1336,7 @@ export default function App() {
             } else {
               setWsConnecting(false);
             }
-          }, 3000);
+          }, 7000);
         }
         return;
       }
@@ -1096,7 +1427,7 @@ export default function App() {
           }, timeoutMs);
         };
 
-        armReplyOrConnectTimeout(3200);
+        armReplyOrConnectTimeout(7000);
 
         ws.onopen = () => {
           if (wsAttemptTokenRef.current !== attemptToken) {
@@ -1112,7 +1443,7 @@ export default function App() {
               pending.type === 'room:create' || pending.type === 'room:join';
             ws.send(JSON.stringify(pending));
             if (awaitsEntryReply) {
-              armReplyOrConnectTimeout(3200);
+              armReplyOrConnectTimeout(7000);
             } else {
               pendingActionRef.current = null;
               clearWsTimers();
@@ -1139,8 +1470,29 @@ export default function App() {
           if (msg.type === 'room:error') {
             clearWsTimers();
             pendingActionRef.current = null;
+            const entryCode =
+              messageToSend.type === 'room:join' ? messageToSend.roomCode : undefined;
+            if (
+              usedSavedJoinCreds &&
+              messageToSend.type === 'room:join' &&
+              msg.message.includes('mã khôi phục')
+            ) {
+              usedSavedJoinCreds = false;
+              removeRoomCredentials(messageToSend.roomCode);
+              const freshCid = createFreshClientId();
+              const retryMsg: ClientToServerMessage = {
+                type: 'room:join',
+                roomCode: messageToSend.roomCode,
+                playerName: messageToSend.playerName,
+                clientId: freshCid,
+              };
+              pendingActionRef.current = retryMsg;
+              armReplyOrConnectTimeout(7000);
+              ws.send(JSON.stringify(retryMsg));
+              return;
+            }
             setWsConnecting(false);
-            handleDeadRoomError(msg.message);
+            handleDeadRoomError(msg.message, entryCode);
             return;
           }
 
@@ -1198,7 +1550,7 @@ export default function App() {
                 type: 'room:join',
                 roomCode: roomToRecover,
                 playerName: playerNameRef.current || I18N[langRef.current].defaultOnlinePlayer,
-                clientId,
+                clientId: clientIdRef.current,
                 resumeToken: safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? undefined,
               });
             }, delay);
@@ -1223,15 +1575,94 @@ export default function App() {
       applyJoinedRoom,
       applyRoomSnapshotUpdate,
       clearWsTimers,
-      clientId,
       executeHttpRoomEntry,
       handleDeadRoomError,
       probeSameOriginBackend,
+      resolveJoinIdentity,
       stopHttpPolling,
     ]
   );
 
-  // Handle ?autostart=1, ?room=CODE, and page reload auto-rejoin on load
+  // Keep active-tab lock alive and automatically resync/reconnect when a saved phone app returns to foreground
+  useEffect(() => {
+    const activeCode = room?.roomCode;
+    if (!activeCode) return;
+
+    writeRoomTabPing(activeCode);
+    const pingId = window.setInterval(() => {
+      writeRoomTabPing(activeCode);
+    }, 4000);
+
+    const syncOnResume = () => {
+      if (document.visibilityState === 'hidden' || intentionalLeaveRef.current) return;
+      const code = activeRoomCodeRef.current;
+      if (!code) return;
+      writeRoomTabPing(code);
+      if (
+        transportModeRef.current === 'ws' &&
+        (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN)
+      ) {
+        ensureWsAndSend({
+          type: 'room:join',
+          roomCode: code,
+          playerName: playerNameRef.current || I18N[langRef.current].defaultOnlinePlayer,
+          clientId: clientIdRef.current,
+          resumeToken: safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? undefined,
+        });
+        return;
+      }
+      const base = resolveApiBase();
+      fetch(
+        `${base}/api/rooms/${encodeURIComponent(code)}/snapshot?clientId=${encodeURIComponent(clientIdRef.current)}`,
+        {
+          headers: { 'X-Room-Resume-Token': safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? '' },
+        }
+      )
+        .then(async (res) => {
+          if (res.status === 404) {
+            handleDeadRoomError('Phòng không còn tồn tại.', code);
+            return;
+          }
+          if (!res.ok) return;
+          const data = (await res.json()) as {
+            type: 'room:state';
+            room: RoomSnapshot;
+            mySeat?: SeatIndex | null;
+          };
+          if (activeRoomCodeRef.current === code && data?.room) {
+            applyRoomSnapshotUpdate(data.room, {
+              explicitSeat: data.mySeat ?? null,
+              fromPoll: true,
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
+    const onPageHide = () => clearRoomTabPing(activeCode);
+
+    document.addEventListener('visibilitychange', syncOnResume);
+    window.addEventListener('pageshow', syncOnResume);
+    window.addEventListener('online', syncOnResume);
+    window.addEventListener('pagehide', onPageHide);
+
+    return () => {
+      window.clearInterval(pingId);
+      document.removeEventListener('visibilitychange', syncOnResume);
+      window.removeEventListener('pageshow', syncOnResume);
+      window.removeEventListener('online', syncOnResume);
+      window.removeEventListener('pagehide', onPageHide);
+      clearRoomTabPing(activeCode);
+    };
+  }, [
+    room?.roomCode,
+    applyRoomSnapshotUpdate,
+    ensureWsAndSend,
+    handleDeadRoomError,
+    resolveApiBase,
+  ]);
+
+  // Handle ?autostart=1, ?room=CODE, and page reload / saved-app auto-rejoin on load
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const roomParam = params.get('room');
@@ -1243,20 +1674,32 @@ export default function App() {
     }
 
     if (roomParam) {
-      const cleanCode = roomParam.trim().toUpperCase();
-      setJoinCodeInput(cleanCode);
-      if (storedActiveRoom && storedActiveRoom === cleanCode) {
-        ensureWsAndSend({
-          type: 'room:join',
-          roomCode: cleanCode,
-          playerName: playerNameRef.current || I18N[langRef.current].defaultOnlinePlayer,
-          clientId,
-          resumeToken: safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? undefined,
-        });
-      } else {
-        setPreGameScreen('ONLINE_ENTRY');
+      const cleanCode = extractRoomCode(roomParam);
+      if (cleanCode) {
+        setJoinCodeInput(cleanCode);
+        const savedCreds = readRoomCredentials(cleanCode);
+        const canAutoResume =
+          (storedActiveRoom && storedActiveRoom === cleanCode) ||
+          Boolean(
+            savedCreds?.resumeToken &&
+              (isStandaloneMode() || !isRoomLiveInOtherTab(cleanCode))
+          );
+        if (canAutoResume) {
+          ensureWsAndSend({
+            type: 'room:join',
+            roomCode: cleanCode,
+            playerName: playerNameRef.current || I18N[langRef.current].defaultOnlinePlayer,
+            clientId: savedCreds?.clientId ?? clientIdRef.current,
+            resumeToken:
+              savedCreds?.resumeToken ??
+              safeSessionGet(ROOM_RESUME_TOKEN_KEY) ??
+              undefined,
+          });
+        } else {
+          setPreGameScreen('ONLINE_ENTRY');
+        }
+        return;
       }
-      return;
     }
 
     if (params.get('autostart') === '1') {
@@ -1273,7 +1716,7 @@ export default function App() {
       setLocalGameState(fresh);
       setScreen('PLAYING');
     }
-  }, [clientId, ensureWsAndSend]);
+  }, [ensureWsAndSend]);
 
   // Clean up WebSocket, polling & timers on unmount
   useEffect(() => {
@@ -1554,6 +1997,9 @@ export default function App() {
       setWsConnecting(false);
       setWsReconnecting(false);
       sendWs({ type: 'room:leave' });
+      removeRoomCredentials(room.roomCode);
+      clearRoomTabPing(room.roomCode);
+      setResumableRoomCode(getMostRecentResumableRoomCode());
       activeRoomCodeRef.current = null;
       previousSnapshotRef.current = null;
       updateRoomUrlParam(null);
@@ -1679,7 +2125,7 @@ export default function App() {
   const showTwoDice = activeGameState.diceMode === 'two';
 
   return (
-    <div className="relative w-screen h-[100dvh] overflow-hidden bg-[#AA6048] select-none">
+    <div className="app-shell fixed inset-0 w-full overflow-hidden bg-[#AA6048] select-none">
       {/* Animated Cosmic Artwork Backdrop behind transparent 3D orbit canvas during boot */}
       {showBootScreen && !bootLeaving && (
         <BootArtBackdrop alt={t.bootImageAlt} parallaxRef={bootParallaxRef} />
@@ -1687,7 +2133,7 @@ export default function App() {
 
       {/* Full-Viewport 3D Toy Tabletop & Cosmic Victory Canvas */}
       <div
-        className={`fixed inset-0 ${
+        className={`absolute inset-0 ${
           showBootScreen && !bootLeaving ? 'z-10 pointer-events-none' : 'z-0'
         }`}
       >
@@ -1735,7 +2181,13 @@ export default function App() {
           lang={lang}
           onChangeLang={handleChangeLang}
           preGameScreen={preGameScreen}
-          onNavigate={setPreGameScreen}
+          onNavigate={(nextScreen) => {
+            setOnlineError(null);
+            if (nextScreen === 'HOME' && !room) {
+              updateRoomUrlParam(null);
+            }
+            setPreGameScreen(nextScreen);
+          }}
           seatCharacters={seatCharacters}
           onChangeSeatCharacter={handleChangeSeatCharacter}
           localPlayers={localPlayers}
@@ -1771,23 +2223,46 @@ export default function App() {
           wsConnecting={wsConnecting}
           onlineEnabled={ONLINE_ENABLED}
           apiBaseUrl={sameOriginHealthy === true ? '' : CONFIGURED_API_BASE_URL}
-          onCreateRoom={() =>
+          resumableRoomCode={resumableRoomCode}
+          onResumeSavedRoom={(code) => {
+            if (document.activeElement instanceof HTMLElement) {
+              document.activeElement.blur();
+            }
+            ensureWsAndSend({
+              type: 'room:join',
+              roomCode: code,
+              playerName: playerName || t.defaultOnlinePlayer,
+              clientId,
+            });
+          }}
+          onCreateRoom={() => {
+            if (document.activeElement instanceof HTMLElement) {
+              document.activeElement.blur();
+            }
             ensureWsAndSend({
               type: 'room:create',
               playerName: playerName || t.defaultOnlinePlayer,
               diceMode: localDiceMode,
               clientId,
               seatCharacters,
-            })
-          }
-          onJoinRoom={() =>
+            });
+          }}
+          onJoinRoom={() => {
+            if (document.activeElement instanceof HTMLElement) {
+              document.activeElement.blur();
+            }
+            const parsedCode = extractRoomCode(joinCodeInput);
+            if (!parsedCode) return;
+            if (parsedCode !== joinCodeInput) {
+              setJoinCodeInput(parsedCode);
+            }
             ensureWsAndSend({
               type: 'room:join',
-              roomCode: joinCodeInput.trim().toUpperCase(),
+              roomCode: parsedCode,
               playerName: playerName || t.defaultOnlinePlayer,
               clientId,
-            })
-          }
+            });
+          }}
           onLeaveRoom={handleQuitToTitle}
           onClaimSeat={(targetSeat) =>
             sendWs({ type: 'room:claim_seat', targetSeat })
@@ -1808,7 +2283,7 @@ export default function App() {
 
       {/* SCREEN 04 — Pure 3D Tabletop HUD */}
       {screen !== 'PREGAME' && activeGameState.phase !== 'GAME_OVER' && (
-        <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4 pt-[max(0.625rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:p-2">
+        <div className="absolute inset-0 z-10 pointer-events-none flex flex-col justify-between safe-hud">
           {/* Top HUD Bar */}
           <header className="flex flex-col gap-1.5 sm:gap-2 [@media(max-height:500px)]:gap-1">
             <div className="flex items-center justify-between gap-2">
@@ -2120,7 +2595,7 @@ export default function App() {
                     onChange={(e) => setChatInput(e.target.value)}
                     placeholder={t.chatPlaceholder}
                     aria-label={t.chatPlaceholder}
-                    className="flex-1 min-w-0 h-11 px-3 rounded-xl border border-[#321E14]/35 bg-[#FFF9ED] text-xs font-medium text-[#321E14] focus:outline-none focus:border-[#321E14]"
+                    className="flex-1 min-w-0 h-11 px-3 rounded-xl border border-[#321E14]/35 bg-[#FFF9ED] text-base sm:text-xs font-medium text-[#321E14] focus:outline-none focus:border-[#321E14]"
                   />
                   <button
                     type="submit"

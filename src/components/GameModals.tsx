@@ -37,9 +37,9 @@ export const PauseModal: React.FC<PauseModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="pause-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#321E14]/55 pointer-events-auto"
+      className="absolute inset-0 z-50 flex items-center justify-center safe-frame bg-[#321E14]/55 pointer-events-auto"
     >
-      <div className="w-full max-w-sm max-h-[calc(100dvh-1.5rem)] overflow-y-auto custom-scrollbar bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl p-5 sm:p-6 text-center text-[#321E14]">
+      <div className="w-full max-w-sm max-h-full overflow-y-auto custom-scrollbar bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl p-5 sm:p-6 text-center text-[#321E14]">
         <h2 id="pause-title" className="font-display text-2xl font-extrabold text-[#321E14]">
           {t.pauseModalTitle}
         </h2>
@@ -172,7 +172,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="victory-title"
-      className="fixed inset-0 z-40 flex flex-col items-center justify-between p-2.5 sm:p-8 pt-[max(0.625rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pt-[max(2rem,env(safe-area-inset-top))] sm:pb-[max(2rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:p-2.5 pointer-events-none"
+      className="absolute inset-0 z-40 flex flex-col items-center justify-between safe-frame pointer-events-none"
     >
       {/* Top Cosmic Mint Title Lockup + Victory Language & Audio Controls */}
       <div className="relative w-full flex items-start justify-center mt-0.5 sm:mt-2 select-none">

@@ -8,15 +8,27 @@
 
 @layer base {
   html,
-  body,
-  #root {
+  body {
+    position: fixed;
+    inset: 0;
     width: 100%;
     height: 100%;
+    margin: 0;
+    padding: 0;
     font-family: var(--font-sans);
     background-color: #aa6048;
     color: #11172c;
     -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
     overscroll-behavior: none;
+    overflow: hidden;
+    touch-action: manipulation;
+  }
+
+  #root {
+    position: relative;
+    width: 100%;
+    height: 100%;
     overflow: hidden;
   }
 
@@ -53,6 +65,50 @@
 
   *::-webkit-scrollbar-thumb:active {
     background-color: #f15f57;
+  }
+}
+
+.app-shell {
+  height: var(--app-height, 100dvh);
+}
+
+.safe-hud {
+  padding-top: max(0.625rem, env(safe-area-inset-top, 0px));
+  padding-right: max(0.625rem, env(safe-area-inset-right, 0px));
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+  padding-left: max(0.625rem, env(safe-area-inset-left, 0px));
+}
+
+.safe-frame {
+  padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
+  padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+}
+
+@media (min-width: 640px) {
+  .safe-hud {
+    padding-top: max(1rem, env(safe-area-inset-top, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  }
+
+  .safe-frame {
+    padding-top: max(1.25rem, env(safe-area-inset-top, 0px));
+    padding-right: max(1.5rem, env(safe-area-inset-right, 0px));
+    padding-bottom: max(1.25rem, env(safe-area-inset-bottom, 0px));
+    padding-left: max(1.5rem, env(safe-area-inset-left, 0px));
+  }
+}
+
+@media (max-height: 500px) {
+  .safe-hud,
+  .safe-frame {
+    padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
+    padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+    padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
   }
 }
 

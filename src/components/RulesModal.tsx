@@ -17,11 +17,11 @@ export const RulesModal: React.FC<RulesModalProps> = ({ open, lang, onClose }) =
       role="dialog"
       aria-modal="true"
       aria-labelledby="rules-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 pt-[max(0.625rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-[#321E14]/55 pointer-events-auto"
+      className="absolute inset-0 z-50 flex items-center justify-center safe-frame bg-[#321E14]/55 pointer-events-auto"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl max-h-[min(88dvh,calc(100dvh-1.5rem))] flex flex-col overflow-hidden bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl text-[#321E14]"
+        className="w-full max-w-xl max-h-full flex flex-col overflow-hidden bg-[#FAF0DC] border-2 border-[#321E14] rounded-3xl shadow-2xl text-[#321E14]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-4 px-4 sm:px-7 py-3.5 sm:py-4 border-b border-[#321E14]/20 shrink-0">

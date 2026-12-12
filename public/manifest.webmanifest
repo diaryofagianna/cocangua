@@ -1,0 +1,26 @@
+{
+  "id": "./",
+  "name": "Cờ Cá Ngựa 3D — 12 Con Giáp",
+  "short_name": "Cờ Cá Ngựa",
+  "description": "Trò chơi Cờ Cá Ngựa 3D với bàn cờ đất nung, 12 con giáp và chế độ chơi cùng bạn bè trực tuyến.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#AA6048",
+  "background_color": "#AA6048",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

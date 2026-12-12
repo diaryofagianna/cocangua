@@ -79,6 +79,9 @@ export interface Translations {
   createRoom: string;
   roomCodePlaceholder: string;
   roomCodeAria: string;
+  pasteRoomCode: string;
+  pasteFailedHint: string;
+  resumeSavedRoomBtn: (code: string) => string;
   joinRoom: string;
   roomLookupFound: (players: number, openSeats: number) => string;
   roomLookupPlaying: string;
@@ -255,8 +258,11 @@ const VN: Translations = {
   displayNameLabel: 'Tên hiển thị của bạn',
   displayNamePlaceholder: 'Ví dụ: Minh Anh',
   createRoom: 'Tạo phòng mới',
-  roomCodePlaceholder: 'Mã phòng...',
-  roomCodeAria: 'Nhập mã phòng',
+  roomCodePlaceholder: 'Mã hoặc dán link mời...',
+  roomCodeAria: 'Nhập mã phòng hoặc dán link mời',
+  pasteRoomCode: 'Dán mã',
+  pasteFailedHint: 'Hãy chạm vào ô mã phòng rồi chọn Dán liên kết hoặc mã mời.',
+  resumeSavedRoomBtn: (code) => `Vào lại phòng ${code}`,
   joinRoom: 'Vào phòng',
   roomLookupFound: (players, openSeats) =>
     `Phòng đang mở · ${players} người đã vào · còn ${openSeats} chỗ`,
@@ -494,8 +500,11 @@ const RU: Translations = {
   displayNameLabel: 'Ваше имя',
   displayNamePlaceholder: 'Например: Анна',
   createRoom: 'Создать комнату',
-  roomCodePlaceholder: 'Код...',
-  roomCodeAria: 'Введите код комнаты',
+  roomCodePlaceholder: 'Код или ссылка...',
+  roomCodeAria: 'Введите код или вставьте ссылку комнаты',
+  pasteRoomCode: 'Вставить',
+  pasteFailedHint: 'Нажмите на поле ввода и вставьте код или ссылку приглашения.',
+  resumeSavedRoomBtn: (code) => `Вернуться в комнату ${code}`,
   joinRoom: 'Войти',
   roomLookupFound: (players, openSeats) =>
     `Комната открыта · игроков: ${players} · мест: ${openSeats}`,
@@ -733,8 +742,11 @@ const EN: Translations = {
   displayNameLabel: 'Your Display Name',
   displayNamePlaceholder: 'e.g. Alex',
   createRoom: 'Create Room',
-  roomCodePlaceholder: 'Room code...',
-  roomCodeAria: 'Enter room code',
+  roomCodePlaceholder: 'Room code or invite link...',
+  roomCodeAria: 'Enter room code or paste invite link',
+  pasteRoomCode: 'Paste',
+  pasteFailedHint: 'Tap the room code field and paste your invite link or code.',
+  resumeSavedRoomBtn: (code) => `Rejoin Room ${code}`,
   joinRoom: 'Join',
   roomLookupFound: (players, openSeats) =>
     `Room open · ${players} joined · ${openSeats} seats available`,

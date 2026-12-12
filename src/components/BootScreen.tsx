@@ -24,7 +24,7 @@ export const BootArtBackdrop: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
+      className="absolute inset-0 z-0 pointer-events-none overflow-hidden"
       style={{
         background:
           'radial-gradient(circle at 32% 48%, #21205A 0%, #100C2E 52%, #070514 100%)',
@@ -143,7 +143,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
       onClick={() => {
         if (effectiveReady) dismiss();
       }}
-      className={`fixed inset-0 z-50 flex flex-col justify-between overflow-hidden text-[#FAF0DC] transition-opacity duration-500 p-3 sm:p-6 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:p-2 ${
+      className={`absolute inset-0 z-50 flex flex-col justify-between overflow-hidden text-[#FAF0DC] transition-opacity duration-500 safe-frame ${
         leaving ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
