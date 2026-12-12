@@ -17,10 +17,11 @@ services:
       - key: CORS_ORIGIN
         value: https://diaryofagianna.github.io
 
+      # Temporary fallback until this AI Studio Firestore database is upgraded out of shared quota.
       - key: ROOM_PERSISTENCE_ENABLED
-        value: "true"
+        value: "false"
       - key: ROOM_PERSISTENCE_REQUIRED
-        value: "true"
+        value: "false"
       - key: FIREBASE_PROJECT_ID
         value: ai-studio-applet-webapp-b8f8f
       - key: FIRESTORE_DATABASE_ID
