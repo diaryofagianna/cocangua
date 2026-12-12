@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Share2,
   Trophy,
+  Trash2,
   Users,
   Volume2,
   VolumeX,
@@ -100,9 +101,11 @@ interface ScreenOverlaysProps {
   apiBaseUrl?: string;
   resumableRoomCode?: string | null;
   onResumeSavedRoom?: (code: string) => void;
+  onCloseSavedRoom?: (code: string) => void;
   onCreateRoom: () => void;
   onJoinRoom: () => void;
   onLeaveRoom: () => void;
+  onCloseRoom: () => void;
   onClaimSeat: (seat: SeatIndex) => void;
   onConfigureRoomSeat: (seat: SeatIndex, control: SeatControl) => void;
   onSetRoomSeatCharacter: (seat: SeatIndex, character: CharacterId) => void;
@@ -144,9 +147,11 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
   apiBaseUrl = '',
   resumableRoomCode = null,
   onResumeSavedRoom,
+  onCloseSavedRoom,
   onCreateRoom,
   onJoinRoom,
   onLeaveRoom,
+  onCloseRoom,
   onClaimSeat,
   onConfigureRoomSeat,
   onSetRoomSeatCharacter,
@@ -793,15 +798,35 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
             </div>
 
             {resumableRoomCode && onResumeSavedRoom && (
-              <button
-                type="button"
-                disabled={wsConnecting}
-                onClick={() => onResumeSavedRoom(resumableRoomCode)}
-                className="w-full h-12 px-4 rounded-2xl bg-[#C3DCCA] border-2 border-[#321E14] text-[#321E14] font-display font-extrabold text-sm flex items-center justify-center gap-2 hover:bg-[#B2D3BC] disabled:opacity-50 cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4 shrink-0" />
-                <span>{t.resumeSavedRoomBtn(resumableRoomCode)}</span>
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
+                <button
+                  type="button"
+                  disabled={wsConnecting}
+                  onClick={() => onResumeSavedRoom(resumableRoomCode)}
+                  className="w-full h-12 px-4 rounded-2xl bg-[#C3DCCA] border-2 border-[#321E14] text-[#321E14] font-display font-extrabold text-sm flex items-center justify-center gap-2 hover:bg-[#B2D3BC] disabled:opacity-50 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4 shrink-0" />
+                  <span>{t.resumeSavedRoomBtn(resumableRoomCode)}</span>
+                </button>
+                {onCloseSavedRoom && (
+                  <button
+                    type="button"
+                    disabled={wsConnecting}
+                    onClick={() => {
+                      const confirmation = lang === 'vn'
+                        ? `Đóng phòng đã lưu ${resumableRoomCode}? Chỉ chủ phòng đã xác minh mới được phép. Phòng có người khác đang kết nối sẽ không bị đóng.`
+                        : lang === 'ru'
+                          ? `Закрыть сохранённую комнату ${resumableRoomCode}? Только подтверждённый создатель может это сделать. Комната с другими подключёнными игроками останется открытой.`
+                          : `Close saved room ${resumableRoomCode}? Only its verified creator can do this. A room with other connected players will remain open.`;
+                      if (window.confirm(confirmation)) onCloseSavedRoom(resumableRoomCode);
+                    }}
+                    className="h-12 px-4 rounded-2xl bg-[#FAB4B4]/70 border border-[#F15F57] text-[#321E14] font-bold text-xs flex items-center justify-center gap-2 hover:bg-[#FAB4B4] disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4 shrink-0" />
+                    {lang === 'vn' ? 'Đóng phòng cũ' : lang === 'ru' ? 'Закрыть старую' : 'Close saved room'}
+                  </button>
+                )}
+              </div>
             )}
 
             {onlineError && (
@@ -889,6 +914,26 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
               </form>
             </div>
 
+            {onCloseSavedRoom && extractRoomCode(joinCodeInput).length === 8 && (
+              <button
+                type="button"
+                disabled={wsConnecting}
+                onClick={() => {
+                  const code = extractRoomCode(joinCodeInput);
+                  const confirmation = lang === 'vn'
+                    ? `Yêu cầu đóng phòng ${code}? Chỉ chủ phòng đã xác minh mới được phép. Phòng còn người chơi khác sẽ không bị đóng.`
+                    : lang === 'ru'
+                      ? `Закрыть комнату ${code}? Только подтверждённый создатель может это сделать. Если подключены другие игроки, закрытие будет отклонено.`
+                      : `Request to close room ${code}? Only its verified creator can do this. The server will refuse while other players are connected.`;
+                  if (window.confirm(confirmation)) onCloseSavedRoom(code);
+                }}
+                className="w-full h-10 px-4 rounded-xl bg-[#FAB4B4]/55 border border-[#F15F57]/60 text-[#321E14] text-xs font-bold flex items-center justify-center gap-2 hover:bg-[#FAB4B4]/80 disabled:opacity-50 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {lang === 'vn' ? 'Đóng phòng theo mã (chủ phòng)' : lang === 'ru' ? 'Закрыть по коду (создатель)' : 'Close room by code (creator only)'}
+              </button>
+            )}
+
             {roomLookup && (
               <div
                 className={`text-xs font-bold px-3.5 py-2.5 rounded-2xl border ${
@@ -954,6 +999,23 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                   >
                     <Share2 className="w-3.5 h-3.5" />
                     {t.shareInviteNative}
+                  </button>
+                )}
+                {room.canCloseRoom && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const confirmation = lang === 'vn'
+                        ? `Đóng phòng ${room.roomCode}? Thao tác này không thể hoàn tác. Phòng có người chơi khác đang kết nối sẽ bị từ chối đóng.`
+                        : lang === 'ru'
+                          ? `Закрыть комнату ${room.roomCode}? Это действие нельзя отменить. Если подключены другие игроки, сервер откажет в закрытии.`
+                          : `Close room ${room.roomCode}? This cannot be undone. The server will refuse while other players are connected.`;
+                      if (window.confirm(confirmation)) onCloseRoom();
+                    }}
+                    className="h-11 px-3.5 rounded-2xl bg-[#FAB4B4]/70 border border-[#F15F57] text-[#321E14] text-xs font-bold flex items-center gap-1.5 hover:bg-[#FAB4B4] cursor-pointer whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {lang === 'vn' ? 'Đóng phòng' : lang === 'ru' ? 'Закрыть комнату' : 'Close room'}
                   </button>
                 )}
               </div>
