@@ -116,7 +116,7 @@ Customize each color team and track your career over time:
 | Language | TypeScript | Strict types shared across client, rules engine, and server |
 | Styling | Tailwind CSS v4 | Responsive layout, theme tokens, custom scrollbars |
 | Multiplayer Server | Node.js 22+, Express 4, `ws` | Authoritative rooms, REST lookup, WebSocket state sync |
-| Cloud Data & Auth | Firebase Auth, Cloud Firestore | Optional Google Sign-In, match history, leaderboard |
+| Cloud Data & Auth | Firebase Auth, Cloud Firestore | Optional Google Sign-In, match history, leaderboard, durable online-room snapshots |
 | Testing & Tooling | `node --test`, `tsx`, ESLint, Vite 8 | Unit/integration tests, type-check, rules audit, bundling |
 | Deployment | GitHub Pages + Render Free | Split static frontend + Node.js WebSocket backend |
 
@@ -139,6 +139,7 @@ cocangua/
 │   ├── firebase.ts       # Firebase app, Auth popup handling, and Firestore setup
 │   └── i18n.ts           # Vietnamese, English, and Russian dictionaries
 ├── server.ts             # Express server, /api/health, /api/rooms/:code, and /ws multiplayer engine
+├── src/server/roomStore.ts # Firestore snapshots, private resume tokens, expiry and room restore
 ├── firebase-blueprint.json & firestore.rules  # Firestore data schema and hardened security rules
 ├── render.yaml           # Render Free Web Service Blueprint for multiplayer
 ├── .node-version         # Pinned Node.js runtime for reproducible Render builds
@@ -223,14 +224,30 @@ cp .env.example .env
 | `CORS_ORIGIN` | No | Allowed origin(s) for `/api/*` endpoints when frontend and backend run on different domains (falls back to `WEBSOCKET_ALLOWED_ORIGINS` or `*`). |
 | `PORT` | No | HTTP & WebSocket server port (defaults to `3000`; injected automatically by hosting platforms). |
 | `GEMINI_API_KEY` | No | Optional server-side API key placeholder kept out of client bundles. |
+| `ROOM_PERSISTENCE_ENABLED` | Optional | Set to `true` to persist room snapshots and private resume tokens in the named Firestore database. |
+| `ROOM_PERSISTENCE_REQUIRED` | Optional | Set to `true` with persistence enabled so the backend fails closed instead of silently reverting to RAM-only rooms. |
+| `FIREBASE_PROJECT_ID` / `FIRESTORE_DATABASE_ID` | For room persistence | Project and existing named Firestore database identifiers. |
+| `GOOGLE_APPLICATION_CREDENTIALS` | For room persistence | Path to a Render Secret File containing a service-account key with Firestore data access. Never commit the key. |
+| `FIRESTORE_ROOMS_COLLECTION` | No | Server-only collection for snapshots (`onlineRooms` by default). |
 
 Keep private credentials out of version control and client-side `VITE_*` variables.
+
+### Enable durable room recovery on Render
+
+The server can store each authoritative room snapshot and its private seat-resume tokens in the existing named Firestore database. The browser client cannot read or write the `onlineRooms` collection; it remains protected by the default-deny Firestore Rules, while the trusted server uses Application Default Credentials.
+
+1. In Google Cloud IAM for the Firebase project, create a dedicated service account and grant only Firestore data access (Cloud Datastore User / equivalent least-privilege data role).
+2. Create a JSON key for that service account and upload it to the Render Web Service as a **Secret File** named `cocangua-firestore-service-account.json`. Do not commit it or paste its private key into chat.
+3. In Render Environment, verify `GOOGLE_APPLICATION_CREDENTIALS=/etc/secrets/cocangua-firestore-service-account.json`, then set `ROOM_PERSISTENCE_ENABLED=true` and `ROOM_PERSISTENCE_REQUIRED=true`.
+4. Save and deploy. Check `/api/health`; it must report `roomPersistence: "firestore"`. If the credential file or database access is unavailable, the required mode deliberately fails closed rather than accepting RAM-only rooms.
+
+Rooms are restored before the server begins listening. Their stored game state, lobby settings, chat and private resume tokens are reloaded; connected flags are reset and players receive a 60-second rejoin window before disconnected-turn automation resumes. Rooms expire after two hours without activity. Firestore server writes bypass client Rules, so never use the service-account key in the browser.
 
 ---
 
 ## Deployment
 
-> **Render Free limitations:** Free web services sleep after 15 minutes without inbound HTTP requests or WebSocket messages and take about one minute to wake. Rooms are currently stored in server memory, so rooms and active games are lost whenever the instance sleeps, restarts, or redeploys. Free instances are intended for hobby/testing workloads, not production; a continuously active service uses almost the full 750 free instance hours per month. Keep one instance only until room state is moved to durable shared storage.
+> **Render Free limitations:** Free web services sleep after 15 minutes without inbound HTTP requests or WebSocket messages and take about one minute to wake. When Firestore room persistence is enabled, room state survives sleep/restarts; connected sockets themselves must reconnect. Free instances are intended for hobby/testing workloads, not production; a continuously active service uses almost the full 750 free instance hours per month.
 
 
 The project is structured for a **split deployment**: static frontend on **GitHub Pages** and Node.js WebSocket backend on **Render Free** (or single-service hosting via `npm run start`).
