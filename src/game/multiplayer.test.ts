@@ -1321,3 +1321,40 @@ test('idempotent room:create deduplicates HTTP retries and WS-to-HTTP fallback w
 
 
 
+
+
+test('invalid optional WebSocket auth ticket falls back to guest without blocking room creation', async () => {
+  const srv = await startServer({ port: 0, attachVite: false, allowedOrigins: '*' });
+  const wsUrl = `ws://127.0.0.1:${srv.port}/ws`;
+  const client = await connectClient(wsUrl);
+
+  try {
+    // Simulate a ticket lost during a Render restart, expired, or bound to a
+    // different client IP. The socket must remain usable as a guest.
+    client.send({ type: 'auth:ticket', ticket: 'invalid-or-expired-ticket' });
+    client.send({
+      type: 'room:create',
+      playerName: 'Guest',
+      diceMode: 'two',
+      clientId: 'guest_ticket_fallback_01',
+    });
+
+    const joined = (await client.waitFor((msg) => msg.type === 'room:joined')) as Extract<
+      ServerToClientMessage,
+      { type: 'room:joined' }
+    >;
+
+    assert.equal(joined.mySeat, 3);
+    assert.equal(joined.room.seats[3].name, 'Guest');
+    assert.equal(client.ws.readyState, WebSocket.OPEN);
+    assert.equal(
+      client.messages.some(
+        (msg) => msg.type === 'room:error' && msg.message.includes('Vé xác thực')
+      ),
+      false
+    );
+  } finally {
+    await client.close();
+    await srv.close();
+  }
+});
