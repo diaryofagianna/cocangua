@@ -148,7 +148,9 @@ test('P0/P1 multiplayer: two clients create/join room, chat, roll/move, disconne
     const activeClientB = clientB;
     assert.ok(activeClientB);
     let latestRoom: RoomSnapshot = startedOnB.room;
-    for (let step = 0; step < 8 && latestRoom.gameState?.currentSeat === 3; step++) {
+    // Two-dice doubles can grant bonus rolls. Keep progressing until the turn changes,
+    // with a generous guard to catch a genuinely stuck server without flaking on RNG.
+    for (let step = 0; step < 64 && latestRoom.gameState?.currentSeat === 3; step++) {
       const idxBefore = activeClientB.messages.length;
       if (latestRoom.gameState.phase === 'ROLL') {
         clientA.send({ type: 'game:roll' });

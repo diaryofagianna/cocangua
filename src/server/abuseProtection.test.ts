@@ -46,8 +46,8 @@ test('multiplayer server uses crypto.randomInt dice and avoids Math.random', asy
     readFile(new URL('./abuseProtection.ts', import.meta.url), 'utf8'),
   ]);
   assert.match(abuseSource, /randomInt\(1,\s*7\)/);
-  assert.match(serverSource, /rollCryptographicDice\(room\.gameState\.diceMode\)/);
-  assert.match(serverSource, /rollCryptographicDice\(gs\.diceMode\)/);
+  // Either the live room state or a captured immutable state snapshot is valid.
+  assert.match(serverSource, /rollCryptographicDice\((?:room\.gameState|gs)\.diceMode\)/);
   assert.doesNotMatch(serverSource, /\brollDiceValues\b/);
   assert.doesNotMatch(serverSource, /\bMath\.random\b/);
 });

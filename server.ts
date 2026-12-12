@@ -85,6 +85,7 @@ let activeRoomStore: RoomStore | null = null;
 let persistenceHealthy = true;
 const roomPersistQueues = new Map<string, Promise<void>>();
 const roomOperationQueues = new Map<string, Promise<unknown>>();
+const roomTimerGenerations = new WeakMap<ServerRoom, number>();
 const createRequestQueues = new Map<string, Promise<unknown>>();
 interface RecentCreateEntry {
   roomCode: string;
@@ -450,8 +451,9 @@ async function broadcastRoom(
     };
     for (const ws of room.clients.values()) sendToSocket(ws, message);
     if (rooms.get(room.roomCode) === room && room.gameState?.phase === 'GAME_OVER' && !room.resultRecorded && !room.timer) {
-      room.timer = setTimeout(() => { room.timer = null; void broadcastRoom(room, event); }, 5000);
-      room.timer.unref?.();
+      scheduleRoomCallback(room, 5000, async () => {
+        await broadcastRoom(room, event);
+      });
     }
   }
 }
@@ -466,10 +468,40 @@ function findSeatByClientId(room: ServerRoom, clientId: string): SeatIndex | nul
 }
 
 function clearRoomTimer(room: ServerRoom): void {
+  roomTimerGenerations.set(room, (roomTimerGenerations.get(room) ?? 0) + 1);
   if (room.timer) {
     clearTimeout(room.timer);
     room.timer = null;
   }
+}
+
+/**
+ * Run delayed room automation through the same per-room queue as player actions.
+ * The generation check makes an already-fired timer harmless after a reconnect,
+ * restart, or newer action has invalidated it.
+ */
+function scheduleRoomCallback(
+  room: ServerRoom,
+  delayMs: number,
+  callback: () => Promise<void> | void
+): void {
+  const generation = roomTimerGenerations.get(room) ?? 0;
+  const timer = setTimeout(() => {
+    if (room.timer === timer) room.timer = null;
+    void withRoomLock(room.roomCode, async () => {
+      if (
+        rooms.get(room.roomCode) !== room ||
+        roomTimerGenerations.get(room) !== generation
+      ) {
+        return;
+      }
+      await callback();
+    }).catch((error) => {
+      console.error('Room automation failed:', room.roomCode, error);
+    });
+  }, delayMs);
+  room.timer = timer;
+  timer.unref?.();
 }
 
 const HTTP_PRESENCE_TTL_MS = 15000;
@@ -520,21 +552,21 @@ function scheduleServerAutomation(room: ServerRoom): void {
     !room.seats[seat].connected
   );
   if (room.recoveryHoldUntil > Date.now() && disconnectedHuman) {
-    room.timer = setTimeout(() => {
-      if (rooms.get(room.roomCode) !== room) return;
+    scheduleRoomCallback(room, room.recoveryHoldUntil - Date.now(), () => {
       room.recoveryHoldUntil = 0;
       scheduleServerAutomation(room);
-    }, room.recoveryHoldUntil - Date.now());
+    });
     return;
   }
   if (!disconnectedHuman) room.recoveryHoldUntil = 0;
 
   if (gs.phase === 'NO_MOVES') {
-    room.timer = setTimeout(() => {
-      if (rooms.get(room.roomCode) !== room || !room.gameState || room.status !== 'PLAYING') return;
-      room.gameState = resolveNoMoves(room.gameState);
-      void broadcastRoom(room).then(() => scheduleServerAutomation(room));
-    }, 950);
+    scheduleRoomCallback(room, 950, async () => {
+      if (room.gameState !== gs || room.status !== 'PLAYING' || gs.phase !== 'NO_MOVES') return;
+      room.gameState = resolveNoMoves(gs);
+      await broadcastRoom(room);
+      scheduleServerAutomation(room);
+    });
     return;
   }
 
@@ -545,30 +577,32 @@ function scheduleServerAutomation(room: ServerRoom): void {
     Boolean(seatInfo.occupantClientId) &&
     !seatInfo.connected;
 
-  // Bot plays immediately; disconnected human gets a 14s reconnect grace window before auto-move
+  // Bot plays immediately; disconnected human gets a 14s reconnect grace window before auto-move.
   if (currentPlayer.control === 'bot' || isDisconnectedHuman) {
     const delay = isDisconnectedHuman ? 14000 : gs.phase === 'ROLL' ? 650 : 700;
     if (gs.phase === 'ROLL') {
-      room.timer = setTimeout(() => {
-        if (rooms.get(room.roomCode) !== room || !room.gameState || room.status !== 'PLAYING') return;
-        const dice = rollCryptographicDice(room.gameState.diceMode);
-        room.gameState = applyRoll(room.gameState, dice);
-        void broadcastRoom(room, 'rolled').then(() => scheduleServerAutomation(room));
-      }, delay);
+      scheduleRoomCallback(room, delay, async () => {
+        if (room.gameState !== gs || room.status !== 'PLAYING' || gs.phase !== 'ROLL') return;
+        const dice = rollCryptographicDice(gs.diceMode);
+        room.gameState = applyRoll(gs, dice);
+        await broadcastRoom(room, 'rolled');
+        scheduleServerAutomation(room);
+      });
     } else if (gs.phase === 'MOVE') {
-      room.timer = setTimeout(() => {
-        if (rooms.get(room.roomCode) !== room || !room.gameState || room.status !== 'PLAYING') return;
-        const move = chooseBotMove(room.gameState);
+      scheduleRoomCallback(room, delay, async () => {
+        if (room.gameState !== gs || room.status !== 'PLAYING' || gs.phase !== 'MOVE') return;
+        const move = chooseBotMove(gs);
         if (!move) {
-          room.gameState = resolveNoMoves({ ...room.gameState, phase: 'NO_MOVES' });
-          void broadcastRoom(room).then(() => scheduleServerAutomation(room));
+          room.gameState = resolveNoMoves({ ...gs, phase: 'NO_MOVES' });
+          await broadcastRoom(room);
         } else {
           const hadKick = Boolean(move.kicks);
-          room.gameState = applyMove(room.gameState, move);
-          const ev = room.gameState.winner !== null ? 'won' : hadKick ? 'kicked' : 'moved';
-          void broadcastRoom(room, ev).then(() => scheduleServerAutomation(room));
+          room.gameState = applyMove(gs, move);
+          const event = room.gameState.winner !== null ? 'won' : hadKick ? 'kicked' : 'moved';
+          await broadcastRoom(room, event);
         }
-      }, delay);
+        scheduleServerAutomation(room);
+      });
     }
   }
 }
