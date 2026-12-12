@@ -180,6 +180,7 @@ test('P0/P1 multiplayer: two clients create/join room, chat, roll/move, disconne
       roomCode,
       playerName: 'Binh',
       clientId: 'device_b_002',
+      resumeToken: joinedB.resumeToken,
     });
     const rejoinedB = (await clientBReconnected.waitFor(
       (m) => m.type === 'room:joined'
@@ -262,7 +263,7 @@ test('WEBSOCKET_ALLOWED_ORIGINS enforces GitHub Pages origin and supports create
       playerName: 'GuestGHP',
       clientId: 'ghp_guest_002',
     });
-    await clientB.waitFor((m) => m.type === 'room:joined');
+    const joinedGuest = (await clientB.waitFor((m) => m.type === 'room:joined')) as Extract<ServerToClientMessage, { type: 'room:joined' }>;
 
     clientA.send({ type: 'room:start' });
     await clientB.waitFor((m) => m.type === 'room:state' && m.room.status === 'PLAYING');
@@ -280,6 +281,7 @@ test('WEBSOCKET_ALLOWED_ORIGINS enforces GitHub Pages origin and supports create
       roomCode,
       playerName: 'HostGHP',
       clientId: 'ghp_host_001',
+      resumeToken: created.resumeToken,
     });
     const restored = (await clientARestored.waitFor(
       (m) => m.type === 'room:joined'
@@ -318,6 +320,7 @@ test('HTTP REST fallback supports room create, join, start, roll/move, chat, lea
       type: string;
       roomCode: string;
       mySeat: number;
+      resumeToken: string;
       room: RoomSnapshot;
     };
     assert.equal(created.type, 'room:joined');
@@ -356,6 +359,7 @@ test('HTTP REST fallback supports room create, join, start, roll/move, chat, lea
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         clientId: 'http_host_001',
+        resumeToken: created.resumeToken,
         action: { type: 'chat:send', text: 'Chào từ HTTP!' },
       }),
     });
@@ -372,6 +376,7 @@ test('HTTP REST fallback supports room create, join, start, roll/move, chat, lea
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         clientId: 'http_host_001',
+        resumeToken: created.resumeToken,
         action: { type: 'room:start' },
       }),
     });
@@ -387,6 +392,7 @@ test('HTTP REST fallback supports room create, join, start, roll/move, chat, lea
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         clientId: 'http_host_001',
+        resumeToken: created.resumeToken,
         action: { type: 'game:roll' },
       }),
     });
@@ -406,7 +412,8 @@ test('HTTP REST fallback supports room create, join, start, roll/move, chat, lea
 
     // 6. Snapshot endpoint returns fresh room state & preserves HTTP seat connectivity
     const snapRes = await fetch(
-      `${baseHttp}/api/rooms/${roomCode}/snapshot?clientId=http_host_001`
+      `${baseHttp}/api/rooms/${roomCode}/snapshot?clientId=http_host_001`,
+      { headers: { 'X-Room-Resume-Token': created.resumeToken } }
     );
     assert.equal(snapRes.status, 200);
     const snapData = (await snapRes.json()) as {
@@ -436,6 +443,7 @@ test('HTTP REST fallback supports room create, join, start, roll/move, chat, lea
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         clientId: 'http_host_001',
+        resumeToken: created.resumeToken,
         action: { type: 'room:leave' },
       }),
     });
