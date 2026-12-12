@@ -224,9 +224,9 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
   // SCREEN 01 — HOME (3D rotating board completely open in center!)
   if (preGameScreen === 'HOME') {
     return (
-      <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-2.5 sm:p-6 pt-[max(0.625rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.625rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:p-2 [@media(max-height:500px)]:gap-1">
+      <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-2.5 sm:p-6 pt-[max(0.625rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:p-2 [@media(max-height:500px)]:gap-1">
         {/* Top bar: Bold CỜ CÁ NGỰA emblem + language switcher + rules/mute buttons */}
-        <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1.5 sm:gap-4 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:items-start [@media(max-height:500px)]:justify-between">
+        <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1.5 sm:gap-3 lg:gap-4 [@media(max-height:500px)]:flex-row [@media(max-height:500px)]:items-start [@media(max-height:500px)]:justify-between">
           <div className="pointer-events-auto flex items-center justify-between sm:justify-start gap-2 sm:gap-3 min-w-0">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               {!iconError ? (
@@ -264,15 +264,15 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
               )}
               <div className="min-w-0">
                 <h1
-                  className="font-display text-lg min-[380px]:text-xl sm:text-4xl font-black tracking-tight text-[#FAF0DC] truncate"
+                  className="font-display text-lg min-[380px]:text-xl md:text-2xl lg:text-4xl font-black tracking-tight text-[#FAF0DC] truncate"
                   style={{ textShadow: '0 3px 12px rgba(50, 30, 20, 0.55)' }}
                 >
                   {t.brandTitle}
                 </h1>
-                <p className="text-[11px] sm:text-sm font-semibold text-[#FAF0DC]/90 truncate">
+                <p className="text-[11px] sm:text-xs lg:text-sm font-semibold text-[#FAF0DC]/90 truncate">
                   {t.brandSubtitle}
                   {playerProfile.gamesPlayed > 0 && (
-                    <span className="hidden sm:inline font-mono tabular-nums text-[#FAD282]">
+                    <span className="hidden lg:inline font-mono tabular-nums text-[#FAD282]">
                       {' '}
                       · {t.careerStats(playerProfile.gamesPlayed, playerProfile.wins, playerProfile.kicks)}
                     </span>
@@ -291,32 +291,32 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
             </button>
           </div>
 
-          <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap justify-between sm:justify-end">
+          <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 lg:gap-2 shrink-0 flex-wrap justify-between sm:justify-end">
             <LanguageSwitcher lang={lang} onChange={onChangeLang} compact />
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-1 sm:gap-1.5 lg:gap-2 min-w-0">
               <button
                 type="button"
                 onClick={() => onOpenRecords('PROFILE')}
                 aria-label={t.recordsButton}
                 title={t.recordsButton}
-                className="h-10 sm:h-11 px-2.5 sm:px-3.5 rounded-2xl bg-[#FAD282] border border-[#321E14]/45 text-[#321E14] font-bold text-[11px] sm:text-sm flex items-center gap-1 sm:gap-1.5 shadow-md hover:bg-[#F5C569] transition-colors cursor-pointer whitespace-nowrap"
+                className="h-10 lg:h-11 px-2 min-[380px]:px-2.5 lg:px-3.5 rounded-2xl bg-[#FAD282] border border-[#321E14]/45 text-[#321E14] font-bold text-[11px] lg:text-sm flex items-center gap-1 lg:gap-1.5 shadow-md hover:bg-[#F5C569] transition-colors cursor-pointer min-w-0"
               >
-                <Trophy className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span>{t.recordsButton}</span>
+                <Trophy className="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0" />
+                <span className="truncate">{t.recordsButton}</span>
               </button>
               <button
                 type="button"
                 onClick={onOpenRules}
-                className="h-10 sm:h-11 px-2.5 sm:px-4 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] font-bold text-[11px] sm:text-sm flex items-center gap-1 sm:gap-2 shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer whitespace-nowrap"
+                className="h-10 lg:h-11 px-2 min-[380px]:px-2.5 lg:px-4 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] font-bold text-[11px] lg:text-sm flex items-center gap-1 lg:gap-2 shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <BookOpen className="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0" />
                 <span>{t.rulesButton}</span>
               </button>
               <button
                 type="button"
                 onClick={onToggleMute}
                 aria-label={muted ? t.muteOn : t.muteOff}
-                className="hidden sm:flex w-11 h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer shrink-0"
+                className="hidden sm:flex w-10 h-10 lg:w-11 lg:h-11 rounded-2xl bg-[#FAF0DC] border border-[#321E14]/45 text-[#321E14] items-center justify-center shadow-md hover:bg-[#FAD282] transition-colors cursor-pointer shrink-0"
               >
                 {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
               </button>
@@ -530,11 +530,11 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                 <span className="text-xs sm:text-sm font-bold text-[#321E14]">
                   {t.defaultDiceLabel}
                 </span>
-                <div className="flex items-center gap-1 p-1 bg-[#E8EFCF] border border-[#321E14]/30 rounded-xl">
+                <div className="flex flex-wrap items-center gap-1 p-1 bg-[#E8EFCF] border border-[#321E14]/30 rounded-xl max-w-full">
                   <button
                     type="button"
                     onClick={() => onChangeLocalDiceMode('two')}
-                    className={`px-3 py-2 rounded-lg text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                    className={`px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
                       localDiceMode === 'two'
                         ? 'bg-[#321E14] text-[#FAF0DC]'
                         : 'text-[#321E14]'
@@ -545,7 +545,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                   <button
                     type="button"
                     onClick={() => onChangeLocalDiceMode('one')}
-                    className={`px-3 py-2 rounded-lg text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                    className={`px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
                       localDiceMode === 'one'
                         ? 'bg-[#321E14] text-[#FAF0DC]'
                         : 'text-[#321E14]'
@@ -560,13 +560,13 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                 <span className="text-xs sm:text-sm font-bold text-[#321E14]">
                   {t.botDifficultyLabel}
                 </span>
-                <div className="flex items-center gap-1 p-1 bg-[#E8EFCF] border border-[#321E14]/30 rounded-xl">
+                <div className="flex items-center gap-1 p-1 bg-[#E8EFCF] border border-[#321E14]/30 rounded-xl max-w-full">
                   {(['casual', 'smart'] as BotDifficulty[]).map((diff) => (
                     <button
                       key={diff}
                       type="button"
                       onClick={() => onChangeBotDifficulty(diff)}
-                      className={`px-3 py-2 rounded-lg text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                      className={`px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg text-[11px] sm:text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
                         botDifficulty === diff
                           ? 'bg-[#321E14] text-[#FAF0DC]'
                           : 'text-[#321E14]'
@@ -968,7 +968,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
               />
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <span className="text-xs font-bold text-[#5B4435]">{t.diceModeLabel}</span>
               {isHost ? (
                 <div className="flex items-center gap-1 p-1 bg-[#E8EFCF] border border-[#321E14]/25 rounded-xl">

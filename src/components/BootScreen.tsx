@@ -143,7 +143,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
       onClick={() => {
         if (effectiveReady) dismiss();
       }}
-      className={`fixed inset-0 z-50 flex flex-col justify-between overflow-hidden text-[#FAF0DC] transition-opacity duration-500 p-3 sm:p-6 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] ${
+      className={`fixed inset-0 z-50 flex flex-col justify-between overflow-hidden text-[#FAF0DC] transition-opacity duration-500 p-3 sm:p-6 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:p-2 ${
         leaving ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
@@ -173,7 +173,7 @@ export const BootScreen: React.FC<BootScreenProps> = ({
         className="relative z-10 flex items-center justify-between gap-2 min-w-0"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#140F34]/75 border border-[#FAF0DC]/20 backdrop-blur-md shadow-lg min-w-0 max-w-[calc(100%-8.5rem)] sm:max-w-none">
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-[#140F34]/75 border border-[#FAF0DC]/20 backdrop-blur-md shadow-lg min-w-0 flex-1 max-w-fit">
           <Sparkles className="w-3.5 h-3.5 text-[#FAD282] shrink-0" />
           <span className="text-[11px] sm:text-xs font-bold tracking-wide text-[#FAF0DC] truncate">
             {t.brandSubtitle}

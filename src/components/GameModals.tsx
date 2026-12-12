@@ -172,7 +172,7 @@ export const VictoryModal: React.FC<VictoryModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="victory-title"
-      className="fixed inset-0 z-40 flex flex-col items-center justify-between p-2.5 sm:p-8 pt-[max(0.625rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pointer-events-none"
+      className="fixed inset-0 z-40 flex flex-col items-center justify-between p-2.5 sm:p-8 pt-[max(0.625rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pt-[max(2rem,env(safe-area-inset-top))] sm:pb-[max(2rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:p-2.5 pointer-events-none"
     >
       {/* Top Cosmic Mint Title Lockup + Victory Language & Audio Controls */}
       <div className="relative w-full flex items-start justify-center mt-0.5 sm:mt-2 select-none">

@@ -1808,7 +1808,7 @@ export default function App() {
 
       {/* SCREEN 04 — Pure 3D Tabletop HUD */}
       {screen !== 'PREGAME' && activeGameState.phase !== 'GAME_OVER' && (
-        <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4 pt-[max(0.625rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:p-2">
+        <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4 pt-[max(0.625rem,env(safe-area-inset-top))] pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] [@media(max-height:500px)]:p-2">
           {/* Top HUD Bar */}
           <header className="flex flex-col gap-1.5 sm:gap-2 [@media(max-height:500px)]:gap-1">
             <div className="flex items-center justify-between gap-2">
@@ -1830,7 +1830,7 @@ export default function App() {
                   />
                 </div>
                 <div className="min-w-0 flex-1 sm:flex-initial">
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#5B4435]">
+                  <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wide text-[#5B4435] min-w-0">
                     <span
                       className="w-2.5 h-2.5 rounded-full shrink-0"
                       style={{ backgroundColor: currentTheme.primary }}
@@ -1850,7 +1850,7 @@ export default function App() {
                 </div>
 
                 {isOnline && room && (
-                  <div className="hidden sm:flex items-center gap-1.5 pl-2.5 ml-1 border-l border-[#321E14]/20">
+                  <div className="hidden sm:flex items-center gap-1.5 pl-2.5 ml-1 border-l border-[#321E14]/20 shrink-0">
                     <span className="font-mono text-xs font-extrabold text-[#321E14] whitespace-nowrap">
                       {room.roomCode}
                     </span>
@@ -1928,7 +1928,7 @@ export default function App() {
 
               {/* Right Utility Buttons (>=44px mobile touch targets) */}
               <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
-                <div className="hidden sm:block">
+                <div className="hidden md:block">
                   <LanguageSwitcher lang={lang} onChange={handleChangeLang} compact />
                 </div>
                 <button
@@ -1996,7 +1996,7 @@ export default function App() {
                   return (
                     <div
                       key={seat}
-                      className="px-1.5 py-1 rounded-xl border border-[#321E14]/25 bg-[#FAF0DC]/70 text-[10px] font-semibold text-[#5B4435] text-center truncate opacity-60"
+                      className="px-1.5 py-1 [@media(max-height:500px)]:py-0.5 rounded-xl border border-[#321E14]/25 bg-[#FAF0DC]/70 text-[10px] font-semibold text-[#5B4435] text-center truncate opacity-60"
                     >
                       {t.closedSeat}
                     </div>
@@ -2010,7 +2010,7 @@ export default function App() {
                 return (
                   <div
                     key={seat}
-                    className={`px-1.5 py-1 rounded-xl border-2 bg-[#FAF0DC] flex items-center justify-center gap-1 shadow-sm min-w-0 ${
+                    className={`px-1.5 py-1 [@media(max-height:500px)]:py-0.5 rounded-xl border-2 bg-[#FAF0DC] flex items-center justify-center gap-1 shadow-sm min-w-0 ${
                       isActive ? 'ring-1 ring-[#321E14]/20' : 'opacity-80'
                     }`}
                     style={{
@@ -2084,7 +2084,7 @@ export default function App() {
             )}
 
             {isOnline && room && chatOpen && (
-              <div className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] bg-[#FAF0DC] border-2 border-[#321E14] rounded-2xl p-3 shadow-xl space-y-2">
+              <div className="pointer-events-auto w-full max-w-[min(28rem,calc(100vw-1rem))] max-h-[min(15rem,44dvh)] overflow-y-auto custom-scrollbar bg-[#FAF0DC] border-2 border-[#321E14] rounded-2xl p-3 shadow-xl space-y-2">
                 <div className="flex flex-wrap gap-1.5">
                   {t.quickReactions.map((phrase) => (
                     <button

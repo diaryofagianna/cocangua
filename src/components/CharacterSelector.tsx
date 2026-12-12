@@ -42,7 +42,7 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
         <div
           role="dialog"
           aria-label={t.characterPickerTitle(t.seatShortNames[activeTab])}
-          className="mb-2 bg-[#FAF0DC]/98 border-2 border-[#321E14] rounded-3xl p-3 sm:p-4 shadow-2xl text-[#321E14]"
+          className="mb-2 bg-[#FAF0DC]/98 border-2 border-[#321E14] rounded-3xl p-2.5 sm:p-4 [@media(max-height:500px)]:p-2.5 shadow-2xl text-[#321E14]"
         >
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#321E14]/15">
             <div className="flex items-center gap-2 min-w-0">
@@ -70,7 +70,7 @@ export const CharacterSelector: React.FC<CharacterSelectorProps> = ({
             </button>
           </div>
 
-          <div className="mt-2.5 grid grid-cols-2 min-[340px]:grid-cols-3 sm:grid-cols-4 gap-1.5 sm:gap-2 max-h-[min(36dvh,16rem)] [@media(max-height:500px)]:max-h-[30dvh] overflow-y-auto custom-scrollbar pr-1.5">
+          <div className="mt-2.5 grid grid-cols-2 min-[340px]:grid-cols-3 sm:grid-cols-4 gap-1.5 sm:gap-2 max-h-[min(36dvh,16rem)] [@media(max-height:500px)]:max-h-[26dvh] overflow-y-auto custom-scrollbar pr-1.5">
             {CHARACTER_IDS.map((charId) => {
               const isSelected = seatCharacters[activeTab] === charId;
               const imgUrl = gallery?.[charId];
