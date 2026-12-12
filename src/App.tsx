@@ -77,6 +77,7 @@ import {
 type AppScreen = 'PREGAME' | 'PLAYING' | 'PAUSED';
 
 const ACTIVE_ROOM_KEY = 'co_ca_ngua_active_room';
+const ROOM_RESUME_TOKEN_KEY = 'co_ca_ngua_room_resume_token';
 function getConfiguredSocketUrl(): string {
   return (import.meta.env.VITE_WS_URL as string | undefined)?.trim() || '';
 }
@@ -543,6 +544,7 @@ export default function App() {
       } else {
         url.searchParams.delete('room');
         safeSessionRemove(ACTIVE_ROOM_KEY);
+        safeSessionRemove(ROOM_RESUME_TOKEN_KEY);
       }
       window.history.replaceState({}, '', url.toString());
     } catch {
@@ -626,7 +628,7 @@ export default function App() {
   }, []);
 
   const applyJoinedRoom = useCallback(
-    (payload: { roomCode: string; room: RoomSnapshot; mySeat: SeatIndex | null }) => {
+    (payload: { roomCode: string; room: RoomSnapshot; mySeat: SeatIndex | null; resumeToken?: string }) => {
       clearWsTimers();
       setOnlineError(null);
       setWsConnecting(false);
@@ -634,6 +636,8 @@ export default function App() {
       reconnectAttemptRef.current = 0;
       activeRoomCodeRef.current = payload.roomCode;
       updateRoomUrlParam(payload.roomCode);
+      if (payload.resumeToken) safeSessionSet(ROOM_RESUME_TOKEN_KEY, payload.resumeToken);
+      else safeSessionRemove(ROOM_RESUME_TOKEN_KEY);
       previousSnapshotRef.current = payload.room;
       setRoom(payload.room);
       setMySeat(payload.mySeat);
@@ -771,7 +775,10 @@ export default function App() {
             const base = resolveApiBase();
             const res = await fetch(
               `${base}/api/rooms/${encodeURIComponent(roomCode)}/snapshot?clientId=${encodeURIComponent(clientId)}`,
-              { signal: controller.signal }
+              {
+                headers: { 'X-Room-Resume-Token': safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? '' },
+                signal: controller.signal,
+              }
             );
             if (res.status === 404) {
               handleDeadRoomError('Phòng không còn tồn tại.');
@@ -822,7 +829,7 @@ export default function App() {
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ clientId, action }),
+            body: JSON.stringify({ clientId, resumeToken: safeSessionGet(ROOM_RESUME_TOKEN_KEY), action }),
             signal: controller.signal,
           }
         );
@@ -890,6 +897,7 @@ export default function App() {
           : {
               playerName: entryMsg.playerName,
               clientId: entryMsg.clientId,
+              resumeToken: safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? undefined,
             };
 
       const controller = new AbortController();
@@ -906,6 +914,7 @@ export default function App() {
               type: 'room:joined';
               roomCode: string;
               mySeat: SeatIndex | null;
+              resumeToken?: string;
               room: RoomSnapshot;
             }
           | {
@@ -964,20 +973,23 @@ export default function App() {
   );
 
   const ensureWsAndSend = useCallback(
-    (initialMsg: ClientToServerMessage) => {
+    (incomingMsg: ClientToServerMessage) => {
+      const messageToSend: ClientToServerMessage =
+        incomingMsg.type === 'room:join' && !incomingMsg.resumeToken
+          ? { ...incomingMsg, resumeToken: safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? undefined }
+          : incomingMsg;
       setOnlineError(null);
       intentionalLeaveRef.current = false;
       clearWsTimers();
       const attemptToken = ++wsAttemptTokenRef.current;
-
       const isRoomEntry =
-        initialMsg.type === 'room:create' || initialMsg.type === 'room:join';
+        messageToSend.type === 'room:create' || messageToSend.type === 'room:join';
 
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN && transportModeRef.current === 'ws') {
-        wsRef.current.send(JSON.stringify(initialMsg));
+        wsRef.current.send(JSON.stringify(messageToSend));
         if (isRoomEntry) {
           setWsConnecting(true);
-          pendingActionRef.current = initialMsg;
+          pendingActionRef.current = messageToSend;
           wsConnectTimerRef.current = window.setTimeout(() => {
             if (wsAttemptTokenRef.current !== attemptToken || intentionalLeaveRef.current) return;
             const pending = pendingActionRef.current;
@@ -998,16 +1010,19 @@ export default function App() {
         return;
       }
 
-      if (transportModeRef.current === 'http' && isRoomEntry) {
+      if (
+        transportModeRef.current === 'http' &&
+        (messageToSend.type === 'room:create' || messageToSend.type === 'room:join')
+      ) {
         stopHttpPolling();
         setWsConnecting(true);
-        void executeHttpRoomEntry(initialMsg);
+        void executeHttpRoomEntry(messageToSend);
         return;
       }
 
       stopHttpPolling();
       setWsConnecting(true);
-      pendingActionRef.current = initialMsg;
+      pendingActionRef.current = messageToSend;
 
       if (wsRef.current) {
         const previousWs = wsRef.current;
@@ -1184,6 +1199,7 @@ export default function App() {
                 roomCode: roomToRecover,
                 playerName: playerNameRef.current || I18N[langRef.current].defaultOnlinePlayer,
                 clientId,
+                resumeToken: safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? undefined,
               });
             }, delay);
           }
@@ -1235,6 +1251,7 @@ export default function App() {
           roomCode: cleanCode,
           playerName: playerNameRef.current || I18N[langRef.current].defaultOnlinePlayer,
           clientId,
+          resumeToken: safeSessionGet(ROOM_RESUME_TOKEN_KEY) ?? undefined,
         });
       } else {
         setPreGameScreen('ONLINE_ENTRY');
