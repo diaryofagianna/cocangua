@@ -813,7 +813,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                     type="button"
                     disabled={wsConnecting}
                     onClick={() => {
-                      const confirmation = lang === 'vi'
+                      const confirmation = lang === 'vn'
                         ? `Đóng phòng đã lưu ${resumableRoomCode}? Chỉ chủ phòng đã xác minh mới được phép. Phòng có người khác đang kết nối sẽ không bị đóng.`
                         : lang === 'ru'
                           ? `Закрыть сохранённую комнату ${resumableRoomCode}? Только подтверждённый создатель может это сделать. Комната с другими подключёнными игроками останется открытой.`
@@ -823,7 +823,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                     className="h-12 px-4 rounded-2xl bg-[#FAB4B4]/70 border border-[#F15F57] text-[#321E14] font-bold text-xs flex items-center justify-center gap-2 hover:bg-[#FAB4B4] disabled:opacity-50 cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4 shrink-0" />
-                    {lang === 'vi' ? 'Đóng phòng cũ' : lang === 'ru' ? 'Закрыть старую' : 'Close saved room'}
+                    {lang === 'vn' ? 'Đóng phòng cũ' : lang === 'ru' ? 'Закрыть старую' : 'Close saved room'}
                   </button>
                 )}
               </div>
@@ -920,7 +920,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                 disabled={wsConnecting}
                 onClick={() => {
                   const code = extractRoomCode(joinCodeInput);
-                  const confirmation = lang === 'vi'
+                  const confirmation = lang === 'vn'
                     ? `Yêu cầu đóng phòng ${code}? Chỉ chủ phòng đã xác minh mới được phép. Phòng còn người chơi khác sẽ không bị đóng.`
                     : lang === 'ru'
                       ? `Закрыть комнату ${code}? Только подтверждённый создатель может это сделать. Если подключены другие игроки, закрытие будет отклонено.`
@@ -930,7 +930,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                 className="w-full h-10 px-4 rounded-xl bg-[#FAB4B4]/55 border border-[#F15F57]/60 text-[#321E14] text-xs font-bold flex items-center justify-center gap-2 hover:bg-[#FAB4B4]/80 disabled:opacity-50 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                {lang === 'vi' ? 'Đóng phòng theo mã (chủ phòng)' : lang === 'ru' ? 'Закрыть по коду (создатель)' : 'Close room by code (creator only)'}
+                {lang === 'vn' ? 'Đóng phòng theo mã (chủ phòng)' : lang === 'ru' ? 'Закрыть по коду (создатель)' : 'Close room by code (creator only)'}
               </button>
             )}
 
@@ -1005,7 +1005,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const confirmation = lang === 'vi'
+                      const confirmation = lang === 'vn'
                         ? `Đóng phòng ${room.roomCode}? Thao tác này không thể hoàn tác. Phòng có người chơi khác đang kết nối sẽ bị từ chối đóng.`
                         : lang === 'ru'
                           ? `Закрыть комнату ${room.roomCode}? Это действие нельзя отменить. Если подключены другие игроки, сервер откажет в закрытии.`
@@ -1015,7 +1015,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                     className="h-11 px-3.5 rounded-2xl bg-[#FAB4B4]/70 border border-[#F15F57] text-[#321E14] text-xs font-bold flex items-center gap-1.5 hover:bg-[#FAB4B4] cursor-pointer whitespace-nowrap"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    {lang === 'vi' ? 'Đóng phòng' : lang === 'ru' ? 'Закрыть комнату' : 'Close room'}
+                    {lang === 'vn' ? 'Đóng phòng' : lang === 'ru' ? 'Закрыть комнату' : 'Close room'}
                   </button>
                 )}
               </div>
