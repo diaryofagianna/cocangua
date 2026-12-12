@@ -1970,8 +1970,13 @@ export async function startServer(options: StartServerOptions = {}) {
         const ticketRecord = wsAuthTickets.get(msg.ticket);
         wsAuthTickets.delete(msg.ticket);
         if (!ticketRecord || ticketRecord.expiresAt <= Date.now() || ticketRecord.ip !== connectionIp) {
-          sendToSocket(ws, { type: 'room:error', message: 'Vé xác thực đã hết hạn hoặc không hợp lệ.' });
-          ws.close(4003, 'Invalid auth ticket'); return;
+          // Authentication is optional for casual multiplayer. A ticket can
+          // disappear after an instance restart or fail its IP binding when a
+          // mobile client changes network/proxy path. Never grant an identity
+          // from an invalid ticket, but keep the socket as an unauthenticated
+          // guest instead of breaking room creation/join.
+          authenticatedUid = null;
+          return;
         }
         authenticatedUid = ticketRecord.uid;
         return;
