@@ -1343,8 +1343,9 @@ export interface StartServerOptions {
 }
 
 export async function startServer(options: StartServerOptions = {}) {
+  const isDevRuntime = process.env.NODE_ENV !== 'production' && options.roomStore === undefined;
   const persistenceRequired =
-    process.env.ROOM_PERSISTENCE_REQUIRED === 'true' && options.roomStore === undefined;
+    process.env.ROOM_PERSISTENCE_REQUIRED === 'true' && !isDevRuntime && options.roomStore === undefined;
   const credPath = process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim();
   const missingCredFile = Boolean(credPath && !fs.existsSync(credPath));
 
