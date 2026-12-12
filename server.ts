@@ -188,7 +188,11 @@ async function restorePersistedRooms(store: RoomStore): Promise<void> {
     rooms.set(room.roomCode, room);
     restoredCount += 1;
     await persistRoom(room);
-    if (room.status === 'PLAYING') scheduleServerAutomation(room);
+    if (room.status === 'PLAYING' && room.gameState?.phase === 'GAME_OVER' && !room.resultRecorded) {
+      void broadcastRoom(room);
+    } else if (room.status === 'PLAYING') {
+      scheduleServerAutomation(room);
+    }
   }
   console.info('Restored online rooms from Firestore:', restoredCount);
 }
@@ -274,17 +278,19 @@ async function ensureRoomResultRecorded(room: ServerRoom): Promise<void> {
   }
   const matchId = room.matchId ?? randomUUID();
   room.matchId = matchId;
-  const pending = saveAuthoritativeMatchResult({
+  // Freeze the server-computed result before the asynchronous Firestore transaction.
+  const stableInput = structuredClone({
     matchId,
     roomCode: room.roomCode,
     seats: room.seats,
     seatUids: room.seatUids,
     gameState,
   });
+  const pending = saveAuthoritativeMatchResult(stableInput);
   room.resultRecording = pending;
   try {
     await pending;
-    room.resultRecorded = true;
+    if (room.matchId === matchId && room.resultRecording === pending) room.resultRecorded = true;
   } finally {
     if (room.resultRecording === pending) room.resultRecording = null;
   }
@@ -820,6 +826,9 @@ function handleRoomAction(
 
   if (msg.type === 'game:restart') {
     if (room.hostClientId !== activeClientId) return { ok: true };
+    if (room.gameState?.phase === 'GAME_OVER' && !room.resultRecorded) {
+      return { ok: false, message: 'Kết quả trận đấu đang được xác minh và lưu. Vui lòng thử lại sau ít giây.' };
+    }
     clearRoomTimer(room);
     if (msg.backToLobby) {
       room.status = 'LOBBY';
