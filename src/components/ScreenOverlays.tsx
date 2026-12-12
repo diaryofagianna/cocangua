@@ -914,6 +914,26 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
               </form>
             </div>
 
+            {onCloseSavedRoom && extractRoomCode(joinCodeInput).length === 8 && (
+              <button
+                type="button"
+                disabled={wsConnecting}
+                onClick={() => {
+                  const code = extractRoomCode(joinCodeInput);
+                  const confirmation = lang === 'vi'
+                    ? `Yêu cầu đóng phòng ${code}? Chỉ chủ phòng đã xác minh mới được phép. Phòng còn người chơi khác sẽ không bị đóng.`
+                    : lang === 'ru'
+                      ? `Закрыть комнату ${code}? Только подтверждённый создатель может это сделать. Если подключены другие игроки, закрытие будет отклонено.`
+                      : `Request to close room ${code}? Only its verified creator can do this. The server will refuse while other players are connected.`;
+                  if (window.confirm(confirmation)) onCloseSavedRoom(code);
+                }}
+                className="w-full h-10 px-4 rounded-xl bg-[#FAB4B4]/55 border border-[#F15F57]/60 text-[#321E14] text-xs font-bold flex items-center justify-center gap-2 hover:bg-[#FAB4B4]/80 disabled:opacity-50 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {lang === 'vi' ? 'Đóng phòng theo mã (chủ phòng)' : lang === 'ru' ? 'Закрыть по коду (создатель)' : 'Close room by code (creator only)'}
+              </button>
+            )}
+
             {roomLookup && (
               <div
                 className={`text-xs font-bold px-3.5 py-2.5 rounded-2xl border ${
