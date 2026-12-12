@@ -1,5 +1,5 @@
 export const ROOM_ABANDONED_TTL_MS = 30 * 60_000;
-export const HTTP_PRESENCE_TTL_MS = 15_000;
+export const HTTP_PRESENCE_TTL_MS = 120_000;
 export const WEBSOCKET_OPEN_STATE = 1;
 
 export interface RoomPresenceForLifecycle {
