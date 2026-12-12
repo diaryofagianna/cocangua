@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: cocangua-multiplayer
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install --no-audit --no-fund
+    startCommand: npm run start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 24.22.1
+      - key: NODE_ENV
+        value: production
+      - key: WEBSOCKET_ALLOWED_ORIGINS
+        value: https://diaryofagianna.github.io
+      - key: CORS_ORIGIN
+        value: https://diaryofagianna.github.io

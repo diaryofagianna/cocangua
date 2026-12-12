@@ -118,7 +118,7 @@ Customize each color team and track your career over time:
 | Multiplayer Server | Node.js 22+, Express 4, `ws` | Authoritative rooms, REST lookup, WebSocket state sync |
 | Cloud Data & Auth | Firebase Auth, Cloud Firestore | Optional Google Sign-In, match history, leaderboard |
 | Testing & Tooling | `node --test`, `tsx`, ESLint, Vite 8 | Unit/integration tests, type-check, rules audit, bundling |
-| Deployment | GitHub Pages, Railway | Split static frontend + persistent WebSocket backend |
+| Deployment | GitHub Pages + Render Free | Split static frontend + Node.js WebSocket backend |
 
 ---
 
@@ -140,7 +140,9 @@ cocangua/
 │   └── i18n.ts           # Vietnamese, English, and Russian dictionaries
 ├── server.ts             # Express server, /api/health, /api/rooms/:code, and /ws multiplayer engine
 ├── firebase-blueprint.json & firestore.rules  # Firestore data schema and hardened security rules
-├── railway.json          # Railway Railpack build, start, and healthcheck config
+├── render.yaml           # Render Free Web Service Blueprint for multiplayer
+├── .node-version         # Pinned Node.js runtime for reproducible Render builds
+├── railway.json          # Legacy config retained for history; not used by this deployment
 └── package.json          # Scripts, dependencies, and Node >=22.18 engine requirement
 ```
 
@@ -216,7 +218,7 @@ cp .env.example .env
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `VITE_WS_URL` | Only for split hosting | Public WebSocket endpoint for the multiplayer server (e.g. `wss://your-app.up.railway.app/ws`). When served from `server.ts` (`BASE_URL === '/'`), the client probes `/api/health` and prefers the live same-origin `/ws` backend automatically, falling back cleanly if `VITE_WS_URL` is unreachable. |
+| `VITE_WS_URL` | Only for split hosting | Public WebSocket endpoint for the multiplayer server (e.g. `wss://cocangua-multiplayer-izu6.onrender.com/ws`). When served from `server.ts` (`BASE_URL === '/'`), the client probes `/api/health` and prefers the live same-origin `/ws` backend automatically, falling back cleanly if `VITE_WS_URL` is unreachable. |
 | `WEBSOCKET_ALLOWED_ORIGINS` | Only for split hosting | Comma-separated allowed `Origin` values for cross-origin `/ws` upgrades (e.g. `https://diaryofagianna.github.io`). Same-origin browser requests are always allowed alongside listed origins; leave empty to allow all origins. |
 | `CORS_ORIGIN` | No | Allowed origin(s) for `/api/*` endpoints when frontend and backend run on different domains (falls back to `WEBSOCKET_ALLOWED_ORIGINS` or `*`). |
 | `PORT` | No | HTTP & WebSocket server port (defaults to `3000`; injected automatically by hosting platforms). |
@@ -228,17 +230,20 @@ Keep private credentials out of version control and client-side `VITE_*` variabl
 
 ## Deployment
 
-The project is structured for a **split deployment**: static frontend on **GitHub Pages** and persistent Node.js WebSocket backend on **Railway** (or single-service hosting via `npm run start`).
+> **Render Free limitations:** Free web services sleep after 15 minutes without inbound HTTP requests or WebSocket messages and take about one minute to wake. Rooms are currently stored in server memory, so rooms and active games are lost whenever the instance sleeps, restarts, or redeploys. Free instances are intended for hobby/testing workloads, not production; a continuously active service uses almost the full 750 free instance hours per month. Keep one instance only until room state is moved to durable shared storage.
+
+
+The project is structured for a **split deployment**: static frontend on **GitHub Pages** and Node.js WebSocket backend on **Render Free** (or single-service hosting via `npm run start`).
 
 - **Live site:** `https://diaryofagianna.github.io/cocangua/`
 - **Deployment workflow:** [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml)
 - **Frontend build command:** `GITHUB_PAGES=true npm run build` (sets Vite base path to `/cocangua/`)
-- **Backend config (`railway.json`):** `npm run build` → `npm run start` (`node server.ts`), healthcheck at `/api/health`, recommended **1 replica** (rooms live in memory)
+- **Backend config (`render.yaml`):** Render Free Node.js Web Service, `npm install --no-audit --no-fund` → `npm run start`, healthcheck at `/api/health`, one instance only (rooms live in memory).
 
 To enable cross-device online multiplayer and Google Sign-In on GitHub Pages:
 
 1. In GitHub **Settings → Pages → Source**, select **GitHub Actions**.
-2. Deploy the repository to Railway, set `WEBSOCKET_ALLOWED_ORIGINS=https://diaryofagianna.github.io`, and generate a public domain; then set GitHub Repository Variable `VITE_WS_URL=wss://<your-railway-domain>/ws` and re-run the Pages workflow.
+2. The Render Free Web Service is provisioned in Singapore at `https://cocangua-multiplayer-izu6.onrender.com` with `/api/health` health checks and the GitHub Pages origin allowlisted. The Pages workflow defaults `VITE_WS_URL` to `wss://cocangua-multiplayer-izu6.onrender.com/ws`; an Actions repository variable named `VITE_WS_URL` can override this default. Merge the deployment pull request to `main` to apply the Pages workflow change, then check the GitHub Pages workflow run.
 3. Add `diaryofagianna.github.io` under **Firebase Console → Authentication → Settings → Authorized domains** if using Google Sign-In on the live site.
 
 ---
@@ -252,7 +257,7 @@ Active development — currently at **`v0.5.0`** (see [`CHANGELOG.md`](CHANGELOG
 | Done | Core 3D tabletop, 12 zodiac skins, Sleepy Goat tap-to-enter, procedural audio, and traditional two-dice rules (`19` unit tests passing) |
 | Done | Express + WebSocket multiplayer backend with room codes, chat, same-origin & cross-origin support, and reconnect recovery (`2` end-to-end integration tests passing) |
 | Done | Firebase Auth (Google Sign-In) & Firestore match history, profile sync, and global leaderboard (`firestore.rules` audited) |
-| In progress | External split-host wiring (`VITE_WS_URL` on GitHub Actions, live Railway backend domain, Firebase Authorized Domain) |
+| In progress | External split-host wiring (`VITE_WS_URL` on GitHub Actions, Render Free Web Service, Firebase Authorized Domain) |
 
 ---
 
