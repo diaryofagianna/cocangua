@@ -640,3 +640,99 @@ test('durable room recovery: private resume tokens survive server restart and re
     await srv.close();
   }
 });
+
+
+test('durable room recovery: restores two independent rooms after server restart', async () => {
+  const store = new MemoryRoomStore();
+  let srv = await startServer({
+    port: 0,
+    attachVite: false,
+    allowedOrigins: '*',
+    roomStore: store,
+  });
+  const originalHosts: TestClient[] = [];
+  let restoredHostA: TestClient | null = null;
+  let restoredHostB: TestClient | null = null;
+
+  try {
+    const initialWsUrl = `ws://127.0.0.1:${srv.port}/ws`;
+    const createRoom = async (playerName: string, clientId: string) => {
+      const client = await connectClient(initialWsUrl);
+      originalHosts.push(client);
+      client.send({
+        type: 'room:create',
+        playerName,
+        diceMode: 'two',
+        clientId,
+      });
+      const joined = (await client.waitFor(
+        (message) => message.type === 'room:joined'
+      )) as Extract<ServerToClientMessage, { type: 'room:joined' }>;
+      assert.ok(joined.resumeToken);
+      return { client, roomCode: joined.roomCode, resumeToken: joined.resumeToken };
+    };
+
+    const roomA = await createRoom('Room A Host', 'multi_room_host_a');
+    const roomB = await createRoom('Room B Host', 'multi_room_host_b');
+    assert.notEqual(roomA.roomCode, roomB.roomCode);
+    assert.equal((await store.loadActive(Date.now())).length, 2);
+    assert.ok(store.get(roomA.roomCode));
+    assert.ok(store.get(roomB.roomCode));
+
+    // Persist the final disconnect snapshots before simulating a Render restart.
+    await Promise.all(originalHosts.map((client) => client.close()));
+    originalHosts.length = 0;
+    await srv.close();
+
+    srv = await startServer({
+      port: 0,
+      attachVite: false,
+      allowedOrigins: '*',
+      roomStore: store,
+    });
+    const restoredBaseHttp = `http://127.0.0.1:${srv.port}`;
+    const restoredWsUrl = `ws://127.0.0.1:${srv.port}/ws`;
+
+    // Both room records must be visible independently after restart.
+    const [lookupA, lookupB] = await Promise.all([
+      fetch(`${restoredBaseHttp}/api/rooms/${roomA.roomCode}`),
+      fetch(`${restoredBaseHttp}/api/rooms/${roomB.roomCode}`),
+    ]);
+    assert.equal(lookupA.status, 200);
+    assert.equal(lookupB.status, 200);
+
+    restoredHostA = await connectClient(restoredWsUrl);
+    restoredHostA.send({
+      type: 'room:join',
+      roomCode: roomA.roomCode,
+      playerName: 'Room A Host',
+      clientId: 'multi_room_host_a',
+      resumeToken: roomA.resumeToken,
+    });
+    const joinedA = (await restoredHostA.waitFor(
+      (message) => message.type === 'room:joined'
+    )) as Extract<ServerToClientMessage, { type: 'room:joined' }>;
+    assert.equal(joinedA.roomCode, roomA.roomCode);
+    assert.equal(joinedA.mySeat, 3);
+
+    restoredHostB = await connectClient(restoredWsUrl);
+    restoredHostB.send({
+      type: 'room:join',
+      roomCode: roomB.roomCode,
+      playerName: 'Room B Host',
+      clientId: 'multi_room_host_b',
+      resumeToken: roomB.resumeToken,
+    });
+    const joinedB = (await restoredHostB.waitFor(
+      (message) => message.type === 'room:joined'
+    )) as Extract<ServerToClientMessage, { type: 'room:joined' }>;
+    assert.equal(joinedB.roomCode, roomB.roomCode);
+    assert.equal(joinedB.mySeat, 3);
+    assert.notEqual(joinedA.roomCode, joinedB.roomCode);
+  } finally {
+    await Promise.all(originalHosts.map((client) => client.close()));
+    if (restoredHostA) await restoredHostA.close();
+    if (restoredHostB) await restoredHostB.close();
+    await srv.close();
+  }
+});

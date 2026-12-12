@@ -1,5 +1,15 @@
 # Changelog
 
+## Post-v0.5.0 — Render Hosting & Durable Online Rooms
+
+- Activated the split production deployment: GitHub Pages frontend and Render Free Node.js WebSocket backend in Singapore.
+- Added Firestore-backed persistence for authoritative online-room snapshots and SHA-256 hashes of private seat-resume tokens; eligible rooms are restored before the backend begins listening.
+- Enabled required Firestore persistence in both the live Render environment and `render.yaml`, preventing a future Blueprint sync from reverting the feature to RAM-only rooms.
+- Set the current online-room reconnect grace window to 60 seconds and retained the two-hour inactive-room expiry policy.
+- Added a multi-room restart regression test covering two independent rooms and their private seat-resume credentials.
+- Live restart smoke test: the project owner confirmed both test rooms recovered after a Render redeploy.
+
+
 ## 0.5.0 — Real-time WebSocket Multiplayer, Two-Dice Rules & Split Deployment
 
 - Added authoritative Express + WebSocket multiplayer backend (`server.ts`) supporting room creation, 6-character room codes, REST room lookup (`/api/rooms/:code`), health checks (`/api/health`), seat claiming, host reassignment, room chat, and 14-second disconnect/reconnect grace handling.

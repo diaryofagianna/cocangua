@@ -18,9 +18,9 @@ services:
         value: https://diaryofagianna.github.io
 
       - key: ROOM_PERSISTENCE_ENABLED
-        value: "false"
+        value: "true"
       - key: ROOM_PERSISTENCE_REQUIRED
-        value: "false"
+        value: "true"
       - key: FIREBASE_PROJECT_ID
         value: ai-studio-applet-webapp-b8f8f
       - key: FIRESTORE_DATABASE_ID

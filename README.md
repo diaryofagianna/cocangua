@@ -62,7 +62,7 @@ Switch seamlessly between single-player, local tabletop, and real-time multiplay
 
 - **vs AI & Quick Match:** Face 3 AI opponents with selectable `casual` or `smart` decision heuristics.
 - **Pass & Play (Local):** Configure 2–4 seats on a single device with `Human`, `Bot`, or `Off` per color.
-- **Online Multiplayer:** Create a private room with a 6-character code, share a one-tap invite link, claim open seats, chat or send quick reactions in-room, and recover automatically from brief disconnects within a 14-second grace window.
+- **Online Multiplayer:** Create a private room with a 6-character code, share a one-tap invite link, claim open seats, chat or send quick reactions in-room, and recover automatically from brief disconnects within a 60-second grace window; active room snapshots are persisted to Firestore and restored after backend restarts.
 
 ### 2. Traditional Two-Dice & One-Dice Rules
 
@@ -143,7 +143,6 @@ cocangua/
 ├── firebase-blueprint.json & firestore.rules  # Firestore data schema and hardened security rules
 ├── render.yaml           # Render Free Web Service Blueprint for multiplayer
 ├── .node-version         # Pinned Node.js runtime for reproducible Render builds
-├── railway.json          # Legacy config retained for history; not used by this deployment
 └── package.json          # Scripts, dependencies, and Node >=22.18 engine requirement
 ```
 
@@ -155,7 +154,7 @@ The browser client renders the 3D scene via Three.js and drives local/AI games d
 
 ### Prerequisites
 
-- **Node.js `>= 22.18.0`** (required for native TypeScript stripping in `npm run start`) and **npm `>= 10`**.
+- **Node.js `>= 24.12.0`** (required by `package.json` and the native TypeScript runtime) and **npm `>= 10`**.
 - *(Optional)* A **Firebase** project configuration in `firebase-applet-config.json` if deploying your own cloud profile/leaderboard backend.
 
 ### Installation
@@ -255,7 +254,7 @@ The project is structured for a **split deployment**: static frontend on **GitHu
 - **Live site:** `https://diaryofagianna.github.io/cocangua/`
 - **Deployment workflow:** [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml)
 - **Frontend build command:** `GITHUB_PAGES=true npm run build` (sets Vite base path to `/cocangua/`)
-- **Backend config (`render.yaml`):** Render Free Node.js Web Service, `npm install --no-audit --no-fund` → `npm run start`, healthcheck at `/api/health`, one instance only (rooms live in memory).
+- **Backend config (`render.yaml`):** Render Free Node.js Web Service in Singapore, `npm install --no-audit --no-fund` → `npm run start`, healthcheck at `/api/health`, one instance. Active room snapshots and hashed resume-token records are persisted in Firestore; eligible rooms are restored before the server starts accepting traffic.
 
 To enable cross-device online multiplayer and Google Sign-In on GitHub Pages:
 
@@ -272,9 +271,10 @@ Active development — currently at **`v0.5.0`** (see [`CHANGELOG.md`](CHANGELOG
 | Status | Milestone |
 | --- | --- |
 | Done | Core 3D tabletop, 12 zodiac skins, Sleepy Goat tap-to-enter, procedural audio, and traditional two-dice rules (`19` unit tests passing) |
-| Done | Express + WebSocket multiplayer backend with room codes, chat, same-origin & cross-origin support, and reconnect recovery (`2` end-to-end integration tests passing) |
+| Done | Express + WebSocket multiplayer backend with room codes, chat, origin controls, HTTP fallback, disconnect recovery, and durable room-recovery coverage (`5` multiplayer integration tests) |
 | Done | Firebase Auth (Google Sign-In) & Firestore match history, profile sync, and global leaderboard (`firestore.rules` audited) |
-| In progress | External split-host wiring (`VITE_WS_URL` on GitHub Actions, Render Free Web Service, Firebase Authorized Domain) |
+| Done | GitHub Pages frontend + Render Free Singapore WebSocket backend, with `VITE_WS_URL` configured in the Pages workflow and Render origin allowlists |
+| Done | Firestore durable room recovery enabled in the Render Blueprint; room snapshots and hashed resume tokens restored after server restart |
 
 ---
 

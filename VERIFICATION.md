@@ -2,7 +2,7 @@
 
 ## Automated test suite
 
-`npm test` (`node --import tsx --test src/game/rules.test.ts src/game/multiplayer.test.ts`) completed successfully: **21 tests passed, 0 failed**.
+`npm test` (`node --import tsx --test src/game/rules.test.ts src/game/multiplayer.test.ts`) completed successfully: **24 tests passed, 0 failed** (19 rules tests + 5 multiplayer integration tests).
 
 ### Coverage
 
@@ -13,7 +13,7 @@
   - `casual` and `smart` bot move selection and clockwise skipping of closed seats.
   - Web Audio adapter safe fallback and mute persistence.
   - `vn` / `en` / `ru` i18n key parity, log formatting, zodiac/classic character storage, and `PlayerProfile` persistence.
-- **WebSocket multiplayer integration (`src/game/multiplayer.test.ts` — 2 tests, end-to-end)**:
+- **Multiplayer integration (`src/game/multiplayer.test.ts` — 5 end-to-end/integration tests)**:
   - Health endpoint (`GET /api/health`) and CORS header (`Access-Control-Allow-Origin`) check.
   - Two WebSocket clients connecting to `/ws`: Client A creates room, REST room lookup (`GET /api/rooms/:code`) returns active room metadata, Client B joins room.
   - Real-time room chat broadcast from Client A to Client B.
@@ -30,6 +30,12 @@
   - `GET /api/health` returned `200 OK` with `{"ok":true,"activeRooms":0}` and CORS headers.
   - `GET /` returned `200 OK`.
 
-## External deployment scope
+## Live deployment verification
 
-- Live Railway service provisioning, `VITE_WS_URL` GitHub repository variable setup, and physical two-phone playtesting over the public internet remain external operational steps outside the local container.
+- **Frontend:** GitHub Pages — `https://diaryofagianna.github.io/cocangua/`.
+- **Backend:** Render Free Web Service in Singapore — `https://cocangua-multiplayer-izu6.onrender.com`, branch `main`, health check `/api/health`.
+- **Durable storage:** Firestore persistence is required and enabled through the Render environment; the repository Blueprint now carries the same enabled values so a later Blueprint sync does not disable recovery.
+- **CI:** GitHub Actions run #124 passed for the deployed merge commit (type-check, production build, and `npm test`).
+- **Manual restart smoke test:** the project owner confirmed that both test rooms were recoverable after the live Render redeploy. The corresponding startup log reported one restored room; this count discrepancy is kept visible rather than silently treated as a confirmed two-room backend count.
+- **Multi-room regression test:** the multiplayer suite now explicitly creates two independent rooms, restarts the server, and verifies both room codes and seat-resume tokens can be restored from the durable store.
+
