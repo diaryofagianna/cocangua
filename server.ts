@@ -667,7 +667,6 @@ function joinServerRoom(params: {
   const cleanName = sanitizeName(params.playerName, 'Bạn mới');
   const clientId = sanitizeClientId(params.clientId);
   const now = Date.now();
-  room.lastPlayerActivityAt = now;
   const existingSeat = findSeatByClientId(room, clientId);
   const identityUid = params.identityUid ?? null;
   if (existingSeat !== null && room.seatUids[existingSeat] && identityUid && room.seatUids[existingSeat] !== identityUid) {
@@ -683,6 +682,7 @@ function joinServerRoom(params: {
       message: 'Không thể khôi phục ghế trong phòng: mã khôi phục không hợp lệ hoặc đã hết hiệu lực.',
     };
   }
+  room.lastPlayerActivityAt = now;
   if (params.ws) {
     const previousSocket = room.clients.get(clientId);
     if (previousSocket && previousSocket !== params.ws) previousSocket.close(4001, 'Session resumed on another connection');
@@ -1411,9 +1411,11 @@ export async function startServer(options: StartServerOptions = {}) {
         res.status(403).json({ type: 'room:error', message: 'Phiên khôi phục không hợp lệ.' });
         return;
       }
-      const now = Date.now();
-      room.httpClients.set(clientId, now);
-      room.lastPlayerActivityAt = now;
+      if (room.clientUids.has(clientId)) {
+        const now = Date.now();
+        room.httpClients.set(clientId, now);
+        room.lastPlayerActivityAt = now;
+      }
       if (mySeat !== null && !room.seats[mySeat].connected) {
         room.seats[mySeat].connected = true;
         if (room.gameState) {
