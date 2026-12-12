@@ -366,6 +366,8 @@ function clearRoomTimer(room: ServerRoom): void {
 }
 
 const HTTP_PRESENCE_TTL_MS = 15000;
+// Background browsers may throttle HTTP polling; room cleanup uses a wider presence window.
+const HTTP_ABANDONED_PRESENCE_TTL_MS = 120_000;
 
 function isClientConnected(room: ServerRoom, clientId: string, now = Date.now()): boolean {
   const ws = room.clients.get(clientId);
@@ -378,7 +380,7 @@ async function cleanupAbandonedRooms(now = Date.now()): Promise<number> {
   let removed = 0;
   for (const [roomCode, room] of rooms.entries()) {
     if (closingRooms.has(roomCode) || room.recoveryHoldUntil > now) continue;
-    const hasActiveClients = hasActiveRoomClients(room, now, HTTP_PRESENCE_TTL_MS);
+    const hasActiveClients = hasActiveRoomClients(room, now, HTTP_ABANDONED_PRESENCE_TTL_MS);
     if (!isRoomAbandoned(room.lastPlayerActivityAt, hasActiveClients, now, ROOM_ABANDONED_TTL_MS)) {
       continue;
     }
@@ -1346,7 +1348,7 @@ export async function startServer(options: StartServerOptions = {}) {
       });
       return;
     }
-    if (hasActiveNonOwnerClients(room, identityUid, Date.now(), HTTP_PRESENCE_TTL_MS)) {
+    if (hasActiveNonOwnerClients(room, identityUid, Date.now(), HTTP_ABANDONED_PRESENCE_TTL_MS)) {
       res.status(409).json({
         type: 'room:error',
         message: 'Phòng vẫn còn người chơi khác đang kết nối. Hãy đợi họ rời phòng trước khi đóng.',
