@@ -1,7 +1,7 @@
 import express from 'express';
 import fs from 'node:fs';
 import http from 'node:http';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -67,10 +67,14 @@ function createResumeToken(): string {
   return randomBytes(32).toString('hex');
 }
 
-function hasValidResumeToken(expected: string | undefined, supplied: unknown): boolean {
-  if (!expected || typeof supplied !== 'string') return false;
-  const left = Buffer.from(expected, 'utf8');
-  const right = Buffer.from(supplied, 'utf8');
+function hashResumeToken(token: string): string {
+  return createHash('sha256').update(token, 'utf8').digest('hex');
+}
+
+function hasValidResumeToken(expectedHash: string | undefined, supplied: unknown): boolean {
+  if (!expectedHash || typeof supplied !== 'string') return false;
+  const left = Buffer.from(expectedHash, 'hex');
+  const right = Buffer.from(hashResumeToken(supplied), 'hex');
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
@@ -449,7 +453,7 @@ function createServerRoom(params: {
     lastChatAtByClient: new Map(),
     timer: null,
     updatedAt: now,
-    resumeTokens: new Map([[clientId, resumeToken]]),
+    resumeTokens: new Map([[clientId, hashResumeToken(resumeToken)]]),
     recoveryHoldUntil: 0,
   };
 
@@ -514,7 +518,7 @@ function joinServerRoom(params: {
   let resumeToken: string | undefined;
   if (mySeat !== null) {
     resumeToken = createResumeToken();
-    room.resumeTokens.set(clientId, resumeToken);
+    room.resumeTokens.set(clientId, hashResumeToken(resumeToken));
     room.seats[mySeat].connected = true;
     room.seats[mySeat].name = cleanName;
     if (room.gameState) {
@@ -543,7 +547,7 @@ function joinServerRoom(params: {
       };
       mySeat = chosen;
       resumeToken = createResumeToken();
-      room.resumeTokens.set(clientId, resumeToken);
+      room.resumeTokens.set(clientId, hashResumeToken(resumeToken));
     }
   }
 
@@ -587,6 +591,9 @@ function handleRoomAction(
   activeClientId: string,
   msg: ClientToServerMessage
 ): { ok: true; event?: RoomEventKind; left?: boolean } | { ok: false; message: string } {
+  if (activeRoomStore && !persistenceHealthy) {
+    return { ok: false, message: 'Bộ nhớ phòng đang gặp sự cố. Các thao tác đã tạm khóa để tránh mất tiến trình; vui lòng thử lại sau.' };
+  }
   if (msg.type === 'room:leave') {
     const seat = findSeatByClientId(room, activeClientId);
     if (seat !== null) {
@@ -948,6 +955,10 @@ export async function startServer(options: StartServerOptions = {}) {
   });
 
   app.post('/api/rooms', async (req, res) => {
+    if (activeRoomStore && !persistenceHealthy) {
+      res.status(503).json({ type: 'room:error', message: 'Bộ nhớ phòng đang gặp sự cố. Vui lòng thử lại sau.' });
+      return;
+    }
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
       playerName?: unknown;
       diceMode?: unknown;
@@ -963,6 +974,7 @@ export async function startServer(options: StartServerOptions = {}) {
     try {
       await persistRoom(created.room);
     } catch {
+      rooms.delete(created.roomCode);
       res.status(503).json({ type: 'room:error', message: 'Không thể lưu phòng vào bộ nhớ bền vững. Vui lòng thử lại.' });
       return;
     }
@@ -977,6 +989,10 @@ export async function startServer(options: StartServerOptions = {}) {
   });
 
   app.post('/api/rooms/:code/join', async (req, res) => {
+    if (activeRoomStore && !persistenceHealthy) {
+      res.status(503).json({ type: 'room:error', message: 'Bộ nhớ phòng đang gặp sự cố. Vui lòng thử lại sau.' });
+      return;
+    }
     const code = String(req.params.code || '').toUpperCase().trim();
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
       playerName?: unknown;
@@ -1052,6 +1068,10 @@ export async function startServer(options: StartServerOptions = {}) {
   });
 
   app.post('/api/rooms/:code/action', async (req, res) => {
+    if (activeRoomStore && !persistenceHealthy) {
+      res.status(503).json({ type: 'room:error', message: 'Bộ nhớ phòng đang gặp sự cố. Vui lòng thử lại sau.' });
+      return;
+    }
     const code = String(req.params.code || '').toUpperCase().trim();
     const room = rooms.get(code);
     if (!room) {
@@ -1149,6 +1169,10 @@ export async function startServer(options: StartServerOptions = {}) {
 
     let inboundQueue = Promise.resolve();
     const processMessage = async (raw: unknown) => {
+      if (activeRoomStore && !persistenceHealthy) {
+        sendToSocket(ws, { type: 'room:error', message: 'Bộ nhớ phòng đang gặp sự cố. Vui lòng thử lại sau.' });
+        return;
+      }
       let msg: ClientToServerMessage;
       try {
         const parsed = JSON.parse(String(raw)) as unknown;
@@ -1175,6 +1199,7 @@ export async function startServer(options: StartServerOptions = {}) {
         try {
           await persistRoom(created.room);
         } catch {
+          rooms.delete(created.roomCode);
           sendToSocket(ws, { type: 'room:error', message: 'Không thể lưu phòng. Vui lòng thử lại.' });
           return;
         }
