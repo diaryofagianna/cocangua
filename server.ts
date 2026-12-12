@@ -207,25 +207,26 @@ function toSnapshot(room: ServerRoom): RoomSnapshot {
   };
 }
 
-function broadcastRoom(
+async function broadcastRoom(
   room: ServerRoom,
   event?: 'rolled' | 'moved' | 'kicked' | 'won' | 'chat'
-): void {
+): Promise<void> {
   room.updatedAt = Date.now();
   const payload: ServerToClientMessage = {
     type: 'room:state',
     room: toSnapshot(room),
     event,
   };
-  void persistRoom(room).then(() => {
+  try {
+    await persistRoom(room);
     for (const ws of room.clients.values()) sendToSocket(ws, payload);
-  }).catch(() => {
+  } catch {
     const error: ServerToClientMessage = {
       type: 'room:error',
       message: 'Không thể lưu trạng thái phòng. Máy chủ đang thử lại; vui lòng chưa thực hiện nước đi tiếp theo.',
     };
     for (const ws of room.clients.values()) sendToSocket(ws, error);
-  });
+  }
 }
 
 function findSeatByClientId(room: ServerRoom, clientId: string): SeatIndex | null {
@@ -280,6 +281,7 @@ function reassignHostIfNeeded(room: ServerRoom): void {
 
 function scheduleServerAutomation(room: ServerRoom): void {
   clearRoomTimer(room);
+  if (activeRoomStore && !persistenceHealthy) return;
   if (room.status !== 'PLAYING' || !room.gameState) return;
   const gs = room.gameState;
   if (gs.phase === 'GAME_OVER') return;
@@ -302,8 +304,7 @@ function scheduleServerAutomation(room: ServerRoom): void {
     room.timer = setTimeout(() => {
       if (!room.gameState || room.status !== 'PLAYING') return;
       room.gameState = resolveNoMoves(room.gameState);
-      broadcastRoom(room);
-      scheduleServerAutomation(room);
+      void broadcastRoom(room).then(() => scheduleServerAutomation(room));
     }, 950);
     return;
   }
@@ -323,8 +324,7 @@ function scheduleServerAutomation(room: ServerRoom): void {
         if (!room.gameState || room.status !== 'PLAYING') return;
         const dice = rollDiceValues(room.gameState.diceMode);
         room.gameState = applyRoll(room.gameState, dice);
-        broadcastRoom(room, 'rolled');
-        scheduleServerAutomation(room);
+        void broadcastRoom(room, 'rolled').then(() => scheduleServerAutomation(room));
       }, delay);
     } else if (gs.phase === 'MOVE') {
       room.timer = setTimeout(() => {
@@ -332,14 +332,13 @@ function scheduleServerAutomation(room: ServerRoom): void {
         const move = chooseBotMove(room.gameState);
         if (!move) {
           room.gameState = resolveNoMoves({ ...room.gameState, phase: 'NO_MOVES' });
-          broadcastRoom(room);
+          void broadcastRoom(room).then(() => scheduleServerAutomation(room));
         } else {
           const hadKick = Boolean(move.kicks);
           room.gameState = applyMove(room.gameState, move);
           const ev = room.gameState.winner !== null ? 'won' : hadKick ? 'kicked' : 'moved';
-          broadcastRoom(room, ev);
+          void broadcastRoom(room, ev).then(() => scheduleServerAutomation(room));
         }
-        scheduleServerAutomation(room);
       }, delay);
     }
   }
