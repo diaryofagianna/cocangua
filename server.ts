@@ -126,6 +126,7 @@ async function deletePersistedRoom(roomCode: string): Promise<void> {
 
 async function restorePersistedRooms(store: RoomStore): Promise<void> {
   const now = Date.now();
+  let restoredCount = 0;
   await store.deleteExpired(now);
   const savedRooms = await store.loadActive(now);
   for (const saved of savedRooms) {
@@ -152,10 +153,11 @@ async function restorePersistedRooms(store: RoomStore): Promise<void> {
       recoveryHoldUntil: snapshot.status === 'PLAYING' ? now + RESTART_RECOVERY_GRACE_MS : 0,
     };
     rooms.set(room.roomCode, room);
+    restoredCount += 1;
     await persistRoom(room);
     if (room.status === 'PLAYING') scheduleServerAutomation(room);
   }
-  console.info('Restored online rooms from Firestore:', savedRooms.length);
+  console.info('Restored online rooms from Firestore:', restoredCount);
 }
 
 function isSeatIndex(val: unknown): val is SeatIndex {
