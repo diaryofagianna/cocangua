@@ -463,31 +463,45 @@ export default function App() {
     document.body.scrollLeft = 0;
   }, []);
 
-  // Prevent iOS Safari / standalone PWA viewport drift after keyboard close or screen changes
+  // Prevent iOS Safari / standalone PWA viewport drift and bottom safe-area gaps
   useEffect(() => {
     const timers: number[] = [];
-    const syncViewport = (withDelayedReset = false) => {
+    const applyViewportHeight = () => {
       const vv = window.visualViewport;
-      const height = Math.max(320, Math.round(vv?.height || window.innerHeight));
-      document.documentElement.style.setProperty('--app-height', `${height}px`);
+      const layoutHeight = document.documentElement.clientHeight || window.innerHeight;
+      const vvHeight = vv?.height || layoutHeight;
+      const activeEl = document.activeElement;
+      const isTextInputFocused =
+        activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement;
+      const keyboardOpen = isTextInputFocused && vvHeight < layoutHeight - 120;
+      if (keyboardOpen) {
+        document.documentElement.style.setProperty(
+          '--app-height',
+          `${Math.max(320, Math.round(vvHeight))}px`
+        );
+      } else {
+        document.documentElement.style.removeProperty('--app-height');
+      }
       resetViewportScroll();
+    };
+
+    const syncViewport = (withDelayedReset = false) => {
+      applyViewportHeight();
       if (withDelayedReset) {
         [60, 200, 400].forEach((delay) => {
-          const id = window.setTimeout(() => {
-            const nextH = Math.max(320, Math.round(window.visualViewport?.height || window.innerHeight));
-            document.documentElement.style.setProperty('--app-height', `${nextH}px`);
-            resetViewportScroll();
-          }, delay);
+          const id = window.setTimeout(applyViewportHeight, delay);
           timers.push(id);
         });
       }
     };
 
+    const onFocusIn = () => syncViewport(true);
     const onFocusOut = () => syncViewport(true);
     const onScrollOrResize = () => syncViewport(false);
     const onOrientationOrShow = () => syncViewport(true);
 
     syncViewport(false);
+    document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
     window.addEventListener('scroll', resetViewportScroll, { passive: true });
     window.addEventListener('resize', onScrollOrResize);
@@ -498,6 +512,7 @@ export default function App() {
 
     return () => {
       timers.forEach((id) => window.clearTimeout(id));
+      document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
       window.removeEventListener('scroll', resetViewportScroll);
       window.removeEventListener('resize', onScrollOrResize);
@@ -507,6 +522,22 @@ export default function App() {
       window.visualViewport?.removeEventListener('scroll', resetViewportScroll);
     };
   }, [resetViewportScroll]);
+
+  // Keep iOS / browser status bar theme-color and document backdrop matched to active scene
+  useEffect(() => {
+    const color =
+      sceneMode === 'BOOT'
+        ? '#070514'
+        : sceneMode === 'VICTORY'
+          ? '#090B1A'
+          : '#AA6048';
+    document.documentElement.style.backgroundColor = color;
+    document.body.style.backgroundColor = color;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', color);
+    }
+  }, [sceneMode]);
 
   useEffect(() => {
     resetViewportScroll();
@@ -2125,7 +2156,11 @@ export default function App() {
   const showTwoDice = activeGameState.diceMode === 'two';
 
   return (
-    <div className="app-shell fixed inset-0 w-full overflow-hidden bg-[#AA6048] select-none">
+    <div
+      className={`app-shell fixed inset-0 w-full overflow-hidden select-none ${
+        showBootScreen && !bootLeaving ? 'bg-[#070514]' : 'bg-[#AA6048]'
+      }`}
+    >
       {/* Animated Cosmic Artwork Backdrop behind transparent 3D orbit canvas during boot */}
       {showBootScreen && !bootLeaving && (
         <BootArtBackdrop alt={t.bootImageAlt} parallaxRef={bootParallaxRef} />

@@ -319,8 +319,8 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
               )}
               <div className="min-w-0">
                 <h1
-                  className="font-display text-lg min-[380px]:text-xl md:text-2xl lg:text-4xl font-black tracking-tight text-[#FAF0DC] truncate"
-                  style={{ textShadow: '0 3px 12px rgba(50, 30, 20, 0.55)' }}
+                  className="font-display text-lg min-[380px]:text-xl md:text-2xl lg:text-4xl font-black tracking-tight leading-snug text-[#FAF0DC] truncate"
+                  style={{ textShadow: '0 2px 4px rgba(50, 30, 20, 0.48)' }}
                 >
                   {t.brandTitle}
                 </h1>
