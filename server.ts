@@ -390,6 +390,16 @@ function toSnapshot(room: ServerRoom): RoomSnapshot {
 async function ensureRoomResultRecorded(room: ServerRoom): Promise<void> {
   const gameState = room.gameState;
   if (!gameState || gameState.phase !== 'GAME_OVER' || gameState.winner === null || room.resultRecorded) return;
+
+  // In the temporary memory-only recovery mode, skip Firestore writes entirely.
+  // Waiting for an exhausted shared-quota database to time out would block the
+  // final room broadcast and leave players stuck on the result screen.
+  if (!activeRoomStore && process.env.ROOM_PERSISTENCE_REQUIRED !== 'true') {
+    room.resultRecorded = true;
+    console.warn('Skipping authoritative match result persistence in memory-only mode:', room.roomCode);
+    return;
+  }
+
   if (room.resultRecording) {
     await room.resultRecording;
     return;
