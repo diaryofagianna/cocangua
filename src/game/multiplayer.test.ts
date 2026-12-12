@@ -562,6 +562,8 @@ test('durable room recovery: private resume tokens survive server restart and re
     assert.equal(persistedBeforeRestart.snapshot.status, 'PLAYING');
     assert.deepEqual(persistedBeforeRestart.snapshot.gameState, started.room.gameState);
     assert.equal(Object.keys(persistedBeforeRestart.resumeTokens).length, 2);
+    assert.match(persistedBeforeRestart.resumeTokens['durable_guest_02'], /^[a-f0-9]{64}$/);
+    assert.notEqual(persistedBeforeRestart.resumeTokens['durable_guest_02'], joinedGuest.resumeToken);
 
     // Simulate Render restarting: in-memory room registry is discarded; Firestore-like store remains.
     await srv.close();
