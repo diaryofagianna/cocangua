@@ -6,12 +6,27 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   const isGitHubPages = process.env.GITHUB_PAGES === 'true';
+  const appOrigin = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  const siteUrl = isGitHubPages
+    ? 'https://diaryofagianna.github.io/cocangua/'
+    : appOrigin
+      ? `${appOrigin}/`
+      : 'https://diaryofagianna.github.io/cocangua/';
+  const ogImageUrl = `${siteUrl}og-cover.jpg`;
 
   return {
     base: isGitHubPages ? '/cocangua/' : '/',
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'inject-social-preview-urls',
+        transformIndexHtml(html: string): string {
+          return html
+            .replaceAll('__SITE_URL__', siteUrl)
+            .replaceAll('__OG_IMAGE_URL__', ogImageUrl);
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

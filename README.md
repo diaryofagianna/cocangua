@@ -3,7 +3,22 @@
 > *Vietnamese Ludo reimagined as a tactile 3D toy tabletop with 12 zodiac racers and real-time online rooms.*
 
 <p align="center">
-  <a href="https://diaryofagianna.github.io/cocangua/"><strong>✦ Open Live Demo</strong></a>
+  <a href="https://diaryofagianna.github.io/cocangua/">
+    <img src="public/og-cover.jpg" alt="Cờ Cá Ngựa 3D — Terracotta 3D tabletop, 4 team figurines, dice, and Sleepy Goat mascot" width="840" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://diaryofagianna.github.io/cocangua/">
+    <img src="https://img.shields.io/badge/Official_Live_Demo-Play_Now-F15F57?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Open Official Live Demo" />
+  </a>
+  <a href="https://cocangua-multiplayer-izu6.onrender.com/api/health">
+    <img src="https://img.shields.io/badge/Multiplayer_Server-Online-34B37E?style=for-the-badge&logo=render&logoColor=white" alt="Multiplayer Server Status" />
+  </a>
+</p>
+
+<p align="center">
+  <strong>Official Live Demo:</strong> <a href="https://diaryofagianna.github.io/cocangua/">https://diaryofagianna.github.io/cocangua/</a>
   &nbsp;·&nbsp;
   <a href="#preview">Preview</a>
   &nbsp;·&nbsp;
@@ -19,18 +34,21 @@
 ## Preview
 
 <p align="center">
-  <img src="public/icon-512.png" alt="Cờ Cá Ngựa 3D — App icon showing coral 3D toy horse on the tabletop board" width="320" />
+  <img src="public/assets/preview.gif" alt="Cờ Cá Ngựa 3D — Short motion preview showing 3D horse figurines and dice roll on the terracotta board" width="460" />
   <br />
-  <em>Terracotta tabletop tile geometry and toy horse figurine used across the 3D scene and iOS Home Screen icon.</em>
+  <em>Short gameplay motion preview: glossy 3D horse pieces and oversized dice settling onto the terracotta board.</em>
 </p>
 
 <p align="center">
-  <img src="public/assets/aistudio/Palette_Card_1x_f8f11b4d.png" alt="Cờ Cá Ngựa 3D — Brand Coral, Paper Cream, Reading Ink, and pastel palette card" width="760" />
+  <img src="public/icon-512.png" alt="Cờ Cá Ngựa 3D — App icon showing coral 3D toy horse on the tabletop board" width="240" />
+  &nbsp;&nbsp;
+  <img src="public/assets/aistudio/Palette_Card_1x_f8f11b4d.png" alt="Cờ Cá Ngựa 3D — Brand Coral, Paper Cream, Reading Ink, and pastel palette card" width="480" />
   <br />
-  <em>Studio color specification (<code>Brand Coral #F15F57</code>, <code>Paper Cream #FAF0DC</code>, <code>Reading Ink #321E14</code>, and pastel accents).</em>
+  <em>App icon (<code>public/icon-512.png</code>) and studio color specification (<code>Brand Coral #F15F57</code>, <code>Paper Cream #FAF0DC</code>, <code>Reading Ink #321E14</code>).</em>
 </p>
 
-> A promotional board motion clip is also stored in [`public/assets/aistudio/`](public/assets/aistudio/C__C__NG_A_-_VIETNAMESE_LUDO_BOARD_GAME__--_Behance_83b66d20.mp4).
+> - **Social Preview (`1200×630`):** [`public/og-cover.jpg`](public/og-cover.jpg) powers OpenGraph (`og:image`), Twitter (`summary_large_image`), and can also be uploaded directly under **GitHub Repository Settings → General → Social preview**.
+> - **Full Motion Clip:** [`public/assets/aistudio/C__C__NG_A_-_VIETNAMESE_LUDO_BOARD_GAME__--_Behance_83b66d20.mp4`](public/assets/aistudio/C__C__NG_A_-_VIETNAMESE_LUDO_BOARD_GAME__--_Behance_83b66d20.mp4)
 
 ---
 
@@ -142,8 +160,7 @@ cocangua/
 ├── src/server/roomStore.ts # Firestore snapshots, private resume tokens, expiry and room restore
 ├── firebase-blueprint.json & firestore.rules  # Firestore data schema and hardened security rules
 ├── render.yaml           # Render Free Web Service Blueprint for multiplayer
-├── .node-version         # Pinned Node.js runtime for reproducible Render builds
-└── package.json          # Scripts, dependencies, and Node >=22.18 engine requirement
+└── package.json          # Scripts, dependencies, and Node >=22.0.0 engine requirement
 ```
 
 The browser client renders the 3D scene via Three.js and drives local/AI games directly through `src/game/rules.ts`. In online mode, player actions (`ROLL`, `MOVE`, `CHAT`) are sent over WebSocket to `server.ts`, which validates every move against the same `rules.ts` engine and broadcasts authoritative `RoomSnapshot` state back to connected clients. Completed matches record stats to `localStorage` and, when signed in, sync to Firestore under rules defined in `firestore.rules`.
@@ -154,7 +171,7 @@ The browser client renders the 3D scene via Three.js and drives local/AI games d
 
 ### Prerequisites
 
-- **Node.js `>= 24.12.0`** (required by `package.json` and the native TypeScript runtime) and **npm `>= 10`**.
+- **Node.js `>= 22.0.0`** and **npm `>= 10`**.
 - *(Optional)* A **Firebase** project configuration in `firebase-applet-config.json` if deploying your own cloud profile/leaderboard backend.
 
 ### Installation
