@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Share2,
   Trophy,
+  Trash2,
   Users,
   Volume2,
   VolumeX,
@@ -103,6 +104,7 @@ interface ScreenOverlaysProps {
   onCreateRoom: () => void;
   onJoinRoom: () => void;
   onLeaveRoom: () => void;
+  onCloseRoom: () => void;
   onClaimSeat: (seat: SeatIndex) => void;
   onConfigureRoomSeat: (seat: SeatIndex, control: SeatControl) => void;
   onSetRoomSeatCharacter: (seat: SeatIndex, character: CharacterId) => void;
@@ -147,6 +149,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
   onCreateRoom,
   onJoinRoom,
   onLeaveRoom,
+  onCloseRoom,
   onClaimSeat,
   onConfigureRoomSeat,
   onSetRoomSeatCharacter,
@@ -954,6 +957,23 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
                   >
                     <Share2 className="w-3.5 h-3.5" />
                     {t.shareInviteNative}
+                  </button>
+                )}
+                {room.canCloseRoom && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const confirmation = lang === 'vi'
+                        ? `Đóng phòng ${room.roomCode}? Thao tác này không thể hoàn tác. Phòng có người chơi khác đang kết nối sẽ bị từ chối đóng.`
+                        : lang === 'ru'
+                          ? `Закрыть комнату ${room.roomCode}? Это действие нельзя отменить. Если подключены другие игроки, сервер откажет в закрытии.`
+                          : `Close room ${room.roomCode}? This cannot be undone. The server will refuse while other players are connected.`;
+                      if (window.confirm(confirmation)) onCloseRoom();
+                    }}
+                    className="h-11 px-3.5 rounded-2xl bg-[#FAB4B4]/70 border border-[#F15F57] text-[#321E14] text-xs font-bold flex items-center gap-1.5 hover:bg-[#FAB4B4] cursor-pointer whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {lang === 'vi' ? 'Đóng phòng' : lang === 'ru' ? 'Закрыть комнату' : 'Close room'}
                   </button>
                 )}
               </div>
