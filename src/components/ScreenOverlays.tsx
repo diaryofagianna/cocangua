@@ -101,6 +101,7 @@ interface ScreenOverlaysProps {
   apiBaseUrl?: string;
   resumableRoomCode?: string | null;
   onResumeSavedRoom?: (code: string) => void;
+  onCloseSavedRoom?: (code: string) => void;
   onCreateRoom: () => void;
   onJoinRoom: () => void;
   onLeaveRoom: () => void;
@@ -146,6 +147,7 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
   apiBaseUrl = '',
   resumableRoomCode = null,
   onResumeSavedRoom,
+  onCloseSavedRoom,
   onCreateRoom,
   onJoinRoom,
   onLeaveRoom,
@@ -796,15 +798,35 @@ export const ScreenOverlays: React.FC<ScreenOverlaysProps> = ({
             </div>
 
             {resumableRoomCode && onResumeSavedRoom && (
-              <button
-                type="button"
-                disabled={wsConnecting}
-                onClick={() => onResumeSavedRoom(resumableRoomCode)}
-                className="w-full h-12 px-4 rounded-2xl bg-[#C3DCCA] border-2 border-[#321E14] text-[#321E14] font-display font-extrabold text-sm flex items-center justify-center gap-2 hover:bg-[#B2D3BC] disabled:opacity-50 cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4 shrink-0" />
-                <span>{t.resumeSavedRoomBtn(resumableRoomCode)}</span>
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
+                <button
+                  type="button"
+                  disabled={wsConnecting}
+                  onClick={() => onResumeSavedRoom(resumableRoomCode)}
+                  className="w-full h-12 px-4 rounded-2xl bg-[#C3DCCA] border-2 border-[#321E14] text-[#321E14] font-display font-extrabold text-sm flex items-center justify-center gap-2 hover:bg-[#B2D3BC] disabled:opacity-50 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4 shrink-0" />
+                  <span>{t.resumeSavedRoomBtn(resumableRoomCode)}</span>
+                </button>
+                {onCloseSavedRoom && (
+                  <button
+                    type="button"
+                    disabled={wsConnecting}
+                    onClick={() => {
+                      const confirmation = lang === 'vi'
+                        ? `Đóng phòng đã lưu ${resumableRoomCode}? Chỉ chủ phòng đã xác minh mới được phép. Phòng có người khác đang kết nối sẽ không bị đóng.`
+                        : lang === 'ru'
+                          ? `Закрыть сохранённую комнату ${resumableRoomCode}? Только подтверждённый создатель может это сделать. Комната с другими подключёнными игроками останется открытой.`
+                          : `Close saved room ${resumableRoomCode}? Only its verified creator can do this. A room with other connected players will remain open.`;
+                      if (window.confirm(confirmation)) onCloseSavedRoom(resumableRoomCode);
+                    }}
+                    className="h-12 px-4 rounded-2xl bg-[#FAB4B4]/70 border border-[#F15F57] text-[#321E14] font-bold text-xs flex items-center justify-center gap-2 hover:bg-[#FAB4B4] disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4 shrink-0" />
+                    {lang === 'vi' ? 'Đóng phòng cũ' : lang === 'ru' ? 'Закрыть старую' : 'Close saved room'}
+                  </button>
+                )}
+              </div>
             )}
 
             {onlineError && (
